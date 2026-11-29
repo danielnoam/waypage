@@ -2585,6 +2585,21 @@ function aloudControls() {
     // Applied when the thumb is let go: a phone's voice restarts its sentence on each change.
     onchange: (e) => { const v = Number(e.target.value); store(RATE_KEY, v); if (aloud.state !== "stopped") speech.rate(v); } });
   speed.value = rate;
+  // Pauses (Daniel 2026-11-29): how long Kokoro and Piper stop after a
+  // sentence and a paragraph. Only for Waypage's own engine: a phone's
+  // engine sets its own pauses. Kept by the native side, since the car and
+  // Save the narration make the sound without the app.
+  const pausesSlot = el("span", { hidden: true });
+  const pausesIn = Promise.all([enginesP, kokoro]).then(([{ default: def }, k]) => {
+    if (!k || (engineOf(lang) || def) !== k.engine) return;
+    const v0 = clamp(Number(k.pauses) || 1, 0.5, 2);
+    const shownP = el("span", { class: "rc-value" }, rateText(v0));
+    const input = el("input", { class: "range", type: "range", min: 0.5, max: 2, step: 0.1, value: v0, "aria-label": t("Pauses"), "aria-valuetext": rateText(v0),
+      oninput: (e) => { const v = Number(e.target.value); shownP.textContent = rateText(v); e.target.setAttribute("aria-valuetext", rateText(v)); },
+      onchange: async (e) => { await speech.pauses(Number(e.target.value)); restart(); } });
+    input.value = v0;
+    pausesSlot.replaceWith(el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Pauses"), shownP), el("div", { class: "stepper" }, input)));
+  });
   const check = aloudSwitch;
   const mixRow = speech.background ? check(MIX_KEY, t("Allow mixing"), t("Music or a podcast in another app keeps playing under the voice. Off: they pause while it narrates.")) : null;
   const volRow = speech.background ? volumeRow(Number(load(MIX_VOLUME_KEY, 1)), (v) => { store(MIX_VOLUME_KEY, v); if (aloud.state !== "stopped") speech.volume(aloudVolume()); }, "rc-row") : null;
@@ -2598,6 +2613,7 @@ function aloudControls() {
     moreSlot,
     el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Speed"), shown),
       el("div", { class: "stepper" }, speed)),
+    pausesSlot,
     check(FOOTNOTES_KEY, t("Read footnotes"), t("The notes at the end, as part of the clip.")),
     check(EDGES_KEY, t("Skip headers and footers"), t("Just the body: no title, captions or page heads.")),
     check(GO_ON_KEY, t("Go on to the next clip"), t("At the end, the next chapter or the page it links to starts by itself."), false),
@@ -2607,7 +2623,7 @@ function aloudControls() {
     volRow,
     speech.background ? check(PIP_KEY, t("Small window outside the app"), t("Going home, the reading stays in a window you can move. Off: only in the app."), false, true) : null,
     note);
-  box.ready = Promise.all([enginesIn, voicesIn, kokoro]).catch(() => {});
+  box.ready = Promise.all([enginesIn, voicesIn, kokoro, pausesIn]).catch(() => {});
   return box;
 }
 const rateText = (v) => (Math.round(v * 10) / 10) + "×";

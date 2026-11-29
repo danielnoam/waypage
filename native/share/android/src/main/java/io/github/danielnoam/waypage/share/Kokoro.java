@@ -445,7 +445,8 @@ final class Kokoro {
     static Take take(Context c, String text, Pick pick, float speed) {
         Pack p = pick.pack;
         int sid = pick.sid;
-        String key = p.id + "|" + sid + "|" + Math.round(speed * 100) + "|" + text;
+        float pauses = pauses(c);
+        String key = p.id + "|" + sid + "|" + Math.round(speed * 100) + "|" + Math.round(pauses * 100) + "|" + text;
         synchronized (LOCK) {
             for (Take t : takes) if (t.key.equals(key) && !t.cancelled) return t;
             Take t = new Take(key, ++seqs);
@@ -453,7 +454,7 @@ final class Kokoro {
             while (takes.size() > 12) takes.remove(0).cancelled = true;
             final Context app = c.getApplicationContext();
             String lang = p.multi() && sid < p.voices.length ? espeakOf(p.voices[sid]) : "";
-            maker.execute(() -> make(app, t, p, text, sid, speed, lang));
+            maker.execute(() -> make(app, t, p, text, sid, speed, lang, pauses));
             return t;
         }
     }
@@ -483,9 +484,15 @@ final class Kokoro {
     // only 80 ms, so Piper ran paragraphs together. Each sentence starts
     // LEAD_MS before its first sound and is followed by exactly
     // SENTENCE_MS, a piece by PARAGRAPH_MS (Android adds a little of its
-    // own between pieces).
+    // own between pieces). Narrate's Pauses setting scales both.
     private static final float QUIET = 0.01f;
     private static final int LEAD_MS = 30, SENTENCE_MS = 250, PARAGRAPH_MS = 300;
+
+    /** Narrate's Pauses, 0.5 to 2 times the usual length. */
+    static float pauses(Context c) { return Math.max(0.5f, Math.min(2f, prefs(c).getFloat("pauses", 1f))); }
+    static void setPauses(Context c, float v) {
+        prefs(c).edit().putFloat("pauses", Math.max(0.5f, Math.min(2f, v))).apply();
+    }
 
     private static int firstSound(float[] s) {
         int i = 0;
@@ -527,13 +534,14 @@ final class Kokoro {
         "[\\u201C\\u201D\\u201E\\u201F\\u00AB\\u00BB\\u2018]|(?<!\\p{L})\"|\"(?!\\p{L})|(?<=[.!?\\u2026,;:])['\\u2019]+(?=\\s|$)");
     static String unquoted(String text) { return QUOTES.matcher(text).replaceAll(""); }
 
-    private static void make(Context c, Take t, Pack p, String said, int sid, float speed, String lang) {
+    private static void make(Context c, Take t, Pack p, String said, int sid, float speed, String lang, float pauses) {
         String text = unquoted(said);
         OfflineTts tts = t.cancelled ? null : get(c, p);
         if (tts != null) {
             final int perMs = Math.max(1, tts.sampleRate() / 1000);
+            final int sentenceMs = Math.round(SENTENCE_MS * pauses), paragraphMs = Math.round(PARAGRAPH_MS * pauses);
             // A sentence's trailing quiet waits for the next one: the last
-            // gets PARAGRAPH_MS of it.
+            // gets paragraphMs of it.
             final float[][] tail = {null};
             final boolean[] started = {false};
             try {
@@ -541,14 +549,14 @@ final class Kokoro {
                     if (t.cancelled) return 0;
                     int sound = firstSound(samples);
                     if (sound >= samples.length) return 1;
-                    if (started[0]) pause(t, tail[0], SENTENCE_MS, perMs);
+                    if (started[0]) pause(t, tail[0], sentenceMs, perMs);
                     started[0] = true;
                     int end = afterSound(samples);
                     add(t, samples, Math.max(0, sound - LEAD_MS * perMs), end);
                     tail[0] = java.util.Arrays.copyOfRange(samples, end, samples.length);
                     return t.cancelled ? 0 : 1;
                 });
-                if (started[0] && !t.cancelled) pause(t, tail[0], PARAGRAPH_MS, perMs);
+                if (started[0] && !t.cancelled) pause(t, tail[0], paragraphMs, perMs);
             } catch (Throwable e) {
                 t.failed = true;
             }

@@ -9,6 +9,7 @@ import Foundation
 //   download({ id })  starts one, a pack or a Piper voice
 //   cancel()          stops the download
 //   use({ id })       the Kokoro pack Narrate speaks with
+//   pauses({ value }) Narrate's Pauses, 0.5 to 2 times the usual quiet
 //   remove({ id })    deletes a pack or voice
 //
 // `engine` is the app's own bundle id: Narrate's picks keep it as the
@@ -23,6 +24,7 @@ public class KokoroPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancel", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "use", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pauses", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
     ]
 
@@ -71,7 +73,7 @@ public class KokoroPlugin: CAPPlugin, CAPBridgedPlugin {
             let shownBusy = busy?.id ?? (step == "failed" || step == "bad" ? Self.failedPack : "")
             call.resolve(["supported": true, "engine": Self.engineName, "use": Kokoro.inUse()?.id ?? "",
                           "busy": shownBusy, "step": step, "done": Kokoro.done, "total": Kokoro.total,
-                          "packs": packs, "piper": piper])
+                          "packs": packs, "piper": piper, "pauses": Kokoro.pauses])
         }
     }
 
@@ -120,6 +122,12 @@ public class KokoroPlugin: CAPPlugin, CAPBridgedPlugin {
             Kokoro.cancel()
             call.resolve()
         }
+    }
+
+    @objc func pauses(_ call: CAPPluginCall) {
+        guard let v = call.getDouble("value") else { call.reject("No value."); return }
+        Kokoro.pauses = Float(v)
+        call.resolve()
     }
 
     @objc func use(_ call: CAPPluginCall) {

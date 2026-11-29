@@ -25,6 +25,7 @@ final class KokoroVoice {
     // voice, as in Kokoro.java: each sentence starts leadMs before its
     // first sound and is followed by exactly sentenceMs, a piece by
     // paragraphMs (a little more than Android's, which adds its own).
+    // Narrate's Pauses setting scales both.
     private static let quiet: Float = 0.01
     private static let leadMs = 30, sentenceMs = 250, paragraphMs = 380
 
@@ -108,6 +109,8 @@ final class KokoroVoice {
 
     private func make(_ tts: KokoroEngine, _ text: String, index: Int, last: Bool, sid: Int, speed: Float, lang: String, run r: Int) {
         let perMs = max(1, tts.sampleRate / 1000)
+        let sentenceMs = Int((Float(Self.sentenceMs) * Kokoro.pauses).rounded())
+        let paragraphMs = Int((Float(Self.paragraphMs) * Kokoro.pauses).rounded())
         var tail: [Float] = []
         var started = false
         var made = false
@@ -115,7 +118,7 @@ final class KokoroVoice {
             tts.generate(text, sid: sid, speed: speed, lang: lang) { [weak self] s in
                 guard let self = self, self.current(r) else { return false }
                 guard let sound = s.firstIndex(where: { abs($0) >= Self.quiet }) else { return true }
-                if started { self.play(Self.pause(tail, Self.sentenceMs, perMs), index: index, end: false, run: r) }
+                if started { self.play(Self.pause(tail, sentenceMs, perMs), index: index, end: false, run: r) }
                 started = true
                 let from = max(0, sound - Self.leadMs * perMs)
                 let end = (s.lastIndex { abs($0) >= Self.quiet }).map { $0 + 1 } ?? 0
@@ -127,7 +130,7 @@ final class KokoroVoice {
         guard current(r) else { return }
         // Every piece ends with a buffer that says so, a short quiet when it
         // had nothing to say (or couldn't), so the next one's start is heard.
-        play(Self.pause(made ? tail : [], Self.paragraphMs, perMs), index: index, end: true, run: r, last: last)
+        play(Self.pause(made ? tail : [], paragraphMs, perMs), index: index, end: true, run: r, last: last)
     }
 
     private func play(_ samples: [Float], index: Int, end: Bool, run r: Int, last: Bool = false) {
