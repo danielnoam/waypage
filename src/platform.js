@@ -38,6 +38,57 @@
   // tokens cut. Nothing leaves the phone unless the person sends a report.
   const log = window.Keel.errlog;
 
+  // Saving goes on with the app away (2026-11). While something saves, the
+  // native side tells the WebView its window is shown even with the app
+  // put away, so Chromium doesn't slow its timers (DownloadsPlugin). That
+  // isn't the person coming back, and the app lock, sync and an update
+  // waiting to install all act on that, so here, before any of them listen:
+  // "away" { on: true } comes first and keeps `document.hidden` true (and
+  // visibilityState "hidden"), and a visibilitychange that doesn't change
+  // what the page was last told is held back, a pretended one included.
+  // "away" { on: false } is the app really back: the page is told it is
+  // shown, once. And how the app's timers ran while it was away goes in the
+  // log (Report a problem), to see whether saving kept its pace.
+  const away = (() => {
+    const desc = (k) => Object.getOwnPropertyDescriptor(Document.prototype, k);
+    const realHidden = desc("hidden"), realState = desc("visibilityState");
+    if (!realHidden || !realState) return { set() {} };
+    let on = false;
+    const hidden = () => on || realHidden.get.call(document);
+    Object.defineProperty(document, "hidden", { configurable: true, get: hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (on ? "hidden" : realState.get.call(document)) });
+    let told = hidden() ? "hidden" : "visible";
+    let since = 0, ticks = 0, ticker = 0;
+    const tell = () => document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    window.addEventListener("visibilitychange", (e) => {
+      const now = hidden() ? "hidden" : "visible";
+      if (now === told) { e.stopImmediatePropagation(); return; }
+      told = now;
+      if (now === "hidden") {
+        since = Date.now(); ticks = 0;
+        ticker = setInterval(() => ticks++, 10000);
+      } else if (since) {
+        clearInterval(ticker);
+        const secs = Math.round((Date.now() - since) / 1000);
+        if (secs >= 60) log.note("background", "away " + secs + " s: timers ran " + ticks + " of " + Math.floor(secs / 10) + " times");
+        since = 0;
+      }
+    }, true);
+    return {
+      set(v) {
+        on = !!v;
+        if ((hidden() ? "hidden" : "visible") !== told) tell();
+      },
+    };
+  })();
+  const nativeAway = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Downloads;
+  if (nativeAway && nativeAway.addListener && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+    nativeAway.addListener("away", (e) => {
+      away.set(e && e.on);
+      if (e && e.on && nativeAway.pretendShown) nativeAway.pretendShown().catch(() => {});
+    });
+  }
+
   // The WebView's own browser string with the app named after it: some news
   // sites (ynet among them) never answer a request that doesn't look like a
   // browser, and Wikipedia's rule is only that the app is named.
@@ -1462,7 +1513,7 @@
     signIn,
     translateText,
     translator,
-    render, renderNote, cancelRender,
+    render, renderNote, cancelRender, setAway: (v) => away.set(v),
     get canRender() { return !!plugin("PageRender"); },
     downloadTo,
     openOutside,

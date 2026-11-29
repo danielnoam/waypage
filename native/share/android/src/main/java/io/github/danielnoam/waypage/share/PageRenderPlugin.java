@@ -3,6 +3,7 @@ package io.github.danielnoam.waypage.share;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.JsonReader;
@@ -22,7 +23,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.StringReader;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONObject;
 
 /**
@@ -68,8 +71,26 @@ public class PageRenderPlugin extends Plugin {
     // The walks in progress, by the id the app gave them, so Stop can take
     // what one has read so far.
     private final Map<String, Job> jobs = new HashMap<>();
-    // How many hidden pages are open now, any kind, for the log.
-    private int live;
+    // The hidden pages open now, any kind.
+    private final Set<Job> live = new HashSet<>();
+    // The app put away (2026-11): a hidden page's window counts as shown
+    // anyway, so Chromium doesn't slow its timers to once a second or once
+    // a minute while it reads (as DownloadsPlugin does for the app's page).
+    private boolean stopped;
+
+    @Override
+    protected void handleOnStop() {
+        stopped = true;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (!stopped) return;
+            for (Job j : live) j.shown();
+        }, 1500);
+    }
+
+    @Override
+    protected void handleOnStart() {
+        stopped = false;
+    }
     // `adb logcat -s WaypageRender`: each hidden page's way through, for a
     // chapter that sits on "Letting the page draw itself" (2026-11).
     private static final String TAG = "WaypageRender";
@@ -253,8 +274,12 @@ public class PageRenderPlugin extends Plugin {
             }
             started = loadedAt = System.currentTimeMillis();
             deadline = started + timeout;
-            live++;
-            Log.d(TAG, "start " + url + " timeout=" + timeout + " max=" + max + " retry=" + retry + " slots=" + (slots != null) + " collect=" + (collect != null) + " windowless=" + (root == null) + " open=" + live);
+            live.add(this);
+            // Its renderer stays important while it reads, app shown or not
+            // (the default lets Android freeze it once nothing is on screen).
+            if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            if (stopped) main.postDelayed(this::shown, 500);
+            Log.d(TAG, "start " + url + " timeout=" + timeout + " max=" + max + " retry=" + retry + " slots=" + (slots != null) + " collect=" + (collect != null) + " windowless=" + (root == null) + " away=" + stopped + " open=" + live.size());
             // The longest it may take, whatever progress it makes.
             main.postDelayed(() -> take("cap"), max);
             web.loadUrl(url);
@@ -390,6 +415,12 @@ public class PageRenderPlugin extends Plugin {
             });
         }
 
+        // The app is away: the page counts as shown, so its timers keep pace.
+        void shown() {
+            if (closed) return;
+            web.dispatchWindowVisibilityChanged(View.VISIBLE);
+        }
+
         long since() {
             return System.currentTimeMillis() - started;
         }
@@ -413,7 +444,7 @@ public class PageRenderPlugin extends Plugin {
             if (answered) return;
             answered = true;
             finish();
-            Log.d(TAG, "answer after " + since() + " ms, " + (html == null ? 0 : html.length()) + " chars, open=" + live);
+            Log.d(TAG, "answer after " + since() + " ms, " + (html == null ? 0 : html.length()) + " chars, open=" + live.size());
             if (html == null || html.isEmpty()) {
                 call.reject("The page didn't draw anything");
                 return;
@@ -444,7 +475,7 @@ public class PageRenderPlugin extends Plugin {
         void finish() {
             if (closed) return;
             closed = true;
-            live--;
+            live.remove(this);
             if (id != null) jobs.remove(id);
             main.removeCallbacksAndMessages(null);
             ViewGroup parent = (ViewGroup) web.getParent();

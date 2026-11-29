@@ -325,7 +325,23 @@ app tells the notification something, and a chapter drawing for minutes
 changed nothing on it, so the lease lapsed and Android put the whole app
 to sleep (the log said "drawn in 636 s of 160 s, the app's timers were
 held up"); while anything saves, Downloads now tells it again every
-minute (`tellNative`, app-downloads.js). Second, a hidden page with the
+minute (`tellNative`, app-downloads.js). And with the app merely put
+away a save still paused: the foreground service holds up the app's own
+process, but the page's JavaScript runs in WebView's renderer, another
+process, whose priority is waived once no WebView is on screen, so
+Android treats it as a cached app and freezes it; Chromium also slows a
+hidden page's timers to once a second, then once a minute. While the
+service runs, DownloadsPlugin asks for the renderer to stay important when
+not shown (`setRendererPriorityPolicy(IMPORTANT, false)`, PageRender's
+pages too) and, with the app away, tells the WebView its window is shown
+(`dispatchWindowVisibilityChanged(VISIBLE)`, as cordova-plugin-background-mode
+does). Trap: the page must not take that for the person coming back (the
+app lock, sync, an update waiting to install). The native "away"
+{ on: true } comes first; platform.js then keeps `document.hidden` true and
+holds back any visibilitychange that doesn't change what the page was last
+told, and only "away" { on: false } (the app really back) tells it it is
+shown. How the timers ran while away is noted in the log ("away 412 s:
+timers ran 41 of 41 times"). Second, a hidden page with the
 screen off is never drawn, so the reader never scrolls a picture into
 its slots. But the reader holds every panel's address from the start, in
 each slot's React props (`__reactFiber…` → `page`: the address on a

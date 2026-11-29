@@ -1535,6 +1535,37 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    // While something saves with the app away, the WebView is told it is
+    // shown, so its timers keep pace (DownloadsPlugin). The page mustn't take
+    // that for the person coming back: the app lock, sync and an update all
+    // act on it.
+    await test("a page shown only for saving still counts as away: one hidden, one shown, nothing pretended", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      await q.clock.install();
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => {
+        window.__seen = [];
+        document.addEventListener("visibilitychange", () => window.__seen.push(document.visibilityState + ":" + document.hidden));
+        Waypage.platform.setAway(true);
+        window.__during = document.hidden;
+        // What Chromium sends when the window is said to be shown again.
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      });
+      await q.clock.runFor(70000);
+      const got = await q.evaluate(() => {
+        Waypage.platform.setAway(false);
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+        return { seen: window.__seen, during: window.__during, after: document.hidden, note: Waypage.platform.log.list().filter((x) => x.kind === "background").map((x) => x.msg) };
+      });
+      assert.deepStrictEqual(got.seen, ["hidden:true", "visible:false"], "told once it went, once it came back, nothing pretended");
+      assert.strictEqual(got.during, true);
+      assert.strictEqual(got.after, false);
+      assert.deepStrictEqual(got.note, ["away 70 s: timers ran 7 of 7 times"]);
+      await ctx.close();
+    });
+
     await test("Report a problem lists a failed save and opens an issue without the address's query", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => { window.__opened = []; window.Waypage.platform.openOutside = (u) => window.__opened.push(u); });
