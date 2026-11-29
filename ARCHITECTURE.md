@@ -727,6 +727,22 @@ web copy stay links, as before.
      rare changes. Their `seen` mark, the frequent part, is in step 1.
   What stays in library.json: each clip's entry (what it is, its
   collection, tags, favourite), `deleted` and `files`.
+- **Sync format** (2026-11, sync.js `FORMAT`): library.json says the
+  format it was written in (`format`, the highest any device wrote) and
+  the release that wrote it (`app`). It goes up ONLY with a change an
+  older release can't sync with without losing something (library.json
+  stopping a part, a file read another way), never with an ordinary
+  release. A device whose `FORMAT` is lower reads library.json first,
+  before anything goes up, and stops (`TooOld`): the sheet offers Update
+  or Sync anyway (red; until the app is closed), asked once a run on
+  its own and again on Sync now. Its writes keep the higher number and
+  release. A device with the higher one writes library.json even when
+  nothing else changed, so the number is there as soon as it syncs.
+  Library data from an older format is still read as before: a bump
+  never stops the newer release from reading the old shape.
+  Releases from before the guard know none of it, so a part leaves
+  library.json only once every device has a release with it
+  (`syncformat.test.js`).
 - **Google Drive** (`drive.js`): zipped backups (`backup.js`) in a
   Waypage folder in the person's Drive, resumable (the browser in 8 MB
   pieces), the last few kept. On Android the zip is packed natively
@@ -927,7 +943,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -1615,6 +1631,8 @@ area.
   every pause in reading sent library.json up every few seconds.
   A field moved to its own file (Sync's files) still has to ride every
   library.json write, or a device from before the move loses it.
+  A change that does stop an older release from syncing safely bumps
+  `FORMAT` in sync.js in the same change (Sync format).
 - **A Blob writes a string byte above 127 as two:** binary formats (the
   PDF writer) use plain ASCII strings or bytes.
 - **The Settings window from 700 px:** `#settingsWin` is `display:

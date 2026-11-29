@@ -2963,4 +2963,13 @@ Keel.i18n.strings("he", {
   "Web fiction": "סיפורת רשת",
   "Web novels": "רומני רשת",
   "Whole sites to read offline": "אתרים שלמים לקריאה בלי חיבור",
+  "Your synced library needs a newer Waypage. Update to sync.": "הספרייה המסונכרנת צריכה Waypage חדשה יותר. כדאי לעדכן כדי לסנכרן.",
+  "Update Waypage": "עדכון Waypage",
+  "Update Waypage to sync": "צריך לעדכן את Waypage כדי לסנכרן",
+  "Your synced library was last changed by Waypage {app}, which syncs in a way this version ({version}) can't follow. Syncing now could lose what your other devices changed.": "הספרייה המסונכרנת שונתה לאחרונה ב־Waypage {app}, שמסנכרנת בדרך שהגרסה הזו ({version}) לא יודעת לקרוא. סנכרון עכשיו עלול לאבד שינויים מהמכשירים האחרים שלך.",
+  "Your synced library was changed by a newer Waypage, which syncs in a way this version ({version}) can't follow. Syncing now could lose what your other devices changed.": "הספרייה המסונכרנת שונתה ב־Waypage חדשה יותר, שמסנכרנת בדרך שהגרסה הזו ({version}) לא יודעת לקרוא. סנכרון עכשיו עלול לאבד שינויים מהמכשירים האחרים שלך.",
+  "Gets the newest Waypage. Sync goes on once it's installed.": "מוריד את Waypage החדשה ביותר. הסנכרון ימשיך אחרי ההתקנה.",
+  "Reloads Waypage with its newest version.": "טוען מחדש את Waypage בגרסה החדשה ביותר.",
+  "Sync anyway": "לסנכרן בכל זאת",
+  "Until Waypage is closed. Changes from your newer devices may be lost.": "עד ש־Waypage נסגרת. שינויים מהמכשירים החדשים יותר עלולים ללכת לאיבוד.",
 });
