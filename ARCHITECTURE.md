@@ -1163,6 +1163,12 @@ adds a line here.
   Piper voices (one per language) are more downloads for the same engine
   and library; one model is in memory at a time, so switching between a
   Kokoro and a Piper language reloads (a second or two).
+  The pauses are Waypage's, not the model's: each sentence is cut to its
+  sound and followed by 250 ms, a paragraph by 300 ms (380 on iOS, where
+  nothing adds its own), so every voice paces alike (`Kokoro.make`,
+  `KokoroVoice.make`). Kokoro on a phone can be slower than real time;
+  a longer stop with Narrate's ring round Pause is the next paragraph
+  still being made, not a pause.
 - Extensions (Anki first): their code ships in the app and loads only once
   they are turned on; what they download (a language pack) is data, checked
   against a pinned SHA-256, never code that runs. That keeps the app
