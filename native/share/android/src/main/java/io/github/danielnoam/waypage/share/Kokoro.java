@@ -477,11 +477,15 @@ final class Kokoro {
         }
     }
 
-    // Quiet the model leaves around what it says, cut to what reads well:
-    // a sentence keeps a short pause, a piece starts at once and ends
-    // briefly, since Android adds its own pause between pieces.
+    // The quiet between sentences and between paragraphs is set here, the
+    // same for every voice: the models leave their own (Kokoro about 280 ms
+    // between sentences, Piper about 110), and a piece used to end with
+    // only 80 ms, so Piper ran paragraphs together. Each sentence starts
+    // LEAD_MS before its first sound and is followed by exactly
+    // SENTENCE_MS, a piece by PARAGRAPH_MS (Android adds a little of its
+    // own between pieces).
     private static final float QUIET = 0.01f;
-    private static final int LEAD_MS = 30, SENTENCE_MS = 250, END_MS = 80;
+    private static final int LEAD_MS = 30, SENTENCE_MS = 250, PARAGRAPH_MS = 300;
 
     private static int firstSound(float[] s) {
         int i = 0;
@@ -492,6 +496,13 @@ final class Kokoro {
         int i = s.length;
         while (i > 0 && Math.abs(s[i - 1]) < QUIET) i--;
         return i;
+    }
+
+    // The model's own quiet after a sentence, cut or made up to ms.
+    private static void pause(Take t, float[] tail, int ms, int perMs) {
+        float[] q = new float[ms * perMs];
+        if (tail != null) System.arraycopy(tail, 0, q, 0, Math.min(tail.length, q.length));
+        add(t, q, 0, q.length);
     }
 
     private static void add(Take t, float[] s, int from, int to) {
@@ -522,25 +533,22 @@ final class Kokoro {
         if (tts != null) {
             final int perMs = Math.max(1, tts.sampleRate() / 1000);
             // A sentence's trailing quiet waits for the next one: the last
-            // keeps only END_MS of it.
+            // gets PARAGRAPH_MS of it.
             final float[][] tail = {null};
             final boolean[] started = {false};
             try {
                 tts.generate(text, sid, speed, lang, (samples) -> {
                     if (t.cancelled) return 0;
-                    int from = 0;
-                    if (!started[0]) {
-                        from = Math.max(0, firstSound(samples) - LEAD_MS * perMs);
-                        if (from >= samples.length) return 1;
-                        started[0] = true;
-                    } else if (tail[0] != null) add(t, tail[0], 0, tail[0].length);
+                    int sound = firstSound(samples);
+                    if (sound >= samples.length) return 1;
+                    if (started[0]) pause(t, tail[0], SENTENCE_MS, perMs);
+                    started[0] = true;
                     int end = afterSound(samples);
-                    add(t, samples, from, end);
-                    int keep = Math.min(samples.length - end, SENTENCE_MS * perMs);
-                    tail[0] = keep > 0 ? java.util.Arrays.copyOfRange(samples, end, end + keep) : null;
+                    add(t, samples, Math.max(0, sound - LEAD_MS * perMs), end);
+                    tail[0] = java.util.Arrays.copyOfRange(samples, end, samples.length);
                     return t.cancelled ? 0 : 1;
                 });
-                if (tail[0] != null && !t.cancelled) add(t, tail[0], 0, Math.min(tail[0].length, END_MS * perMs));
+                if (started[0] && !t.cancelled) pause(t, tail[0], PARAGRAPH_MS, perMs);
             } catch (Throwable e) {
                 t.failed = true;
             }

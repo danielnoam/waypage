@@ -1,7 +1,7 @@
 import sys, time, os, numpy as np, sherpa_onnx as so
 
 QUIET = 0.01
-LEAD_MS, SENTENCE_MS, END_MS = 30, 250, 80
+LEAD_MS, SENTENCE_MS, END_MS = 30, 250, 300
 PARAS = [
     "The ship left the harbour before dawn. Nobody on the quay waved. By noon the coast was a grey line, and then it was gone.",
     "Maria kept to her cabin for the first two days. She wrote letters she did not mean to send. On the third morning she went up on deck.",
@@ -18,7 +18,7 @@ def after(s):
     while i > 0 and abs(s[i-1]) < QUIET: i -= 1
     return i
 
-def runs(x, sr, thr, min_ms=40):
+def runs(x, sr, thr, min_ms=150):
     q = np.abs(x) < thr
     out, start = [], None
     for i, v in enumerate(q):
@@ -33,26 +33,27 @@ def make(tts, text, sid, extra):
     sr = tts.sample_rate; per = max(1, sr // 1000)
     out, chunks, tail, started = [], [], [None], [False]
     t0 = time.time(); firstAt = [None]
+    def pause(tail, ms):
+        q = np.zeros(ms * per, np.float32)
+        if tail is not None: q[:min(len(tail), len(q))] = tail[:len(q)]
+        out.append(q)
     def cb(samples, progress):
         s = np.array(samples, dtype=np.float32)
         if firstAt[0] is None: firstAt[0] = time.time() - t0
         chunks.append(s)
-        frm = 0
-        if not started[0]:
-            frm = max(0, first(s) - LEAD_MS * per)
-            if frm >= len(s): return 1
-            started[0] = True
-        elif tail[0] is not None: out.append(tail[0])
+        sound = first(s)
+        if sound >= len(s): return 1
+        if started[0]: pause(tail[0], SENTENCE_MS)
+        started[0] = True
         e = after(s)
-        if e > frm: out.append(s[frm:e])
-        keep = min(len(s) - e, SENTENCE_MS * per)
-        tail[0] = s[e:e+keep] if keep > 0 else None
+        out.append(s[max(0, sound - LEAD_MS * per):e])
+        tail[0] = s[e:]
         return 1
     g = so.GenerationConfig(); g.sid = sid; g.speed = 1.0; g.silence_scale = 0.2
     for k, v in extra.items(): g.extra[k] = v
     tts.generate(text, g, cb)
     took = time.time() - t0
-    if tail[0] is not None: out.append(tail[0][:END_MS * per])
+    if started[0]: pause(tail[0], END_MS)
     return chunks, np.concatenate(out) if out else np.zeros(0, np.float32), took, firstAt[0]
 
 def report(name, tts, sid=0, extra={}):

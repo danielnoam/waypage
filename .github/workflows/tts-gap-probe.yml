@@ -13,10 +13,10 @@ jobs:
       - run: pip install -q sherpa-onnx==1.13.7 numpy
       - run: |
           B=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
-          for f in kokoro-int8-en-v0_19 kokoro-int8-multi-lang-v1_1 kokoro-multi-lang-v1_0 vits-piper-en_US-ljspeech-medium vits-piper-en_GB-cori-medium; do
+          for f in kokoro-int8-en-v0_19 kokoro-multi-lang-v1_0 vits-piper-en_US-ljspeech-medium vits-piper-en_GB-cori-medium; do
             curl -sSL $B/$f.tar.bz2 | tar xj
           done
           ls
       - run: |
-          for d in kokoro-int8-en-v0_19 kokoro-int8-multi-lang-v1_1 kokoro-multi-lang-v1_0; do python tools/probe/tts_gaps.py kokoro $d; done
+          for d in kokoro-int8-en-v0_19 kokoro-multi-lang-v1_0; do python tools/probe/tts_gaps.py kokoro $d; done
           for d in vits-piper-en_US-ljspeech-medium vits-piper-en_GB-cori-medium; do python tools/probe/tts_gaps.py piper $d; done
