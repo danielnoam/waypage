@@ -1187,8 +1187,8 @@
   }
 
   // While Narrate's voice is still making the paragraph it's on (Daniel
-  // 2026-11-29): a light streak runs over its words, line by line in
-  // reading order, again and again until the sound comes. Drawn over
+  // 2026-11-29): a light streak runs through its letters (only them, his
+  // ask), line by line in reading order, again until the sound comes. Drawn over
   // the block, not in it, so the text and its selection stay as they
   // are; none when animations are off (the ring round Pause stays).
   let loadingOn = false;
@@ -1225,25 +1225,34 @@
     el.append(wrap);
     const box = wrap.getBoundingClientRect();
     let at = 0;
+    // Each line shows a copy of the block's words, laid out as the block
+    // lays them out, with the band painted only into its letters
+    // (background-clip: text) and cut to that line.
+    const cs = d.defaultView.getComputedStyle(el);
+    const words = d.createElement("div");
+    words.className = "co-streak-text";
+    Object.assign(words.style, { width: el.clientWidth + "px", paddingTop: cs.paddingTop, paddingRight: cs.paddingRight, paddingBottom: cs.paddingBottom, paddingLeft: cs.paddingLeft, backgroundSize: band + "px 100%" });
+    for (const n of el.childNodes) if (n !== wrap) words.append(n.cloneNode(true));
+    for (const n of words.querySelectorAll("[id]")) n.removeAttribute("id");
     lines.forEach((l, k) => {
+      const lx = l.left - box.left, ly = l.top - box.top;
       const line = d.createElement("span");
       line.className = "co-streak-line";
-      Object.assign(line.style, { left: (l.left - box.left) + "px", top: (l.top - box.top) + "px", width: l.width + "px", height: l.height + "px" });
-      const b = d.createElement("span");
-      b.className = "co-streak";
-      b.style.width = band + "px";
-      line.append(b);
+      Object.assign(line.style, { left: lx + "px", top: ly + "px", width: l.width + "px", height: l.height + "px" });
+      const w = words.cloneNode(true);
+      Object.assign(w.style, { left: -lx + "px", top: -ly + "px" });
+      line.append(w);
       wrap.append(line);
-      const from = rtl ? l.width : -band, to = rtl ? -band : l.width;
+      const from = (rtl ? lx + l.width : lx - band) + "px 0", to = (rtl ? lx - band : lx + l.width) + "px 0";
       const a = at / period, z = (at + spans[k]) / period;
       at += spans[k];
-      b.animate([
-        { transform: `translateX(${from}px)`, opacity: 0, offset: 0 },
-        { transform: `translateX(${from}px)`, opacity: 0, offset: a },
-        { transform: `translateX(${from}px)`, opacity: 1, offset: Math.min(z, a + 0.0001) },
-        { transform: `translateX(${to}px)`, opacity: 1, offset: z },
-        { transform: `translateX(${to}px)`, opacity: 0, offset: Math.min(1, z + 0.0001) },
-        { transform: `translateX(${to}px)`, opacity: 0, offset: 1 },
+      w.animate([
+        { backgroundPosition: from, opacity: 0, offset: 0 },
+        { backgroundPosition: from, opacity: 0, offset: a },
+        { backgroundPosition: from, opacity: 1, offset: Math.min(z, a + 0.0001) },
+        { backgroundPosition: to, opacity: 1, offset: z },
+        { backgroundPosition: to, opacity: 0, offset: Math.min(1, z + 0.0001) },
+        { backgroundPosition: to, opacity: 0, offset: 1 },
       ], { duration: period, iterations: Infinity });
     });
   }
