@@ -5642,6 +5642,42 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Voice lists only the picked side of Waypage's engine: Kokoro's voices or Piper's", async () => {
+      const q = await page(browser, 390);
+      const voices = async () => {
+        const btn = q.getByRole("button", { name: /^Voice/ });
+        await btn.waitFor();
+        await btn.click();
+        const names = (await q.locator(".dropdown-menu .dropdown-item").allInnerTexts()).map((x) => x.trim());
+        await q.keyboard.press("Escape");
+        return names;
+      };
+      await q.evaluate(() => {
+        const st = { supported: true, engine: "app", use: "v019", busy: "", step: "", done: 0, total: 0, packs: [
+          { id: "v019", title: "Kokoro 0.19", note: "English", bytes: 98.5e6, ready: true, size: 1, voices: 11, languages: ["en"] }],
+          piper: [{ id: "en_US-test-medium", lang: "en-US", speaker: "test", gender: "f", voice: "piper-f_test", bytes: 64e6, ready: true, size: 1 }] };
+        const sp = C.platform.speech;
+        Object.defineProperty(sp, "kokoro", { value: async (action) => (action ? null : JSON.parse(JSON.stringify(st))) });
+        Object.defineProperty(sp, "engines", { value: async () => ({ engines: [{ name: "g", label: "Google" }, { name: "app", label: "Kokoro" }], default: "g" }) });
+        Object.defineProperty(sp, "voices", { value: async (engine) => engine === "app"
+          ? [{ id: "kokoro-af_heart", name: "kokoro-af_heart", lang: "en-US" }, { id: "piper-f_test", name: "piper-f_test", lang: "en-US" }]
+          : [{ id: "g-en", name: "Google English", lang: "en-US" }] });
+        Object.defineProperty(navigator, "language", { value: "en-US" });
+        localStorage.setItem("waypage.aloudEngine", JSON.stringify({ en: "app" }));
+        openSettings();
+        openSection("reading");
+      });
+      const kokoro = await voices();
+      assert.ok(kokoro.some((x) => /^Heart/.test(x)) && !kokoro.some((x) => /Piper/.test(x)), kokoro.join(", "));
+      await q.getByRole("button", { name: /^Speech engine/ }).click();
+      await q.locator(".dropdown-menu .dropdown-item", { hasText: "Piper" }).click();
+      await until(q, () => /Piper/.test(document.querySelector("[aria-label^='Speech engine']").getAttribute("aria-label")));
+      const piper = await voices();
+      assert.ok(piper.length === 1 && /Piper/.test(piper[0]), piper.join(", "));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Narrate's next while the paragraph is still being made moves on, lights the new one and runs a streak over its words", async () => {
       const q = await page(browser, 390);
       await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");

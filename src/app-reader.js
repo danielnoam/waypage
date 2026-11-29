@@ -2536,7 +2536,12 @@ function aloudControls() {
       } }));
     engineSlot.replaceWith(engineRow);
   });
-  const voicesIn = enginesP.then(({ engines, default: def }) => allOn && engines.length >= 2 ? allVoices(engines, def) : speech.voices(engineOf(lang)).then(oneEngine));
+  // Waypage's engine is one phone engine holding Kokoro's and Piper's
+  // voices, but the engine list shows them apart: the voice list keeps to
+  // the side picked there, else picking Kokoro still listed Piper's.
+  const ownSide = (k) => /^piper-/.test(voiceFor(p)) || !(k.packs || []).some((x) => x.ready) ? "piper" : "kokoro";
+  const voicesIn = Promise.all([enginesP, kokoro]).then(([{ engines, default: def }, k]) => allOn && engines.length >= 2 ? allVoices(engines, def)
+    : speech.voices(engineOf(lang)).then((all) => oneEngine(all, k && engineOf(lang) === k.engine ? ownSide(k) : "")));
   // Under All: each engine's voices under its name, one engine at a time
   // (the phone lists one engine's at a time). Kokoro's are the version in use.
   async function allVoices(engines, def) {
@@ -2573,8 +2578,8 @@ function aloudControls() {
         restart();
       } }));
   }
-  function oneEngine(all) {
-    const mine = all.filter((v) => primary(v.lang) === lang);
+  function oneEngine(all, side) {
+    const mine = all.filter((v) => primary(v.lang) === lang && (!side || /^piper-/.test(v.name) === (side === "piper")));
     if (!mine.length) {
       voiceRow.lastChild.replaceWith(el("span", { class: "meta" }, t("Phone's default")));
       note.textContent = t("No {name} voice {x}. {x2}, then come back.", { name: name, x: engineOf(lang) ? t("in this engine") : t("on this phone"), x2: speech.background ? t("More speech engines adds one") : t("Add one in the text-to-speech settings") });
@@ -2582,9 +2587,10 @@ function aloudControls() {
       return;
     }
     const saved = voiceFor(p);
-    const options = [{ value: "", label: t("Phone's default") }, ...voiceOptions(mine, saved)];
+    // Piper has no default of its own: clearing the voice went to Kokoro.
+    const options = [...(side === "piper" ? [] : [{ value: "", label: t("Phone's default") }]), ...voiceOptions(mine, saved)];
     voiceRow.lastChild.replaceWith(dropdown({ label: t("Voice"), cls: "field-pick font-pick voice-pick", options,
-      value: options.some((o) => o.value === saved) ? saved : "",
+      value: options.some((o) => o.value === saved) ? saved : side === "piper" ? (options.find((o) => o.value) || {}).value || "" : "",
       onpick: (v) => {
         const all = load(VOICE_KEY, {});
         if (v) all[voiceKey(lang)] = v; else delete all[voiceKey(lang)];
