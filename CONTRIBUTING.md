@@ -272,6 +272,11 @@ three version places, folds every `changes/*.md` note into one
 `## [1.46.0] - date` entry in CHANGELOG.md and deletes the notes.
 Look at the diff, commit it as "Release 1.46.0", open the PR and turn
 on auto-merge, so it merges itself when Tests go green.
+`node tools/cut-release.js minor` (or `patch`) picks the next free
+number for you and runs it; `node tools/note.js fixed "..."` writes a
+branch's note; `node tools/status.js` shows where a PR, its test build
+or a release stands. The skills in `.claude/skills/` walk through each
+flow.
 
 **The three places,** so a bump by hand is the same as the tool's:
 
