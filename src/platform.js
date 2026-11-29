@@ -435,6 +435,12 @@
       if (action) { await K[action](id ? { id } : {}); return null; }
       try { const s = await K.status(); return s && s.supported ? s : null; } catch (e) { return null; }
     },
+    // Narrate's Pauses for Kokoro and Piper, 0.5 to 2 times the usual;
+    // the native side keeps it.
+    async pauses(value) {
+      const K = plugin("Kokoro");
+      if (K) await K.pauses({ value });
+    },
     // { items, start, lang, voice, engine, rate, title, subtitle, key }
     async play(o) {
       const S = plugin("Speech");

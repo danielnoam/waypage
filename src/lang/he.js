@@ -2038,6 +2038,7 @@ Keel.i18n.strings("he", {
   "Spacing": "ריווח",
   "Speech engine": "מנוע דיבור",
   "Speed": "מהירות",
+  "Pauses": "הפסקות",
   "Split": "פיצול",
   "Squares note": "פתק משבצות",
   "Standard": "רגיל",

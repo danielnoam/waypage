@@ -1166,7 +1166,9 @@ adds a line here.
   The pauses are Waypage's, not the model's: each sentence is cut to its
   sound and followed by 250 ms, a paragraph by 300 ms (380 on iOS, where
   nothing adds its own), so every voice paces alike (`Kokoro.make`,
-  `KokoroVoice.make`). Kokoro on a phone can be slower than real time;
+  `KokoroVoice.make`), scaled by Narrate's Pauses (0.5 to 2, kept
+  natively so the car and Save the narration use it; part of a made
+  piece's key, so a change isn't served from pieces made before it). Kokoro on a phone can be slower than real time;
   a longer stop with Narrate's ring round Pause is the next paragraph
   still being made, not a pause.
 - Extensions (Anki first): their code ships in the app and loads only once

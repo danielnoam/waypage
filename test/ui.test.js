@@ -5642,6 +5642,35 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Pauses shows only for Kokoro and Piper, and moving it sets the native side's", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(() => {
+        window.paused = [];
+        const st = { supported: true, engine: "app", use: "v019", busy: "", step: "", done: 0, total: 0, pauses: 1.5, packs: [
+          { id: "v019", title: "Kokoro 0.19", note: "English", bytes: 98.5e6, ready: true, size: 1, voices: 11, languages: ["en"] }] };
+        const sp = C.platform.speech;
+        Object.defineProperty(sp, "kokoro", { value: async (action) => (action ? null : JSON.parse(JSON.stringify(st))) });
+        Object.defineProperty(sp, "pauses", { value: async (v) => { window.paused.push(v); } });
+        Object.defineProperty(sp, "engines", { value: async () => ({ engines: [{ name: "g", label: "Google" }, { name: "app", label: "Kokoro" }], default: "g" }) });
+        Object.defineProperty(sp, "voices", { value: async () => [] });
+        Object.defineProperty(navigator, "language", { value: "en-US" });
+        openSettings();
+        openSection("reading");
+      });
+      await q.getByRole("button", { name: /^Speech engine/ }).waitFor();
+      assert.strictEqual(await q.getByRole("slider", { name: "Pauses" }).count(), 0, "the phone's engine sets its own pauses");
+      await q.getByRole("button", { name: /^Speech engine/ }).click();
+      await q.locator(".dropdown-menu .dropdown-item", { hasText: "Kokoro 0.19" }).click();
+      const slider = q.getByRole("slider", { name: "Pauses" });
+      await slider.waitFor();
+      assert.strictEqual(await slider.inputValue(), "1.5");
+      await slider.fill("0.7");
+      await until(q, () => window.paused.length === 1);
+      assert.deepStrictEqual(await q.evaluate(() => window.paused), [0.7]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Speech engine All lists every engine's voices, and picking one switches to its engine", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => {
