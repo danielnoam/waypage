@@ -131,7 +131,19 @@ function donePageCard(p, e) {
 // downloaded together, and a warning dot once only pages that couldn't
 // be saved are left. The app's own notification (Android) says
 // the same.
-let toldNative = "";
+let toldNative = "", toldWhat = null;
+function tellNative(o) {
+  toldNative = JSON.stringify(o);
+  toldWhat = o;
+  C.platform.downloads.update(o);
+}
+// The notification keeps the phone awake on a lease that lapses unless it
+// hears from the app (DownloadService, 10 minutes, so a hung page can't
+// hold the phone awake for good). A chapter drawing for minutes changes
+// nothing on it, so the lease lapsed mid-draw and Android put the app to
+// sleep with the screen off: "drawn in 636 s of 160 s" (2026-11). While
+// anything is being saved, it is told again every minute.
+setInterval(() => { if (toldWhat) C.platform.downloads.update(toldWhat); }, 60000);
 function paintDownloads() {
   paintSync();
   const active = [...runs];
@@ -162,11 +174,12 @@ function paintDownloads() {
     const sync = driveRun ? { title: t("Backing up to Google Drive"), text: driveStatusText(), done: Math.round((driveRun.share || 0) * 1000), total: 1000 } : syncNote();
     if (sync) {
       const said = JSON.stringify(sync);
-      if (said !== toldNative) { toldNative = said; C.platform.downloads.update(sync); }
+      if (said !== toldNative) tellNative(sync);
       return;
     }
     if (toldNative) C.platform.downloads.stop();
     toldNative = "";
+    toldWhat = null;
     return;
   }
   const one = active.length === 1 && !singles.length ? active[0] : null;
@@ -177,8 +190,7 @@ function paintDownloads() {
   const o = { title, text, done: Math.round(share * 1000), total: 1000 };
   const said = JSON.stringify(o);
   if (said === toldNative) return;
-  toldNative = said;
-  C.platform.downloads.update(o);
+  tellNative(o);
 }
 
 function openDownloads(fromHistory) {

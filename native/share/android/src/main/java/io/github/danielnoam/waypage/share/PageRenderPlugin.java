@@ -106,10 +106,11 @@ public class PageRenderPlugin extends Plugin {
         String waitFor = call.getString("waitFor");
         String expect = call.getString("expect");
         String ready = call.getString("ready");
+        String mark = call.getString("mark");
         String collect = call.getString("collect");
         String id = call.getString("id");
         new Handler(Looper.getMainLooper()).post(() -> {
-            Job job = new Job(call, url, timeout, max, retry, scroll, waitFor, expect, ready, collect, id);
+            Job job = new Job(call, url, timeout, max, retry, scroll, waitFor, expect, ready, mark, collect, id);
             if (id != null && !id.isEmpty()) jobs.put(id, job);
             job.start();
         });
@@ -161,12 +162,16 @@ public class PageRenderPlugin extends Plugin {
         boolean answered;
         boolean closed;
 
-        Job(PluginCall call, String url, long timeout, long max, long retry, boolean scroll, String waitFor, String expect, String ready, String collect, String id) {
+        Job(PluginCall call, String url, long timeout, long max, long retry, boolean scroll, String waitFor, String expect, String ready, String mark, String collect, String id) {
             this.call = call;
             this.id = id;
+            // `mark`: Waypage's own script, run before each count, which
+            // may mark a slot ready itself (comix.to's panel addresses), so
+            // `ready` matches the slot as well as inside it.
+            String before = mark == null || mark.isEmpty() ? "" : "try{" + mark + "}catch(e){};";
             this.slots = scroll && expect != null && !expect.isEmpty() && ready != null && !ready.isEmpty()
-                ? "(function(){var s=document.querySelectorAll(" + JSONObject.quote(expect) + "),got=0,first=null;"
-                    + "for(var i=0;i<s.length;i++){if(s[i].querySelector(" + JSONObject.quote(ready) + "))got++;else if(!first)first=s[i];}"
+                ? before + "(function(){var s=document.querySelectorAll(" + JSONObject.quote(expect) + "),got=0,first=null,r=" + JSONObject.quote(ready) + ";"
+                    + "for(var i=0;i<s.length;i++){if(s[i].matches(r)||s[i].querySelector(r))got++;else if(!first)first=s[i];}"
                     + "var h=document.documentElement,b=document.body,now=Date.now(),"
                     + "end=Math.max(h.scrollHeight,b?b.scrollHeight:0)-2,at=window.scrollY+innerHeight>=end;"
                     // At the end, or already waiting on an empty slot: stay on

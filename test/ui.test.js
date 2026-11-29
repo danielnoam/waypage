@@ -1508,6 +1508,33 @@ function zipOf(files) {
       await q.context().close();
     });
 
+    // The notification's wake lock lapses after 10 minutes unless the app is
+    // heard from, and a chapter drawing for minutes changes nothing on it, so
+    // while anything is saving the notification is told again every minute.
+    await test("while a save runs, Downloads tells the notification again every minute, then stops", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      await q.clock.install();
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => {
+        window.__told = []; window.__stopped = 0;
+        window.Waypage.platform.downloads.update = (o) => window.__told.push(o.title);
+        window.Waypage.platform.downloads.stop = () => window.__stopped++;
+        state.saving.push({ ...newJob("https://comix.to/title/x/1-chapter-1"), waiting: false, drawing: true });
+        paintDownloads();
+      });
+      await q.clock.runFor(150000);
+      const busy = await q.evaluate(() => window.__told.length);
+      assert.ok(busy >= 3, "told once and again each minute: " + busy);
+      await q.evaluate(() => { state.saving = []; paintDownloads(); window.__told = []; });
+      await q.clock.runFor(150000);
+      const after = await q.evaluate(() => ({ told: window.__told.length, stopped: window.__stopped }));
+      assert.strictEqual(after.stopped, 1, "the notification goes when nothing is left");
+      assert.strictEqual(after.told, 0, "and isn't told again after that");
+      await ctx.close();
+    });
+
     await test("Report a problem lists a failed save and opens an issue without the address's query", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => { window.__opened = []; window.Waypage.platform.openOutside = (u) => window.__opened.push(u); });

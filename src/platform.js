@@ -316,7 +316,10 @@
   // again, the wait doubling, three times (comix.to's firewall turns a
   // request away now and then and lets it through a few seconds later).
   let renderIds = 0;
-  async function render(url, { scroll = false, waitFor = "", expect = "", ready = "", collect = "", maxMs = 0, retryMs = 0, onProgress = null, onId = null } = {}) {
+  // `mark` (with `expect`): a script of Waypage's own run in the page before
+  // each count of the slots, which may mark a slot ready itself (comix.to's
+  // panel addresses, COMIX_MARK); `ready` matches the slot or inside it.
+  async function render(url, { scroll = false, waitFor = "", expect = "", ready = "", mark = "", collect = "", maxMs = 0, retryMs = 0, onProgress = null, onId = null } = {}) {
     const R = plugin("PageRender");
     if (!R) return null;
     let heard = null;
@@ -329,7 +332,7 @@
       if (id && onProgress && R.addListener) heard = await R.addListener("progress", (e) => { if (e && e.id === id) onProgress(e); });
       const limit = Math.max(wait, maxMs) + 10000, began = Date.now();
       let res = null, failed = "";
-      try { res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, collect, id }), limit); } catch (e) { failed = (e && e.message) || "failed"; }
+      try { res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, mark, collect, id }), limit); } catch (e) { failed = (e && e.message) || "failed"; }
       if (!collect) renderNote(url, Date.now() - began, limit, res, failed, !!expect);
       return res && res.html ? { text: res.html, url: res.url || url, expected: res.expected, ready: res.ready, collected: res.collected } : null;
     } catch (e) {
