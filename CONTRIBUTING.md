@@ -92,6 +92,13 @@ Don't reopen these without talking to Daniel first.
   for anyone else; not inferred from "clean up" or "remove old code".
   `test/syncprogress.test.js` checks library.json still gets the newest
   progress.
+- **A change that can break syncs bumps the sync format.** Anything an
+  older release can't sync with without losing data (library.json
+  stopping a part, a synced file read another way) raises `FORMAT` in
+  `src/sync.js` by one in the same change; older devices then ask to
+  update before they sync (ARCHITECTURE.md, "Sync format"). An ordinary
+  release never touches it, so the prompt never shows for a plain
+  version difference.
 - **Look:** Apple HIG as the rulebook, spring motion, vanilla JS. Themes
   Paper (default), Sepia and Night. Reading type Source Serif 4, interface
   type Instrument Sans, both bundled.

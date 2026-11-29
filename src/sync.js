@@ -492,6 +492,35 @@
   // A Response from anywhere in the API (`opts.body` an object).
   const call = (url, opts) => worded(gh().request(url, opts));
 
+  // ---- Sync format (2026-11) ----
+  // The format of what's on GitHub, bumped ONLY by a change an older
+  // release can't sync with without losing something (library.json
+  // stopping a part, a file read another way), never by an ordinary
+  // release. library.json says the highest format any device wrote into
+  // it (`format`) and the release that wrote it (`app`). A device whose
+  // FORMAT is lower stops before sending anything and asks: Update, or
+  // Sync anyway (`anyway`, until the app restarts). Its writes never
+  // lower the number. A release from before this guard knows none of it.
+  const FORMAT = 1;
+  const formatOf = (doc) => (doc && Number.isInteger(doc.format) && doc.format > 0 ? doc.format : 1);
+  class TooOld extends SyncError {}
+  let anyway = 0;
+  function gate(doc) {
+    const need = formatOf(doc);
+    if (need <= FORMAT || anyway >= need) return;
+    const e = new TooOld(t("Your synced library needs a newer Waypage. Update to sync."));
+    e.need = need;
+    e.app = doc && typeof doc.app === "string" ? doc.app.slice(0, 20) : "";
+    throw e;
+  }
+  function stamp(doc, raw) {
+    const had = formatOf(raw);
+    const out = { ...doc, format: Math.max(FORMAT, had) };
+    const by = FORMAT >= had ? C.version : raw && raw.app;
+    if (typeof by === "string" && by) out.app = by.slice(0, 20); else delete out.app;
+    return out;
+  }
+
   // library.json as last read or written here (2026-11), asked for again
   // with its ETag: an unchanged library is a 304 with no body. Before,
   // every sync (at least every 5 minutes while open, and after every
@@ -1363,6 +1392,9 @@
     // A library Waypage can't reach reads as empty; sent as it is, that
     // would look like every clip deleted (0.33.0).
     if (C.store.problem) throw new Error(C.store.problem);
+    // A library a newer format wrote stops it before anything goes up.
+    let first = await readLibraryJson();
+    if (first && first.data) gate(first.data);
     // What this device syncs (1.47.0). A part turned off is neither sent
     // nor taken: GitHub keeps what it has of it, as another device left it.
     const what = C.sync.what;
@@ -1446,9 +1478,13 @@
     let places = null;
     if (placesDevice() && !noClips) try { places = await readPlaces(); } catch (e) { if (e instanceof Paused) throw e; places = null; }
     for (let tries = 0; ; tries++) {
-      remote = await readLibraryJson();
+      remote = first !== undefined ? first : await readLibraryJson();
+      first = undefined;
       if (remote && (!remote.data || !Array.isArray(remote.data.pages))) throw new SyncError(t("The library.json on GitHub isn't Waypage's. Move it away and sync again."));
       const raw = remote ? remote.data : null;
+      if (raw) gate(raw);
+      // A format GitHub doesn't say yet goes up even with nothing else new.
+      const behind = !!raw && formatOf(raw) < FORMAT;
       if (remote && places) remote = { ...remote, data: placesOver(raw, places) };
       await breathe();
       // What GitHub would hold of each page, so the two compare like for
@@ -1479,9 +1515,9 @@
         if (!remote) break;
         const doc = { ...remoteDoc, feeds: merged.feeds, feedsGone: merged.feedsGone };
         if (merged.feedsSeen) doc.feedsSeen = merged.feedsSeen;
-        if (await sameOff(doc, remoteDoc)) break;
+        if (!behind && await sameOff(doc, remoteDoc)) break;
         halt();
-        try { await writeLibrary(JSON.stringify(doc), remote.sha, "Feeds: " + (merged.feeds || []).length + withPrint(printDoc(doc))); break; } catch (e) {
+        try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Feeds: " + (merged.feeds || []).length + withPrint(printDoc(doc))); break; } catch (e) {
           if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
         }
         continue;
@@ -1505,11 +1541,11 @@
         if (!remote) break;
         const doc = placesOnto(remoteDoc, merged);
         if (merged.outside) doc.outside = merged.outside;
-        if (await sameOff(doc, remoteDoc)) break;
-        const fresh = places && placesOnly(doc, remoteDoc);
+        if (!behind && await sameOff(doc, remoteDoc)) break;
+        const fresh = !behind && places && placesOnly(doc, remoteDoc);
         if (fresh) { await sendPlaces(fresh, raw, places); break; }
         halt();
-        try { await writeLibrary(JSON.stringify(doc), remote.sha, "Places: " + merged.pages.length + " pages"); break; } catch (e) {
+        try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Places: " + merged.pages.length + " pages"); break; } catch (e) {
           if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
         }
         continue;
@@ -1600,12 +1636,12 @@
         for (const [k, s] of (f.packs || []).entries()) await remove("pages/" + id + "/pack-" + k, s).catch(() => {});
       }
       await breathe();
-      if (remote && await sameOff(merged, remoteDoc)) { keep(SENT_KEY, null); break; }
-      const fresh = remote && places && placesOnly(merged, remoteDoc);
+      if (remote && !behind && await sameOff(merged, remoteDoc)) { keep(SENT_KEY, null); break; }
+      const fresh = remote && !behind && places && placesOnly(merged, remoteDoc);
       if (fresh) { await sendPlaces(fresh, raw, places); keep(SENT_KEY, null); break; }
       halt();
       try {
-        await writeLibrary(JSON.stringify(merged), remote && remote.sha, libraryNote(merged.pages.length, printDoc(merged)));
+        await writeLibrary(JSON.stringify(stamp(merged, raw)), remote && remote.sha, libraryNote(merged.pages.length, printDoc(merged)));
         keep(SENT_KEY, null);
         break;
       } catch (e) {
@@ -2064,6 +2100,9 @@
     NOTE_MAX: NOTE_BASE_MAX,
     // A note whose PDF is over the cap stays on its device (2026-11).
     tooBig: (p) => !!(p && p.note && (p.noteBytes || 0) > NOTE_BASE_MAX),
+    FORMAT, TooOld, formatOf,
+    // Sync anyway (2026-11): this run of the app syncs a library of that format.
+    set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
     merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
     share, clean, same, urlKey, sameUrl, peek, poll, parseHistory, history, target, printOf, libraryPrint, distinct, revertPlan, revertChanges, inkDiff, noteFilesIn, noteFilesKeep, noteFolders, noteListing, noteTitle, readText, readBytes,
     // This device's name in the commits it writes, and a one-off line for

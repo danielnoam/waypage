@@ -39,6 +39,51 @@ let unsynced = false;
 const syncsPage = (p) => (p.note ? C.sync.what.notes && !C.sync.tooBig(p) : C.sync.what.clips);
 // Said on a note's card, in its ⋯ and in Sync (2026-11).
 const tooBigLine = (p) => (C.sync.on && C.sync.tooBig(p) ? t("Over 50 MB, can't be synced") : "");
+// A synced library a newer format wrote (2026-11, sync.js "Sync
+// format"): Update, or Sync anyway until the app is closed. Asked once a
+// run on its own; Sync now asks again. Never for an ordinary version
+// difference: only a release that bumps the format causes it.
+let syncOld = null, syncOldAsked = 0;
+function askSyncUpdate(e, quiet) {
+  syncOld = e;
+  if (quiet && syncOldAsked >= e.need) return;
+  syncOldAsked = e.need;
+  if (!state.menu) openMenu("syncOld");
+}
+MENUS.syncOld = { label: t("Update Waypage"), build: () => syncOldSheet() };
+function syncOldSheet() {
+  const e = syncOld || {};
+  const go = (fn) => async () => { await back(); fn(); };
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title" }, t("Update Waypage to sync")),
+      el("p", { class: "meta" }, e.app
+        ? t("Your synced library was last changed by Waypage {app}, which syncs in a way this version ({version}) can't follow. Syncing now could lose what your other devices changed.", { app: e.app, version: APP_VERSION })
+        : t("Your synced library was changed by a newer Waypage, which syncs in a way this version ({version}) can't follow. Syncing now could lose what your other devices changed.", { version: APP_VERSION }))),
+    el("div", { class: "group" },
+      el("button", { class: "row", type: "button", onclick: go(updateForSync) },
+        el("span", { class: "choice-text" }, el("span", { class: "choice-label accent" }, t("Update")),
+          el("span", { class: "choice-note" }, C.platform.native ? t("Gets the newest Waypage. Sync goes on once it's installed.") : t("Reloads Waypage with its newest version.")))),
+      el("button", { class: "row", type: "button", onclick: go(() => { C.sync.anyway = e.need; syncNow(false); }) },
+        el("span", { class: "choice-text" }, el("span", { class: "choice-label warn" }, t("Sync anyway")),
+          el("span", { class: "choice-note" }, t("Until Waypage is closed. Changes from your newer devices may be lost."))))));
+}
+async function updateForSync() {
+  if (!C.platform.native) {
+    try {
+      const r = "serviceWorker" in navigator && await navigator.serviceWorker.getRegistration();
+      if (r) {
+        await r.update();
+        if (r.installing || r.waiting) await new Promise((go) => { navigator.serviceWorker.addEventListener("controllerchange", go, { once: true }); setTimeout(go, 8000); });
+      }
+    } catch (err) { /* reload anyway */ }
+    location.reload();
+    return;
+  }
+  openSettings(false, "updates");
+  await checkForNewerApp(true);
+  if (["available", "paused", "ready"].includes(upd.phase)) startUpdate();
+}
 async function syncNow(quiet = true) {
   if (!C.sync.on || C.sync.paused) return null;
   // Not while a version is being put back (only its own syncs run).
@@ -106,7 +151,8 @@ async function syncNow(quiet = true) {
     });
   } catch (e) {
     if (!joined) unsynced = unsynced || sending;
-    if (!quiet) toast(C.sync.last.error || t("Sync stopped. Try again."));
+    if (e instanceof C.sync.TooOld) askSyncUpdate(e, quiet);
+    else if (!quiet) toast(C.sync.last.error || t("Sync stopped. Try again."));
   }
   if (joined && unsynced) return syncNow(quiet);
   if (state.section === "sync") renderSection();
