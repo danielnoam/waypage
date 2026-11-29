@@ -21,11 +21,19 @@ final class KokoroVoice {
     private var ahead = 0.0
     private static let aheadMax = 60.0
 
-    // Quiet the model leaves around what it says, cut to what reads well,
-    // as in Kokoro.java: a piece starts at once, a sentence keeps a short
-    // pause, and a piece ends with one, since nothing adds its own here.
+    // The quiet between sentences and paragraphs, the same for every
+    // voice, as in Kokoro.java: each sentence starts leadMs before its
+    // first sound and is followed by exactly sentenceMs, a piece by
+    // paragraphMs (a little more than Android's, which adds its own).
     private static let quiet: Float = 0.01
-    private static let leadMs = 30, sentenceMs = 250, endMs = 250
+    private static let leadMs = 30, sentenceMs = 250, paragraphMs = 380
+
+    // The model's own quiet after a sentence, cut or made up to ms.
+    private static func pause(_ tail: [Float], _ ms: Int, _ perMs: Int) -> [Float] {
+        var q = Array(tail.prefix(ms * perMs))
+        if q.count < ms * perMs { q += [Float](repeating: 0, count: ms * perMs - q.count) }
+        return q
+    }
 
     init() {
         engine.attach(player)
@@ -106,26 +114,20 @@ final class KokoroVoice {
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             tts.generate(text, sid: sid, speed: speed, lang: lang) { [weak self] s in
                 guard let self = self, self.current(r) else { return false }
-                var from = 0
-                if !started {
-                    from = max(0, (s.firstIndex { abs($0) >= Self.quiet } ?? s.count) - Self.leadMs * perMs)
-                    if from >= s.count { return true }
-                    started = true
-                } else if !tail.isEmpty {
-                    self.play(tail, index: index, end: false, run: r)
-                }
+                guard let sound = s.firstIndex(where: { abs($0) >= Self.quiet }) else { return true }
+                if started { self.play(Self.pause(tail, Self.sentenceMs, perMs), index: index, end: false, run: r) }
+                started = true
+                let from = max(0, sound - Self.leadMs * perMs)
                 let end = (s.lastIndex { abs($0) >= Self.quiet }).map { $0 + 1 } ?? 0
                 if end > from { self.play(Array(s[from..<end]), index: index, end: false, run: r); made = true }
-                let keep = min(s.count - end, Self.sentenceMs * perMs)
-                tail = keep > 0 ? Array(s[end..<(end + keep)]) : []
+                tail = Array(s[end...])
                 return self.current(r)
             }
         }
         guard current(r) else { return }
         // Every piece ends with a buffer that says so, a short quiet when it
         // had nothing to say (or couldn't), so the next one's start is heard.
-        let pause = made ? Array(tail.prefix(Self.endMs * perMs)) : []
-        play(pause.isEmpty ? [Float](repeating: 0, count: Self.endMs * perMs) : pause, index: index, end: true, run: r, last: last)
+        play(Self.pause(made ? tail : [], Self.paragraphMs, perMs), index: index, end: true, run: r, last: last)
     }
 
     private func play(_ samples: [Float], index: Int, end: Bool, run r: Int, last: Bool = false) {
