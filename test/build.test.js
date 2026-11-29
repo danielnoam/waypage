@@ -167,6 +167,22 @@ test("android.yml patches the manifest and the updater's plugin is installed", (
   assert.ok(pkg.devDependencies["@capawesome-team/capacitor-file-opener"]);
 });
 
+// A release carries an APK per CPU type beside Waypage.apk, and the
+// updater asks for the phone's own with Waypage.apk as the fallback.
+test("releases carry the per-CPU APKs the updater fetches", () => {
+  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const sign = fs.readFileSync(path.join(ROOT, "tools", "sign-apk.sh"), "utf8");
+  const plat = fs.readFileSync(path.join(ROOT, "src", "platform.js"), "utf8");
+  const size = require(path.join(ROOT, "tools", "android-size.js"));
+  assert.ok(/node tools\/android-size\.js/.test(yml));
+  assert.ok(/gh release create "app-v\$V" Waypage\.apk Waypage-\*\.apk/.test(yml));
+  assert.ok(/--out "Waypage-\$ABI\.apk"|"Waypage-\$ABI\.apk"/.test(sign));
+  assert.ok(/fallback: url/.test(plat) && /D\.abi\(\)/.test(plat));
+  const once = size.apply("android {\n}\n");
+  assert.strictEqual(size.apply(once), once);
+  assert.ok(/useLegacyPackaging = true/.test(once) && /play-services-mlkit-barcode-scanning/.test(once));
+});
+
 // Kokoro voices: sherpa-onnx's library is fetched at one pinned,
 // checked version before Gradle runs, and the Java mirror of its JNI
 // classes says the same version (the fields must match it).
