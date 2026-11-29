@@ -1414,9 +1414,12 @@ area.
   paragraphs. `SpeechService.makeAhead` asks `Kokoro.take` for the next
   piece, made on its own thread.
 - **Narrate's skips while a piece is being made:** each press moved on
-  again, so they piled up and fired once the sound came. Previous/next
-  are dropped while the piece hasn't sounded (`SpeechService.busy`,
-  `moveAloud`), and the stuck-piece guard counts from its first sound.
+  again and nothing showed it, so they seemed to pile up. They were
+  dropped (11-26), which Daniel undid (11-29): each press counts, and the
+  paragraph it went to is lit at once with a streak over its words
+  (`reader.streak`) until its sound comes; the car and Bluetooth show
+  Loading… (`SpeechService.loading`, after 700 ms). The stuck-piece
+  guard counts from its first sound.
 - **sherpa-onnx speaks a lone closing quote:** it cuts sentences after
   the full stop, so `"Stop."` left a `"` that came out as a mumble.
   `Kokoro.unquoted` (and its Swift twin) takes quote marks out first.

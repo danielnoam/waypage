@@ -734,6 +734,12 @@ body.pip > :not(.pip-view) { visibility: hidden; }
 .pip-title { margin: 0; font: 600 var(--fs-label)/var(--lh-label) var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pip-text { margin: 0; font: var(--fs-meta)/var(--lh-meta) var(--serif); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .pip-text:empty, .pip-over:empty, .pip-state:empty { display: none; }
+/* The paragraph still being made, as in the reader (reader.css). */
+.pip-text.co-loading { position: relative; }
+.pip-text .co-streaks { position: absolute; inset: 0; pointer-events: none; }
+.pip-text .co-streak-line { position: absolute; overflow: hidden; border-radius: 2px; }
+.pip-text .co-streak { position: absolute; top: 0; bottom: 0; left: 0; opacity: 0;
+  background: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.85), rgb(255 255 255 / 0)); }
 @media (max-height: 169px) { .pip-view.has-text .pip-over, .pip-view.has-text .pip-title { display: none; } }
 .aloud-bar .icon-btn { border-radius: var(--r-full); color: var(--ink); }
 .aloud-bar-text {

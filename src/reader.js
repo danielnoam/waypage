@@ -1167,8 +1167,10 @@
     // Opened again while it's read aloud (1.4.1): the blocks are found
     // afresh, so the one being read lights up and comes into view.
     if (!blocks.length && doc && i >= 0) readable();
+    const was = lit;
     if (lit) lit.classList.remove("co-speaking");
     lit = blocks[i] ? blocks[i].el : null;
+    if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
     if (isPaged()) {
@@ -1183,6 +1185,69 @@
       w.scrollTo({ top: r.top + w.scrollY - edge - 16, behavior: C.motion.reduced() ? "auto" : "smooth" });
     }
   }
+
+  // While Narrate's voice is still making the paragraph it's on (Daniel
+  // 2026-11-29): a light streak runs over its words, line by line in
+  // reading order, again and again until the sound comes. Drawn over
+  // the block, not in it, so the text and its selection stay as they
+  // are; none when animations are off (the ring round Pause stays).
+  let loadingOn = false;
+  function loading(on) {
+    loadingOn = !!on;
+    if (lit) streak(lit, loadingOn);
+  }
+  function streak(el, on) {
+    const old = el.querySelector(":scope > .co-streaks");
+    if (old) old.remove();
+    el.classList.toggle("co-loading", !!on);
+    if (!on || C.motion.reduced()) return;
+    const d = el.ownerDocument;
+    const r = d.createRange();
+    r.selectNodeContents(el);
+    const lines = [];
+    for (const q of r.getClientRects()) {
+      if (q.width < 2 || q.height < 2) continue;
+      const same = lines.find((l) => Math.abs(l.top - q.top) < q.height / 2);
+      if (same) { const right = Math.max(same.left + same.width, q.right); same.left = Math.min(same.left, q.left); same.width = right - same.left; same.height = Math.max(same.height, q.height); }
+      else lines.push({ top: q.top, left: q.left, width: q.width, height: q.height });
+    }
+    if (!lines.length) return;
+    lines.sort((a, b) => a.top - b.top);
+    const rtl = d.defaultView.getComputedStyle(el).direction === "rtl";
+    const band = 72, speed = 0.8, rest = 300;
+    const spans = lines.map((l) => (l.width + band) / speed);
+    const period = spans.reduce((a, b) => a + b, 0) + rest;
+    const wrap = d.createElement("span");
+    wrap.className = "co-streaks";
+    wrap.setAttribute("aria-hidden", "true");
+    // Placed from where the overlay itself lands: an inline run's box
+    // starts where its first line does.
+    el.append(wrap);
+    const box = wrap.getBoundingClientRect();
+    let at = 0;
+    lines.forEach((l, k) => {
+      const line = d.createElement("span");
+      line.className = "co-streak-line";
+      Object.assign(line.style, { left: (l.left - box.left) + "px", top: (l.top - box.top) + "px", width: l.width + "px", height: l.height + "px" });
+      const b = d.createElement("span");
+      b.className = "co-streak";
+      b.style.width = band + "px";
+      line.append(b);
+      wrap.append(line);
+      const from = rtl ? l.width : -band, to = rtl ? -band : l.width;
+      const a = at / period, z = (at + spans[k]) / period;
+      at += spans[k];
+      b.animate([
+        { transform: `translateX(${from}px)`, opacity: 0, offset: 0 },
+        { transform: `translateX(${from}px)`, opacity: 0, offset: a },
+        { transform: `translateX(${from}px)`, opacity: 1, offset: Math.min(z, a + 0.0001) },
+        { transform: `translateX(${to}px)`, opacity: 1, offset: z },
+        { transform: `translateX(${to}px)`, opacity: 0, offset: Math.min(1, z + 0.0001) },
+        { transform: `translateX(${to}px)`, opacity: 0, offset: 1 },
+      ], { duration: period, iterations: Infinity });
+    });
+  }
+  addEventListener("resize", () => { if (loadingOn && lit) streak(lit, true); });
 
   // An audiobook read along (2026-11): the block being heard lit as
   // Narrate lights it, and the word being said in it underlined through
@@ -2982,6 +3047,7 @@
     if (inkHook) inkHook.reset();
     printedMarks = [];
     lit = null;
+    loadingOn = false;
   }
 
   addEventListener("online", applyConnection);
@@ -3009,5 +3075,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

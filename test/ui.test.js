@@ -5642,6 +5642,34 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Narrate's next while the paragraph is still being made moves on, lights the new one and runs a streak over its words", async () => {
+      const q = await page(browser, 390);
+      await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");
+      await q.press("#saveUrl", "Enter");
+      await until(q, () => state.pages.length >= 1);
+      await q.evaluate(() => openPage(state.pages[0].id));
+      await until(q, () => state.open && !document.getElementById("readerFrame").classList.contains("unready"));
+      await q.evaluate(() => {
+        window.sought = [];
+        const S = window.Waypage.platform.speech;
+        S.play = async () => {}; S.seek = async (i) => { sought.push(i); }; S.pause = async () => {}; S.stop = async () => {};
+        startAloud(0);
+        aloudThinking(true);
+      });
+      await until(q, () => !!window.Waypage.reader.frameDoc.querySelector(".co-speaking.co-loading .co-streak"));
+      const first = await q.evaluate(() => aloud.index);
+      await q.evaluate(() => { moveAloud(1); aloudThinking(true); moveAloud(1); aloudThinking(true); });
+      const two = await q.evaluate(() => ({ sought: sought.slice(), lit: window.Waypage.reader.frameDoc.querySelectorAll(".co-speaking").length, loading: window.Waypage.reader.frameDoc.querySelectorAll(".co-loading").length }));
+      assert.strictEqual(two.sought.length, 2, "both presses count");
+      assert.ok(two.sought[1] > two.sought[0] && two.sought[0] > first, JSON.stringify(two));
+      assert.deepStrictEqual([two.lit, two.loading], [1, 1], "one paragraph lit, and only it has the streak");
+      await until(q, () => !!window.Waypage.reader.frameDoc.querySelector(".co-speaking.co-loading .co-streak"));
+      await q.evaluate(() => aloudThinking(false));
+      assert.strictEqual(await q.evaluate(() => window.Waypage.reader.frameDoc.querySelectorAll(".co-loading, .co-streaks").length), 0, "the streak goes once the sound comes");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Pauses shows only for Kokoro and Piper, and moving it sets the native side's", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => {
