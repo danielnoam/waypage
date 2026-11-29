@@ -327,13 +327,41 @@
       const id = collect ? "r" + ++renderIds : "";
       if (id && onId) onId(id);
       if (id && onProgress && R.addListener) heard = await R.addListener("progress", (e) => { if (e && e.id === id) onProgress(e); });
-      const res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, collect, id }), Math.max(wait, maxMs) + 10000);
+      const limit = Math.max(wait, maxMs) + 10000, began = Date.now();
+      let res = null, failed = "";
+      try { res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, collect, id }), limit); } catch (e) { failed = (e && e.message) || "failed"; }
+      if (!collect) renderNote(url, Date.now() - began, limit, res, failed, !!expect);
       return res && res.html ? { text: res.html, url: res.url || url, expected: res.expected, ready: res.ready, collected: res.collected } : null;
     } catch (e) {
       return null;
     } finally {
       if (heard && heard.remove) heard.remove();
     }
+  }
+
+  // A hidden draw that came back slow, short or not at all goes in the
+  // device's log (Settings › Report a problem), for the chapters that sat
+  // on "Letting the page draw itself" (2026-11): how long it took against
+  // its limit (far past it means the app's own timers were held up, as
+  // when the phone puts the app to sleep), how many picture slots filled,
+  // how many times it was loaded again, and why the hidden browser took
+  // the page. A quick, whole draw writes nothing.
+  function renderNote(url, ms, limit, res, failed, slots) {
+    const short = slots && res && !(res.expected > 0 && res.ready >= res.expected);
+    if (res && res.html && !short && ms < 60000) return;
+    let host = "";
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { /* not an address */ }
+    const secs = (n) => Math.round(n / 1000) + " s";
+    const parts = [host + ": drawn in " + secs(ms) + " of " + secs(limit)];
+    if (ms > limit + 20000) parts.push("the app's timers were held up");
+    if (!res) parts.push(failed === "Timed out" ? "no answer from the hidden browser" : "the hidden browser failed: " + (failed || "nothing came back"));
+    else {
+      if (slots) parts.push((res.ready || 0) + " of " + (res.expected || 0) + " pictures");
+      if (res.reloads) parts.push("loaded again " + res.reloads + " times");
+      if (res.ended) parts.push("taken: " + res.ended);
+      if (res.loaded === false) parts.push("the page never finished loading");
+    }
+    log.note("render", parts.join(", "));
   }
 
   // Takes what a walk (`collect`) has read so far and ends it (Stop on a read).
@@ -1431,7 +1459,7 @@
     signIn,
     translateText,
     translator,
-    render, cancelRender,
+    render, renderNote, cancelRender,
     get canRender() { return !!plugin("PageRender"); },
     downloadTo,
     openOutside,

@@ -315,7 +315,19 @@ two steps running. It answers `expected` and `ready`. Its time runs from
 the last slot filled (`maxMs`, 150 s at most), as a 154-picture chapter
 took 48 s on a slowed phone at one screen a step (36 s at two; faster
 steps leave the reader behind). A chapter that came up short is drawn
-once more, then fails with Try again (never kept half done). The picture
+once more, then fails with Try again (never kept half done). Each draw
+is a try on the card ("Letting the page draw itself, try 2": a chapter
+can be drawn four times, twice a save and saved twice, about 11 minutes
+at most). Trap, open (2026-11): a chapter now and then sits on that stage
+far longer, with no cause found yet. A draw that came back slow (a
+minute or more), short or not at all is noted in the device's log
+(`renderNote`: its time against its limit, where far past it means the
+app's own timers were held up, the slots filled, the reloads, and why
+PageRender took the page), and PageRender logs every step under the tag
+`WaypageRender` (`adb logcat -s WaypageRender`), with a warning when the
+page gives no HTML 10 s after it is taken. A hidden page whose renderer
+dies is answered as failed (`onRenderProcessGone`) instead of taking the
+app with it. The picture
 hosts (kkplayer.wtf) gave no trouble: 411 panels, 4 and 16 at a time, no
 Referer, all 200, and addresses still good after 15 minutes.
 The same read gives the page's own tags (`pageTags`: a site rule's

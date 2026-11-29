@@ -786,15 +786,42 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
         const pages = Array.from({ length: a.ready }, (_, i) => '<div class="rpage-page"><img class="rpage-page__img" src="https://wyr.host0.site/hi/p' + (i + 1) + '"></div>').join("");
         return { url: u, expected: a.expected, ready: a.ready, text: '<html><head><meta property="og:title" content="Series · Ch.7"><title>x</title></head><body><div class="rpage">' + pages + '</div></body></html>' };
       };
-      let error = null, meta = null;
-      try { meta = await Waypage.save.save("https://comix.to/title/1w0v-the-perks/1234-chapter-7"); } catch (e) { error = { message: e.message, again: e.again }; }
-      return { error, saved: !!meta, draws: n };
+      let error = null, meta = null, drawing = 0;
+      const onProgress = (p) => { if (p.stage === "drawing") drawing++; };
+      try { meta = await Waypage.save.save("https://comix.to/title/1w0v-the-perks/1234-chapter-7", { onProgress }); } catch (e) { error = { message: e.message, again: e.again }; }
+      return { error, saved: !!meta, draws: n, drawing };
     }, answers);
 
     await test("comix.to: a chapter drawn short is drawn once more, and kept when that is whole", async () => {
       const { got } = await comixDraw([{ expected: 12, ready: 5 }, { expected: 12, ready: 12 }]);
       assert.strictEqual(got.draws, 2);
       assert.strictEqual(got.saved, true);
+    });
+
+    // The card counts the tries ("Letting the page draw itself, try 2"),
+    // so a chapter on its second draw doesn't look stuck on its first.
+    await test("comix.to: each draw of a chapter is told, so its card can count the tries", async () => {
+      const { got } = await comixDraw([{ expected: 12, ready: 5 }, { expected: 12, ready: 12 }]);
+      assert.strictEqual(got.drawing, 2, "one drawing stage a draw");
+    });
+
+    // A draw that came back slow, short or not at all goes in the device's
+    // log (Report a problem); a quick, whole one writes nothing.
+    await test("a hidden draw that was slow, short or never answered is noted in the log", async () => {
+      const { got } = await inPage(browser, [], () => {
+        const P = Waypage.platform, before = P.log.list().length;
+        const u = "https://comix.to/title/1w0v-the-perks/1234-chapter-7";
+        P.renderNote(u, 4000, 160000, { html: "x", expected: 12, ready: 12, ended: "done" }, "", true);
+        const quiet = P.log.list().length === before;
+        P.renderNote(u, 150000, 160000, { html: "x", expected: 161, ready: 3, ended: "late", reloads: 2 }, "", true);
+        P.renderNote(u, 160000, 160000, null, "Timed out", true);
+        P.renderNote(u, 900000, 160000, null, "Timed out", true);
+        return { quiet, notes: P.log.list().slice(-3).map((x) => x.kind + ": " + x.msg) };
+      });
+      assert.ok(got.quiet, "a quick, whole draw writes nothing");
+      assert.ok(/^render: comix\.to: drawn in 150 s of 160 s, 3 of 161 pictures, loaded again 2 times, taken: late$/.test(got.notes[0]), got.notes[0]);
+      assert.ok(/no answer from the hidden browser/.test(got.notes[1]) && !/held up/.test(got.notes[1]), got.notes[1]);
+      assert.ok(/drawn in 900 s of 160 s, the app's timers were held up, no answer/.test(got.notes[2]), got.notes[2]);
     });
 
     await test("comix.to: a chapter still short fails to be tried again, never saved half done", async () => {

@@ -3035,7 +3035,10 @@
       // more, then fails to be tried again, never kept half done.
       if (comic && site && site.slots) {
         const short = (d) => d && d.expected !== undefined && !(d.expected > 0 && d.ready >= d.expected);
-        if (short(drawn)) drawn = await C.platform.render(finalUrl, { scroll: true, ...site.slots });
+        if (short(drawn)) {
+          if (onDrawing) onDrawing();
+          drawn = await C.platform.render(finalUrl, { scroll: true, ...site.slots });
+        }
         if (short(drawn)) throw new SaveError(drawn.expected > 0
           ? t("Only {got} of {total} pictures loaded. Try again.", { got: drawn.ready, total: drawn.expected })
           : t("The pictures didn't load. Try again."), true);
@@ -3571,7 +3574,8 @@
   }
 
   // Saves `url`; onProgress({ stage, done, total }) reports drawing a
-  // script-built page, then images as they land. Resolves to the page's meta, which the library index lists.
+  // script-built page (once a try: a comix.to chapter can be drawn twice),
+  // then images as they land. Resolves to the page's meta, which the library index lists.
   // `kind` "comic" saves the page's pictures as an image chapter instead
   // of reading an article out of it; chosen, or found by readArticle (1.49.0).
   // `archived` ({ url, at }, from findArchived): the page is read from

@@ -1,12 +1,15 @@
 package io.github.danielnoam.waypage.share;
 
 import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.JsonReader;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -65,6 +68,11 @@ public class PageRenderPlugin extends Plugin {
     // The walks in progress, by the id the app gave them, so Stop can take
     // what one has read so far.
     private final Map<String, Job> jobs = new HashMap<>();
+    // How many hidden pages are open now, any kind, for the log.
+    private int live;
+    // `adb logcat -s WaypageRender`: each hidden page's way through, for a
+    // chapter that sits on "Letting the page draw itself" (2026-11).
+    private static final String TAG = "WaypageRender";
 
     private static final long POLL_MS = 700;
     private static final int MIN_TEXT = 500;
@@ -113,7 +121,7 @@ public class PageRenderPlugin extends Plugin {
         String id = call.getString("id");
         new Handler(Looper.getMainLooper()).post(() -> {
             Job job = id == null ? null : jobs.get(id);
-            if (job != null) job.take();
+            if (job != null) job.take("stopped");
             call.resolve();
         });
     }
@@ -146,6 +154,12 @@ public class PageRenderPlugin extends Plugin {
         long loadedAt;
         long deadline;
         int reloads;
+        // Why the page was taken ("done", "late", "cap", "stopped"), for the
+        // answer and the log.
+        String ended = "";
+        long loggedAt;
+        boolean answered;
+        boolean closed;
 
         Job(PluginCall call, String url, long timeout, long max, long retry, boolean scroll, String waitFor, String expect, String ready, String collect, String id) {
             this.call = call;
@@ -204,12 +218,25 @@ public class PageRenderPlugin extends Plugin {
                 @Override
                 public void onPageFinished(WebView view, String finished) {
                     loadedAt = System.currentTimeMillis();
+                    Log.d(TAG, "loaded after " + since() + " ms, reloads=" + reloads);
                     if (!loaded) {
                         loaded = true;
                         if (collect != null) main.postDelayed(Job.this::collectStep, POLL_MS);
                         else if (scroll) main.postDelayed(Job.this::step, POLL_MS);
                         else main.postDelayed(Job.this::poll, POLL_MS);
                     }
+                }
+
+                // The hidden page's renderer died (out of memory, say). Left
+                // alone, the app goes with it; answered, the save fails and
+                // can be tried again.
+                @Override
+                @TargetApi(26)
+                public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                    Log.w(TAG, "renderer gone after " + since() + " ms, crashed=" + detail.didCrash());
+                    if (view != web) return false;
+                    gone();
+                    return true;
                 }
             });
             // Behind the app's own WebView, so it never takes a touch.
@@ -221,8 +248,10 @@ public class PageRenderPlugin extends Plugin {
             }
             started = loadedAt = System.currentTimeMillis();
             deadline = started + timeout;
+            live++;
+            Log.d(TAG, "start " + url + " timeout=" + timeout + " max=" + max + " retry=" + retry + " slots=" + (slots != null) + " collect=" + (collect != null) + " windowless=" + (root == null) + " open=" + live);
             // The longest it may take, whatever progress it makes.
-            main.postDelayed(this::take, max);
+            main.postDelayed(() -> take("cap"), max);
             web.loadUrl(url);
         }
 
@@ -239,6 +268,7 @@ public class PageRenderPlugin extends Plugin {
         boolean reloadIfStuck() {
             if (retry <= 0 || reloads >= MAX_RELOADS || System.currentTimeMillis() - loadedAt < (retry << reloads)) return false;
             reloads++;
+            Log.d(TAG, "nothing yet, loading again (" + reloads + ") after " + since() + " ms");
             loadedAt = System.currentTimeMillis();
             moved();
             web.reload();
@@ -249,7 +279,7 @@ public class PageRenderPlugin extends Plugin {
         // empty frame first, then fill it from a request of their own.
         void poll() {
             if (done) return;
-            if (late()) { take(); return; }
+            if (late()) { take("late"); return; }
             web.evaluateJavascript(measure, (v) -> {
                 if (done) return;
                 int n;
@@ -257,7 +287,7 @@ public class PageRenderPlugin extends Plugin {
                 if (n > lastLength) moved();
                 steady = n == lastLength ? steady + 1 : 0;
                 lastLength = n;
-                if (n >= MIN_TEXT && steady >= 2) take();
+                if (n >= MIN_TEXT && steady >= 2) take("done");
                 else {
                     if (n == 0) reloadIfStuck();
                     main.postDelayed(this::poll, POLL_MS);
@@ -270,7 +300,7 @@ public class PageRenderPlugin extends Plugin {
         void step() {
             if (done) return;
             if (slots != null) { stepSlots(); return; }
-            if (late()) { take(); return; }
+            if (late()) { take("late"); return; }
             web.evaluateJavascript(SCROLL_STEP, (v) -> {
                 if (done) return;
                 String r = decode(v);
@@ -279,7 +309,7 @@ public class PageRenderPlugin extends Plugin {
                 try { n = Integer.parseInt(r == null ? "0" : r.substring(2)); } catch (Exception e) { n = 0; }
                 steady = end && n == lastCount ? steady + 1 : 0;
                 lastCount = n;
-                if (steady >= 3) take();
+                if (steady >= 3) take("done");
                 else main.postDelayed(this::step, SCROLL_MS);
             });
         }
@@ -292,7 +322,7 @@ public class PageRenderPlugin extends Plugin {
         // and none more, then the page. The timeout takes whatever there is,
         // and says how many were missing.
         void stepSlots() {
-            if (late()) { take(); return; }
+            if (late()) { take("late"); return; }
             web.evaluateJavascript(slots, (v) -> {
                 if (done) return;
                 String r = decode(v);
@@ -302,11 +332,16 @@ public class PageRenderPlugin extends Plugin {
                     total = Integer.parseInt(p[0]);
                     got = Integer.parseInt(p[1]);
                 } catch (Exception e) { /* no slots yet */ }
+                long now = System.currentTimeMillis();
+                if (got != filled || total != expected || now - loggedAt >= 5000) {
+                    loggedAt = now;
+                    Log.d(TAG, "slots " + got + "/" + total + " at " + since() + " ms, scrollY=" + web.getScrollY() + ", " + (deadline - now) + " ms to go");
+                }
                 if (got > filled || total > expected) moved();
                 expected = total;
                 steady = total > 0 && got >= total && got == filled ? steady + 1 : 0;
                 filled = got;
-                if (steady >= 2) take();
+                if (steady >= 2) take("done");
                 else {
                     if (total == 0) reloadIfStuck();
                     main.postDelayed(this::stepSlots, SCROLL_MS);
@@ -318,7 +353,7 @@ public class PageRenderPlugin extends Plugin {
         // says when it is done; more rows move the deadline on.
         void collectStep() {
             if (done) return;
-            if (late()) { take(); return; }
+            if (late()) { take("late"); return; }
             web.evaluateJavascript(collect, (v) -> {
                 if (done) return;
                 boolean over = false;
@@ -345,14 +380,22 @@ public class PageRenderPlugin extends Plugin {
                 if (n > rows) moved();
                 if (n == 0 && rows <= 0) reloadIfStuck();
                 rows = Math.max(rows, n);
-                if (over) take();
+                if (over) take("done");
                 else main.postDelayed(this::collectStep, COLLECT_MS);
             });
         }
 
-        void take() {
+        long since() {
+            return System.currentTimeMillis() - started;
+        }
+
+        void take(String why) {
             if (done) return;
             done = true;
+            ended = why;
+            Log.d(TAG, "take (" + why + ") after " + since() + " ms, slots " + filled + "/" + expected + ", reloads=" + reloads + ", loaded=" + loaded);
+            // Logged only: whether the page ever hands its HTML back.
+            main.postDelayed(() -> Log.w(TAG, "no HTML from the page 10 s after take (" + why + ")"), 10000);
             web.evaluateJavascript(OUTER_HTML, (v) -> {
                 String html = decode(v);
                 String at = web.getUrl();
@@ -362,20 +405,41 @@ public class PageRenderPlugin extends Plugin {
         }
 
         void answer(String html, String at, String collected) {
+            if (answered) return;
+            answered = true;
             finish();
+            Log.d(TAG, "answer after " + since() + " ms, " + (html == null ? 0 : html.length()) + " chars, open=" + live);
             if (html == null || html.isEmpty()) {
                 call.reject("The page didn't draw anything");
                 return;
             }
             JSObject out = new JSObject();
             out.put("html", html);
+            out.put("ended", ended);
+            out.put("reloads", reloads);
+            out.put("loaded", loaded);
             if (slots != null) { out.put("expected", Math.max(expected, 0)); out.put("ready", Math.max(filled, 0)); }
             if (collect != null) out.put("collected", collected == null ? "" : collected);
             out.put("url", at != null && Uri.parse(at).getScheme() != null ? at : url);
             call.resolve(out);
         }
 
+        // The renderer is gone: nothing can be read from the page, so the
+        // call is answered as failed and the WebView let go.
+        void gone() {
+            done = true;
+            if (ended.isEmpty()) ended = "renderer gone";
+            finish();
+            if (!answered) {
+                answered = true;
+                call.reject("The hidden page stopped");
+            }
+        }
+
         void finish() {
+            if (closed) return;
+            closed = true;
+            live--;
             if (id != null) jobs.remove(id);
             main.removeCallbacksAndMessages(null);
             ViewGroup parent = (ViewGroup) web.getParent();

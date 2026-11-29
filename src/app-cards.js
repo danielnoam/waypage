@@ -94,7 +94,7 @@ function savingStatus(s) {
   if (s.waiting) return (s.offline ? t("Saves when you're back online") : s.wifi ? t("Waiting for Wi-Fi") : t("Waiting")) + (s.folder ? " · " + t("into {folder}", { folder: s.folder }) : "");
   const secs = s.started ? Math.floor((Date.now() - s.started) / 1000) : 0;
   const took = secs >= 5 ? " · " + t("{secs} s", { secs }) : "";
-  if (s.total == null) return (s.drawing ? t("Letting the page draw itself") : t("Getting the page")) + took;
+  if (s.total == null) return (s.drawing ? (s.tries > 1 ? t("Letting the page draw itself, try {n}", { n: s.tries }) : t("Letting the page draw itself")) : t("Getting the page")) + took;
   if (!s.total) return t("Writing it to the phone") + took;
   return tn(s.total, "Saving {done} of 1 image", "Saving {done} of {n} images", { done: s.done }) + took;
 }
