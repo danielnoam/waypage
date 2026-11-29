@@ -7407,6 +7407,36 @@ c("bk1", { at: 0.01 })]);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
+    await test("translating a clip counts up to 100% and no further (2026-11-29)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "trpct", url: "", title: "Many paragraphs", site: "", savedAt: 1, minutes: 5, mode: "full", lang: "en" };
+        await S.writeIndex([c]);
+        let html = "<!doctype html><html lang=\"en\"><body>";
+        for (let i = 0; i < 50; i++) html += "<p>Paragraph " + i + " goes on about the ocean at night.</p>";
+        await S.writePage(c.id, html + "</body></html>", c);
+        localStorage.setItem("waypage.translateTo", JSON.stringify("fr"));
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => {
+        window.Translator = class { static async availability() { return "available"; } static async create() { return { translate: async (s) => "FR " + s }; } };
+        window.trLines = [];
+        new MutationObserver(() => { const m = document.querySelector("#readingSheet [role=status]"); if (m) window.trLines.push(m.textContent); })
+          .observe(document.getElementById("readingSheet"), { subtree: true, childList: true, characterData: true });
+      });
+      await until(q, () => state.pages.length === 1);
+      await q.evaluate(() => openPage("trpct"));
+      await until(q, () => state.open && !document.getElementById("readerTranslate").hidden);
+      await q.click("#readerTranslate");
+      await q.locator("#readingSheet .btn-primary").click();
+      await until(q, () => /50 of 50/.test(document.getElementById("readingSheet").textContent));
+      const pcts = await q.evaluate(() => window.trLines.map((s) => /(\d+)%/.exec(s)).filter(Boolean).map((m) => Number(m[1])));
+      assert.deepStrictEqual([...new Set(pcts)], [40, 80, 100]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
     await test("the picking bar, Draw bar, app lock and Stats fit at 320 px, on a phone's side and at 1280 px", async () => {
       const q = await page(browser, 320);
       await q.setViewportSize({ width: 320, height: 568 });

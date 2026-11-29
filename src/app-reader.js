@@ -3145,7 +3145,7 @@ async function startTranslate(p, to, redraw, opts = {}) {
     const done = new Map(same.map((b) => [b.i + "|" + b.print, b]));
     const kept = blocks.filter((b) => done.has(b.i + "|" + b.print)).map((b) => done.get(b.i + "|" + b.print));
     const todo = blocks.filter((b) => !done.has(b.i + "|" + b.print));
-    const data = { from: job.from, to, at: Date.now(), mode: opts.mode || (trMode(was) === "replace" ? "replace" : "under"), blocks: kept };
+    const data = { from: job.from, to, at: Date.now(), mode: opts.mode || (trMode(was) === "replace" ? "replace" : "under"), blocks: kept.slice() };
     for (let k = 0; k < todo.length && !job.stop; k += TR_BATCH) {
       const part = todo.slice(k, k + TR_BATCH);
       const got = await T.translate(part.map((b) => b.text.slice(0, 5000)), job.from, to);
