@@ -136,7 +136,6 @@ public class SpeechService extends Service {
         return s != null && "playing".equals(s.state) && s.getPackageName().equals(s.engine);
     }
 
-
     static String stateOf() { return running == null ? "stopped" : running.state; }
     static int indexOf() { return running == null ? -1 : running.index; }
     static String keyOf() { return running == null || running.job == null ? "" : running.job.key; }
@@ -440,7 +439,7 @@ public class SpeechService extends Service {
         if (ahead == index) {
             thinking = !voiced.contains(generation + ":" + index);
             loadingLater();
-                guard(generation + ":" + index, job.items[index]);
+            guard(generation + ":" + index, job.items[index]);
             report();
             queueAhead();
             return;
