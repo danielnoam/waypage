@@ -145,7 +145,7 @@ final class Car {
     }
 
     // The car's words, in the app's language.
-    private static String word(Context ctx, String key, String english) {
+    static String word(Context ctx, String key, String english) {
         JSONObject w = catalog(ctx).optJSONObject("words");
         String s = w == null ? "" : w.optString(key, "");
         return s.isEmpty() ? english : s;

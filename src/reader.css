@@ -269,6 +269,14 @@ html[data-co-pdf-dark] .co-ink .pen.c-green { fill: #5CCB8A; }
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 
+/* Narrate still making the block's sound (2026-11-29): a light streak
+   over its words, line by line (reader.js streak). */
+.co-loading { position: relative; }
+.co-streaks { position: absolute; inset: 0; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.co-streak-line { position: absolute; overflow: hidden; border-radius: 2px; }
+.co-streak { position: absolute; top: 0; bottom: 0; left: 0; opacity: 0;
+  background: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.85), rgb(255 255 255 / 0)); }
+
 /* An audiobook read along (2026-11): the word being said, in its block. */
 ::highlight(co-say) { background-color: var(--mark); color: inherit; }
 

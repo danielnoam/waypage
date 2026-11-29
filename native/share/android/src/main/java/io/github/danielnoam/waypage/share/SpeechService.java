@@ -136,9 +136,6 @@ public class SpeechService extends Service {
         return s != null && "playing".equals(s.state) && s.getPackageName().equals(s.engine);
     }
 
-    static boolean thinkingNow() { return running != null && running.busy(); }
-    // An engine that never says it has sound doesn't hold the buttons for good.
-    private boolean busy() { return thinking && "playing".equals(state) && System.currentTimeMillis() - thinkingFrom < 20000; }
 
     static String stateOf() { return running == null ? "stopped" : running.state; }
     static int indexOf() { return running == null ? -1 : running.index; }
@@ -274,7 +271,7 @@ public class SpeechService extends Service {
         generation++;
         voiced.clear();
         thinking = true;
-        thinkingFrom = System.currentTimeMillis();
+        loadingLater();
         applyVoice();
         tts.setSpeechRate(job.rate);
         String id = generation + ":" + index;
@@ -379,7 +376,6 @@ public class SpeechService extends Service {
     // still making it). Told to the app on its own, without the
     // notification report() redraws.
     private boolean thinking;
-    private long thinkingFrom;
     private volatile String lastVoiced = "";
     private final java.util.Set<String> voiced = new java.util.HashSet<>();
     private void voicedNow(String id) {
@@ -387,9 +383,27 @@ public class SpeechService extends Service {
         if (id.equals(guardId)) armGuard();
         if (thinking && job != null && id.equals(generation + ":" + index)) {
             thinking = false;
+            if (loading) { loading = false; report(); return; }
             if (listener != null) listener.onProgress(job.key, index, state, false);
             if (session != null && "playing".equals(state)) session.setPlaybackState(playbackState(true));
         }
+    }
+
+    // Loading, told to the car, the lock screen, the notification and
+    // Bluetooth (Daniel 2026-11-29): with the app out of sight, a skip to
+    // a paragraph still being made looked like the reading had stopped.
+    // Shown only once making takes a moment, so a phone voice's quick
+    // start doesn't flicker; it stays up through more skips.
+    private boolean loading;
+    private final Runnable showLoading = () -> {
+        if (thinking && !loading && "playing".equals(state) && job != null) { loading = true; report(); }
+    };
+    private void loadingLater() {
+        main.removeCallbacks(showLoading);
+        if (thinking && !loading) main.postDelayed(showLoading, 700);
+    }
+    private String subtitle() {
+        return loading ? Car.word(this, "loading", "Loading…") : job.subtitle;
     }
 
     private void applyVoice() {
@@ -425,8 +439,8 @@ public class SpeechService extends Service {
         index++;
         if (ahead == index) {
             thinking = !voiced.contains(generation + ":" + index);
-            thinkingFrom = System.currentTimeMillis();
-            guard(generation + ":" + index, job.items[index]);
+            loadingLater();
+                guard(generation + ":" + index, job.items[index]);
             report();
             queueAhead();
             return;
@@ -477,6 +491,7 @@ public class SpeechService extends Service {
         pausedForFocus = false;
         state = "paused";
         thinking = false;
+        loading = false;
         generation++;
         if (tts != null) tts.stop();
         if (wake.isHeld()) wake.release();
@@ -492,11 +507,11 @@ public class SpeechService extends Service {
     // Previous and next from anywhere (the notification, a car, earbuds,
     // the small window): a paragraph at a time, to its first piece, as the
     // app's own buttons go (1.26.0).
-    // A press while the piece it went to is still being made is dropped,
-    // not counted: each one moved on again, so once the sound came it
-    // was several paragraphs further than wanted (Daniel 2026-11-26).
+    // A press while a piece is still being made counts too (Daniel
+    // 2026-11-29, undoing 11-26's drop): it stops that piece, and the app
+    // lights the paragraph it went to at once, so each press is seen.
     private void step(int d) {
-        if (job == null || busy()) return;
+        if (job == null) return;
         if (job.blocks == null) { move(index + d); return; }
         int want = job.blocks[index] + d;
         for (int i = 0; i < job.blocks.length; i++) if (job.blocks[i] == want) { move(i); return; }
@@ -513,6 +528,8 @@ public class SpeechService extends Service {
         main.removeCallbacks(sleeper);
         if (sleepAt != 0) { sleepAt = 0; if (sleepListener != null) sleepListener.onSleep(0); }
         state = how;
+        thinking = false;
+        loading = false;
         generation++;
         if (tts != null) tts.stop();
         if (wake != null && wake.isHeld()) wake.release();
@@ -603,8 +620,8 @@ public class SpeechService extends Service {
         MediaMetadata.Builder meta = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, job.title)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, job.title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, job.subtitle)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, job.subtitle);
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle())
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle());
         if (job.album != null && !job.album.isEmpty()) meta.putString(MediaMetadata.METADATA_KEY_ALBUM, job.album);
         if (job.track > 0) meta.putLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER, job.track);
         if (job.tracks > 0) meta.putLong(MediaMetadata.METADATA_KEY_NUM_TRACKS, job.tracks);
@@ -625,7 +642,7 @@ public class SpeechService extends Service {
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_SEEK_TO | Car.ACTIONS)
-            .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, msFor(charsBefore(index)), playing && !thinking ? 1f : 0f)
+            .setState(!playing ? PlaybackState.STATE_PAUSED : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PLAYING, msFor(charsBefore(index)), playing && !thinking ? 1f : 0f)
             .addCustomAction(new PlaybackState.CustomAction.Builder(PREV_CLIP, "Previous clip", R.drawable.waypage_prev_item).build())
             .addCustomAction(new PlaybackState.CustomAction.Builder(NEXT_CLIP, "Next clip", R.drawable.waypage_next_item).build())
             .addCustomAction(new PlaybackState.CustomAction.Builder(SLEEP_MORE, sleepLabel(), R.drawable.waypage_sleep).build())
@@ -648,7 +665,7 @@ public class SpeechService extends Service {
 
     // The car's bar dragged: the start of the paragraph at that point.
     private void seekTime(long ms) {
-        if (job == null || job.items.length == 0 || busy()) return;
+        if (job == null || job.items.length == 0) return;
         float rate = Math.max(0.25f, job.rate);
         long want = (long) (Math.max(0, ms) / 1000f * CHARS_PER_SECOND * rate), c = 0;
         int to = job.items.length - 1;
@@ -708,7 +725,7 @@ public class SpeechService extends Service {
             b.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         String title = job == null ? "Narrate" : job.title;
-        String text = job == null ? "" : job.subtitle;
+        String text = job == null ? "" : subtitle();
         return b.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText(text)

@@ -2085,17 +2085,15 @@ async function readNext() {
 
 // The block that piece `i` is in, and the first piece of a block.
 const blockAt = (i) => aloud.map[i] ?? -1;
-// Previous or next while the piece it went to is still being made is
-// dropped, not counted up: once the sound came, every press had moved it
-// on again (Daniel 2026-11-26). The voice's progress clears it.
-let aloudMoving = 0;
+// Previous or next counts even while the paragraph is still being made
+// (Daniel 2026-11-29, undoing 11-26's drop): the paragraph it went to
+// lights up and comes into view at once, its streak running until its
+// sound comes, so each press is seen.
 function moveAloud(d) {
-  if (aloud.state === "playing" && Date.now() - aloudMoving < 20000) return;
   const b = blockAt(aloud.index) + d;
   const i = aloud.map.indexOf(b);
   if (i < 0) return;
   setAloud(aloud.state, i);
-  if (aloud.state === "playing") aloudMoving = Date.now();
   speech.seek(i);
 }
 
@@ -2134,6 +2132,7 @@ function paintPip() {
   // A small window shows only the words being read (1.27.0).
   $("pipView").classList.toggle("has-text", !!text);
   $("pipState").textContent = aloud.state === "paused" ? t("Paused") : "";
+  pipStreak();
 }
 let pipCheck = null;
 function checkPip() {
@@ -2341,7 +2340,6 @@ speech.onProgress(({ key, index, state: st, thinking }) => {
   keepAloudPlace(index);
   if (moved) queueNext();
   aloudThinking(!!thinking && st === "playing");
-  if (!thinking || st !== "playing") aloudMoving = 0;
 });
 // The reading place follows the voice (2026-11) where the page can't:
 // with the clip closed (the bar on Home) or the phone locked. An open
@@ -2383,12 +2381,29 @@ function narrateHalf(p) {
 
 // The ring round Pause while the engine makes the piece (Daniel's ask);
 // a quick one never shows it.
-let thinkTimer = 0;
+// The paragraph being made has a streak over its words too, in the
+// reader and the small window.
+let thinkTimer = 0, thinkingShown = false;
 function aloudThinking(on) {
   clearTimeout(thinkTimer);
   const b = $("aloudPlay");
-  if (!on) { b.classList.remove("thinking"); b.removeAttribute("aria-busy"); return; }
-  thinkTimer = setTimeout(() => { b.classList.add("thinking"); b.setAttribute("aria-busy", "true"); }, 250);
+  if (!on) {
+    b.classList.remove("thinking");
+    b.removeAttribute("aria-busy");
+    if (thinkingShown) { thinkingShown = false; C.reader.loading(false); C.reader.streak($("pipText"), false); }
+    return;
+  }
+  thinkTimer = setTimeout(() => {
+    b.classList.add("thinking");
+    b.setAttribute("aria-busy", "true");
+    thinkingShown = true;
+    C.reader.loading(state.open && state.open.id === aloud.key);
+    pipStreak();
+  }, 250);
+}
+function pipStreak() {
+  const el = $("pipText");
+  C.reader.streak(el, thinkingShown && !$("pipView").hidden && !!el.textContent && !(typeof listenPipView === "function" && listenPipView()));
 }
 // Back from the lock screen: the reading may have moved on or ended
 // while the page slept.

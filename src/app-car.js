@@ -158,7 +158,7 @@ async function carWrite() {
     const list = { locked, goOn: !!load(GO_ON_KEY, false), books: [], clips: [], continue: [], collections: [],
       starred: folders.filter((f) => f.starred).map((f) => f.name), recent: folders.filter((f) => f.recent).map((f) => f.name),
       words: { continue: t("Continue"), books: t("Audiobooks"), clips: t("Up next"), collections: t("Collections/Series"),
-        all: t("All"), allBy: "", starred: t("Starred"), recent: t("Recent") } };
+        all: t("All"), allBy: "", starred: t("Starred"), recent: t("Recent"), loading: t("Loading…") } };
     for (const a of books) list.books.push(await carBook(a));
     for (const p of clips) { const c = await carClip(p); if (c) list.clips.push(c); }
     // The book and the clip last listened to or read, the latest first.
