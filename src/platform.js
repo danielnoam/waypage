@@ -826,6 +826,16 @@
   // and `version` is then its file's name part (test-<branch>-<sha>).
   // An unreleased build (2026-11-18) passes its own `url` (the site's
   // unreleased/Waypage.apk), and `version` is unreleased-<sha>.
+  // A release on GitHub has an APK per CPU type beside the
+  // universal Waypage.apk, a quarter of its size: this phone's is fetched,
+  // and Waypage.apk when the release or test build has none (a 404).
+  const ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"];
+  let abi = null;
+  async function apkFor(D, url) {
+    if (!/\/releases\/download\/[^/]+\/Waypage\.apk$/.test(url) || typeof D.abi !== "function") return null;
+    if (abi === null) abi = await D.abi().then((r) => (r && r.abi) || "", () => "");
+    return ABIS.includes(abi) ? url.replace(/Waypage\.apk$/, "Waypage-" + abi + ".apk") : null;
+  }
   async function viaDownloads(url, path, onProgress) {
     const D = plugin("Downloads");
     if (!D || typeof D.fetch !== "function") return null;
@@ -833,7 +843,8 @@
       if (onProgress && p && p.path === path) onProgress(p.total > 0 ? Math.min(1, p.bytes / p.total) : 0, p.bytes, p.total);
     });
     try {
-      return (await D.fetch({ url, path })).uri;
+      const own = await apkFor(D, url);
+      return (await D.fetch(own ? { url: own, path, fallback: url } : { url, path })).uri;
     } catch (e) {
       if (!(e && e.code === "UNIMPLEMENTED") && !/not implemented/i.test(String((e && e.message) || e))) throw e;
       return null;

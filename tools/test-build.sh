@@ -58,7 +58,11 @@ publish() {
       echo "**iPhone only:** Waypage.ipa is unsigned; install it with AltStore or SideStore."
     fi
   } > test-notes.md
-  gh release create "$TAG" "$FILE" --prerelease --target "$GITHUB_SHA" --title "Test: $TITLE" --notes-file test-notes.md
+  # The label test-split adds the APK per CPU type a release has, to try
+  # the updater's pick of the phone's own before a release does.
+  EXTRA=()
+  case "$LABELS" in *,test-split,*) [ "$FILE" = Waypage.apk ] && EXTRA=(Waypage-*.apk) ;; esac
+  gh release create "$TAG" "$FILE" "${EXTRA[@]}" --prerelease --target "$GITHUB_SHA" --title "Test: $TITLE" --notes-file test-notes.md
   echo "published $TAG for #$NUMBER at $GITHUB_SHA"
 }
 
