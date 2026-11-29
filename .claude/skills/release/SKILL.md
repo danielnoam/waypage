@@ -9,15 +9,17 @@ A release is a PR that bumps `APP_VERSION`; merging it publishes
 `app-v<version>` with the APK and IPA. Only one thread cuts a release
 at a time.
 
-1. **Branch from up-to-date main**:
-   `git fetch origin main && git checkout -b release/<next> origin/main`.
-   (Don't know `<next>` yet? Step 2 with `--dry` prints it.)
+1. **Start from up-to-date main**:
+   `git fetch origin main && git checkout --detach origin/main`.
+   No branch yet: step 2 makes `release/<version>` once it knows the
+   number.
 2. **Bump**: `node tools/cut-release.js minor` for a Release with new
    features, `node tools/cut-release.js patch` for a Small release or
    fixes only. It picks the number above `APP_VERSION`, the newest
    `app-v` release and any open "Release x.y.z" PR, stops if the branch
-   is behind main, bumps the three version places and folds every
-   `changes/*.md` into CHANGELOG.md. `--dry` only prints the pick.
+   is behind main, bumps the three version places, folds every
+   `changes/*.md` into CHANGELOG.md and moves onto `release/<version>`.
+   `--dry` only prints the pick.
 3. **Look at the CHANGELOG.md entry**: it's the release notes on GitHub
    and in the app. Merge near-duplicate lines from different notes,
    then run `node test/build.test.js`.
