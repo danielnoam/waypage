@@ -142,7 +142,12 @@ tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into t
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
-tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library)
+tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
+tools/preview.js    a Preview: shoots any screen over the demo library at phone width per theme (Hebrew, desktop, MP4 on request)
+tools/note.js       writes and checks this branch's changes/<branch>.md
+tools/cut-release.js  picks the next free version (above APP_VERSION, the newest release, open release PRs) and runs release.js
+tools/status.js     a PR's or main's runs, checks, test build and release with file sizes, from GitHub's public API
+tools/github.js     the read-only GitHub API helper status.js and cut-release.js share (no gh, works behind a proxy)
 tools/icons.js      renders icons/ and assets/ (icons, light splash) from icon.svg
 tools/check-discover.js  checks every feed, sign-up and serial in Discover's list still answers (weekly, discover-check.yml)
 test/               node test/run-all.js runs every *.test.js
@@ -935,6 +940,15 @@ Tests waits for the four. A PR that only changes Markdown runs just
 into `docs/shots/`, from a demo library it saves through the app itself
 (`tools/shots/demo/`). `node tools/shots.js reader skim` retakes only
 those sections.
+
+The flows every change repeats have a script each, run by the skills in
+`.claude/skills/` (merge, test-build, release, preview):
+`tools/note.js` writes the branch's note, `tools/cut-release.js` picks
+the next free version, `tools/status.js` reads a PR's runs, test build
+and release from GitHub's public API (no `gh`, so it works in a cloud
+session), and `tools/preview.js` shoots any screen over the same demo
+library as shots.js. `devtools.test.js` checks the note writer and the
+version pick.
 
 ## Audiobooks
 

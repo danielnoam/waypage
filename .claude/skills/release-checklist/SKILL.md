@@ -1,6 +1,6 @@
 ---
 name: release-checklist
-description: Release checklist for Waypage (danielnoam/waypage): bump APP_VERSION in three places, add a changes/<branch>.md note (folded into CHANGELOG.md at release), update DROPPED.md, ARCHITECTURE.md's traps and the project's TODO, keep the vanilla app lean, run the tests, verify phone and desktop width, and push to main (which publishes the APK and IPA). Use before shipping any change.
+description: Release checklist for Waypage (danielnoam/waypage): bump APP_VERSION in three places, add a changes/<branch>.md note (folded into CHANGELOG.md at release), update DROPPED.md, ARCHITECTURE.md's traps and the Trello TODO, keep the vanilla app lean, run the tests, verify phone and desktop width, and land it through a PR (a version bump publishes the APK and IPA). Use before shipping any change.
 ---
 
 # Waypage release checklist
@@ -16,7 +16,9 @@ A merge releases only if it bumps the version (CONTRIBUTING.md,
 out with someone else's change, doesn't: its lines go in `changes/<branch>.md`
 and the next release PR takes them.
 
-To bump: `node tools/release.js x.y.z` (new feature: minor, fix: patch,
+To bump: `node tools/cut-release.js minor|patch` picks the next free
+number and runs `tools/release.js` with it (the `release` skill has the
+whole flow). By number: `node tools/release.js x.y.z` (new feature: minor, fix: patch,
 saved-page format change: major; always above the latest release). It
 changes `APP_VERSION` in `src/app.js`, every `?v=` in `index.html` and
 `CACHE` in `sw.js`, and folds every `changes/*.md` note into a dated CHANGELOG.md entry,
@@ -27,7 +29,8 @@ out of `sw.js`'s `ASSETS` too (that list is what goes into the apps;
 
 ## 2. Change notes, not CHANGELOG.md
 
-Write the PR's lines to `changes/<branch>.md` (slashes become hyphens)
+Write the PR's lines to `changes/<branch>.md` (slashes become hyphens;
+`node tools/note.js fixed "..."` writes and checks it)
 under `### Added` / `### Changed` / `### Fixed` / `### Removed`, in plain
 user-facing words. Don't touch CHANGELOG.md: only `tools/release.js`
 writes it, as `## [x.y.z] - YYYY-MM-DD`, newest first. A release PR
@@ -37,9 +40,9 @@ notes.
 
 ## 3. Notes files (one home per entry)
 
-- **TODO** (not in the repo; it lives at
-  `/mnt/project-files/waypage/TODO.md`): remove what this change
-  completes, add follow-ups.
+- **TODO** (not in the repo; it's the Trello board in the Claude
+  project, Todo list): archive the card this change completes, add
+  follow-ups.
 - **README.md**: every feature, one short line under its section. Add or
   change the line for what this release adds, and retake that section's
   pictures with `node tools/shots.js <section>` (desktop and phone, into
@@ -72,19 +75,18 @@ with their licence beside them. Reuse helpers in `src/app.js` (`el`,
 
 ## 6. Commit, open a PR, merge on green
 
-`main` only takes pull requests (31 Oct 2026): push the branch, open a
-PR, and merge it once the Tests check (`.github/workflows/test.yml`,
-`node test/run-all.js` with Playwright) is green. No review is required;
-merge without asking. Commit the version bump, change note and notes
-with the change. If `main` moved, merge it into the branch (a squash
-merge makes the old tip unmergeable by fast-forward, so merge, don't
-rebase or force-push). Never force-push `main`.
+`main` only takes pull requests. The `merge` skill is the flow (the
+`test-build` skill when it should be tried on a phone first, the
+`release` skill for a version): push the branch, open a PR with
+auto-merge on, and it merges itself once the Tests check is green. If
+`main` moved, merge it into the branch (never rebase or force-push).
 
 ## 7. Check the builds
 
-`.github/workflows/android.yml` builds on every push and publishes the
-release `app-v<version>` when the version is new and the signing secrets
-(`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, alias `carryon`, kept from before the rename)
-are set. `ios.yml` attaches `Waypage.ipa` to that release. Pushes that
-only touch `**.md`, `test/**` or `.claude/**` don't run them. After
-pushing, check both runs went green.
+`node tools/status.js` (this branch, a PR number or `main`) shows every
+run on the PR and, once merged, on main, plus the test build or release
+with its APK and IPA sizes. Exit 0 is all green, 1 a failure (named and
+linked), 3 still running. Pushes that only touch `**.md`, `test/**` or
+`.claude/**` don't run the app builds. The release `app-v<version>`
+needs the signing secrets (`ANDROID_KEYSTORE_B64`,
+`ANDROID_KEYSTORE_PASSWORD`, alias `carryon`, kept from before the rename).
