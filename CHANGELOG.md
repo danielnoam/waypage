@@ -2,6 +2,23 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.73.0] - 2026-11-29
+
+### Added
+- Narrate has a Pauses slider for Kokoro and Piper voices, beside Speed: from half to twice the usual pause after each sentence and paragraph. It shows only when one of those voices is picked, since the phone's own voices set their own pauses.
+- Sync now checks that this Waypage can follow how your synced library is stored. When a later release changes that in a way an older one could lose data with, the older device asks you to Update before it syncs, or lets you Sync anyway. It never asks for an ordinary version difference.
+
+### Changed
+- Narrate: next and previous work again while a paragraph is still loading (Kokoro, Piper). Each press stops what was loading and moves one paragraph. The paragraph it moved to lights up and scrolls into view straight away, in the reader and the small window.
+- Narrate: while a paragraph loads, a light streak runs over its letters, line by line, until it starts speaking. There's no streak when animations are off.
+- Narrate: Android Auto, the lock screen, the notification and Bluetooth show "Loading…" while a paragraph takes a moment to load, so a press of next doesn't look like the reading stopped. Android only.
+- The Android app downloads much smaller: an update fetches only the parts for your phone's processor, about 30 MB instead of 125. The release page still has Waypage.apk, which works on every phone. Android only.
+
+### Fixed
+- Narrate with Kokoro and Piper voices pauses the same way for every voice: a short pause after each sentence and a slightly longer one between paragraphs. Piper used to run paragraphs together, and Kokoro's sentence pauses were longer than its paragraph ones.
+- Translating a clip no longer counts past 100%; the percent ran about twice as fast and went up to 200%.
+- Narrate's Voice list shows only the speech engine picked above it: with Kokoro picked it no longer lists the Piper voices too, and with Piper picked, no Kokoro voices.
+
 ## [1.72.0] - 2026-11-28
 
 ### Added
