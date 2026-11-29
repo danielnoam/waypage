@@ -9,7 +9,9 @@
 // "Free" is above APP_VERSION, the newest app-v release and any open
 // "Release x.y.z" pull request, so two threads can't take one number. It
 // stops if the branch is behind origin/main: a release takes everything
-// merged, and a stale branch would leave some out. Nothing is committed.
+// merged, and a stale branch would leave some out. Run it from main (or
+// detached at origin/main): it moves the bump onto release/<version>.
+// Nothing is committed.
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -60,9 +62,14 @@ async function main() {
   if (!entry) { console.error("Nothing to release: changes/ has no notes."); process.exit(1); }
   if (dry) { console.log("Would fold " + notes.length + " notes: " + notes.join(", ")); return; }
 
+  const branch = "release/" + version;
   const r = bump(version, { root: ROOT });
+  if (git("rev-parse", "--abbrev-ref", "HEAD") !== branch) {
+    try { git("checkout", "-q", "-b", branch); }
+    catch { console.error("Couldn't make " + branch + " (does it exist already?). The bump is on the current branch."); }
+  }
   console.log("Bumped " + r.was + " -> " + r.version + " (" + r.tags + " tags, sw.js " + r.cache + ") and wrote CHANGELOG.md from " + r.notes + " notes.");
-  console.log("Next: commit as \"Release " + version + "\", push release/" + version + ", open a PR titled \"Release " + version + ": <the headline changes>\" with auto-merge on.");
+  console.log("Next: commit as \"Release " + version + "\", push " + git("rev-parse", "--abbrev-ref", "HEAD") + ", open a PR titled \"Release " + version + ": <the headline changes>\" with auto-merge on.");
 }
 
 if (require.main === module) {
