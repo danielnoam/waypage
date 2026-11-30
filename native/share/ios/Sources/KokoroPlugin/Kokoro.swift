@@ -661,12 +661,23 @@ final class KokoroEngine {
         return q.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
     }
 
+    // Cori (UK English Piper) mumbles around a sentence of one or two words
+    // ending in a full stop ("The Premas."); a semicolon there doesn't.
+    // As Kokoro.java's SHORT_STOP.
+    private static let shortStopsIn = "en_GB-cori-medium"
+    private static let shortStop = try? NSRegularExpression(pattern:
+        "(?:^|(?<=[.!?\\u2026]\\s))((?:[^\\s.!?\\u2026]+\\s)?[^\\s.!?\\u2026]{2,})(?<!\\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|vs|etc))\\.(?=\\s|$)")
+    static func shortStops(_ text: String) -> String {
+        guard let q = shortStop else { return text }
+        return q.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1;")
+    }
+
     /// Speaks `text` sentence by sentence into `chunk` (false stops it).
     /// `lang`: espeak-ng's voice for a multi-language model's words.
     @discardableResult
     func generate(_ said: String, sid: Int, speed: Float, lang: String, chunk: @escaping ([Float]) -> Bool) -> Bool {
         #if canImport(SherpaOnnxC)
-        let text = Self.unquoted(said)
+        let text = pack.id == Self.shortStopsIn ? Self.shortStops(Self.unquoted(said)) : Self.unquoted(said)
         // Narrate and Save the narration take turns, a piece at a time.
         Self.speaking.lock()
         defer { Self.speaking.unlock() }

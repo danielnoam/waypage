@@ -1514,6 +1514,11 @@ area.
 - **sherpa-onnx speaks a lone closing quote:** it cuts sentences after
   the full stop, so `"Stop."` left a `"` that came out as a mumble.
   `Kokoro.unquoted` (and its Swift twin) takes quote marks out first.
+- **Piper's Cori voice babbles on a one- or two-word sentence:** "The
+  Premas." or "Yes." ending in a full stop came out as mumbles most
+  times (US English, German, French and Spanish voices don't). Ended
+  with a semicolon it never did, so `Kokoro.shortStops` (Cori only,
+  and its Swift twin) swaps that full stop; `test/piper.test.js`.
 - **`el()` attributes:** `disabled: false` still disables a button (it's
   set as an attribute); pass `null`.
 - **`replaceChildren`/`append` write a `null` out as the text "null":**
