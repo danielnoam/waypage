@@ -2219,6 +2219,60 @@ function zipOf(files) {
       await q.context().close();
     });
 
+    // The list is drawn again now and then while it's open (a cover that
+    // came late, a sync). A field being typed into keeps its focus and what
+    // was selected in it: the new number field put the caret at its start,
+    // so "5,5" typed over a selected "2" saved 5.52, and a draw while the
+    // name was typed took the focus (and the phone's keyboard) away.
+    await test("a collection's number and name fields keep focus and selection when the list is drawn again", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = (id, t, no) => ({ id, url: "https://example.com/" + id, title: t, site: "example.com", savedAt: no, minutes: 1, mode: "links", at: 0, finished: false, folder: "Typed", folderAt: no, folderNo: no });
+        const list = [c("ta", "One", 1), c("tb", "Two", 2)];
+        await S.writeIndex(list);
+        for (const x of list) await S.writePage(x.id, "<!doctype html><html><body><p>" + x.title + "</p></body></html>", x);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => { openFolder("Typed"); setFolderMode("order"); });
+      await q.locator('#folderBody li[data-id="tb"] .chapter-no').waitFor();
+      const number = await q.evaluate(() => {
+        const f = document.querySelector('#folderBody li[data-id="tb"] .chapter-no');
+        f.focus(); f.select();
+        renderFolder();
+        const now = document.activeElement;
+        return { focused: now.matches('li[data-id="tb"] .chapter-no'), replaced: now !== f, start: now.selectionStart, end: now.selectionEnd, length: now.value.length };
+      });
+      assert.ok(number.focused && number.replaced, "the number field drawn again has the focus");
+      assert.deepStrictEqual([number.start, number.end], [0, number.length], "with all of its number still selected");
+      await q.keyboard.insertText("5,5");
+      await q.keyboard.press("Enter");
+      await until(q, () => folderPages("Typed")[1].folderNo === 5.5);
+      // A click on a star the list has just drawn again: the focus goes to
+      // the clip's star as drawn now.
+      await q.evaluate(() => { setFolderMode(""); });
+      await q.locator('#folderBody li[data-id="ta"] .item-fav').waitFor();
+      await q.evaluate(() => {
+        const old = document.querySelector('#folderBody li[data-id="ta"] .item-fav');
+        renderFolder();
+        if (document.activeElement) document.activeElement.blur();
+        old.click();
+      });
+      await until(q, () => state.pages.find((p) => p.id === "ta").fav && document.activeElement.matches('#folderBody li[data-id="ta"] .item-fav[aria-pressed="true"]'));
+      await q.evaluate(() => setFolderMode("edit"));
+      await q.locator("#folderBody .book-title-input").waitFor();
+      const name = await q.evaluate(() => {
+        const f = document.querySelector("#folderBody .book-title-input");
+        f.focus(); f.setSelectionRange(1, 3);
+        renderFolder();
+        const now = document.activeElement;
+        return { focused: now.matches("#folderBody .book-title-input"), start: now.selectionStart, end: now.selectionEnd };
+      });
+      assert.deepStrictEqual(name, { focused: true, start: 1, end: 3 }, "the name field keeps the focus and its selection");
+      await q.context().close();
+    });
+
     await test("a collection sorts by release date, date added and title, shows as covers, and says what it holds", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
