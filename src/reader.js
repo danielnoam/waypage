@@ -1173,6 +1173,19 @@
     if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
+    if (!stillHeld) follow();
+  }
+  // In the small window outside the app the page is laid out at the
+  // window's width, many times longer: following the voice there left
+  // the page that far down once it was full size again. It holds still
+  // until the window's gone, then comes to the paragraph being read.
+  let stillHeld = false;
+  function holdStill(on) {
+    if (stillHeld === !!on) return;
+    stillHeld = !!on;
+    if (!stillHeld && lit && frame) follow(true);
+  }
+  function follow(now) {
     if (isPaged()) {
       if (pageOf(lit) !== page()) { followUntil = Date.now() + 1000; goPage(pageOf(lit)); }
       return;
@@ -1182,7 +1195,7 @@
     const edge = (topSpace ? topSpace() : 0) + 8;
     if (r.top < edge || r.bottom > w.innerHeight - 48) {
       followUntil = Date.now() + 1000;
-      w.scrollTo({ top: r.top + w.scrollY - edge - 16, behavior: C.motion.reduced() ? "auto" : "smooth" });
+      w.scrollTo({ top: r.top + w.scrollY - edge - 16, behavior: now || C.motion.reduced() ? "auto" : "smooth" });
     }
   }
 
@@ -3084,5 +3097,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

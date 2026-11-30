@@ -3539,6 +3539,59 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("the small window moves on through a long paragraph after …, and coming back keeps the page at the voice (2026-11-30)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "lp", url: "https://example.com/lp", title: "Long", site: "example.com", savedAt: 1000, minutes: 5, mode: "links", at: 0 };
+        await S.writeIndex([c]);
+        const long = Array.from({ length: 30 }, (_, i) => "Sentence number " + (i + 1) + " of the long paragraph goes on here.").join(" ");
+        await S.writePage("lp", "<!doctype html><html><body><h1>Long</h1>" + Array.from({ length: 12 }, (_, i) => "<p>Para " + i + ". " + long + "</p>").join("") + "</body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async () => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = () => Promise.resolve();
+        sp.seek = () => Promise.resolve();
+        sp.pip = () => Promise.resolve(true);
+        window.inPip = false;
+        sp.inPip = () => Promise.resolve(window.inPip);
+        await openPage("lp");
+        await C.reader.placed();
+        await startAloud(1);
+      });
+      await q.evaluate(() => { window.inPip = true; });
+      await q.setViewportSize({ width: 360, height: 150 });
+      await until(q, () => document.body.classList.contains("pip"));
+      const shown = await q.evaluate(() => {
+        const text = () => document.getElementById("pipText").textContent, out = [];
+        const at = (i, ms) => { pipTick(aloud.key, i, false); setAloud("playing", i); pipClock.spent = ms; pipFollow(pipAt.text, pipAt.block); out.push(text()); };
+        const i = aloud.index, last = aloud.map.lastIndexOf(aloud.map[i]);
+        at(i, 0);
+        at(i, 20000);
+        at(i, 0);
+        at(last, 1e9);
+        return out;
+      });
+      assert.ok(/^Para 0\./.test(shown[0]), shown[0]);
+      // The voice past the cut: the rest, after "…".
+      assert.ok(/^… /.test(shown[1]) && shown[0].includes(shown[1].slice(2, 40)), shown[1]);
+      assert.strictEqual(shown[2], shown[0], "back at the start");
+      assert.ok(/^… /.test(shown[3]) && shown[3].endsWith("Sentence number 30 of the long paragraph goes on here."), shown[3]);
+      // While small, a paragraph far below doesn't move the page.
+      const held = await q.evaluate(() => { const y = C.reader.frameWin.scrollY; setAloud("playing", aloud.map.indexOf(10)); return C.reader.frameWin.scrollY === y; });
+      assert.ok(held, "the page followed the voice in the small window");
+      await q.evaluate(() => { window.inPip = false; });
+      await q.setViewportSize({ width: 390, height: 844 });
+      await until(q, () => !document.body.classList.contains("pip"));
+      await q.waitForTimeout(300);
+      const lit = await q.evaluate(() => { const el = C.reader.frameDoc.querySelector(".co-speaking"), r = el.getBoundingClientRect(); return { top: r.top, h: C.reader.frameWin.innerHeight, text: el.textContent.slice(0, 8) }; });
+      assert.ok(lit.text === "Para 9. " && lit.top >= 0 && lit.top < lit.h / 2, JSON.stringify(lit));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Narrate on Continue reading, and the place following the voice with the clip closed (2026-11)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
