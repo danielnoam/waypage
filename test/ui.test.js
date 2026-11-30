@@ -3597,6 +3597,59 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("the small window moves on through a long paragraph after …, and coming back keeps the page at the voice (2026-11-30)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "lp", url: "https://example.com/lp", title: "Long", site: "example.com", savedAt: 1000, minutes: 5, mode: "links", at: 0 };
+        await S.writeIndex([c]);
+        const long = Array.from({ length: 30 }, (_, i) => "Sentence number " + (i + 1) + " of the long paragraph goes on here.").join(" ");
+        await S.writePage("lp", "<!doctype html><html><body><h1>Long</h1>" + Array.from({ length: 12 }, (_, i) => "<p>Para " + i + ". " + long + "</p>").join("") + "</body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async () => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = () => Promise.resolve();
+        sp.seek = () => Promise.resolve();
+        sp.pip = () => Promise.resolve(true);
+        window.inPip = false;
+        sp.inPip = () => Promise.resolve(window.inPip);
+        await openPage("lp");
+        await C.reader.placed();
+        await startAloud(1);
+      });
+      await q.evaluate(() => { window.inPip = true; });
+      await q.setViewportSize({ width: 360, height: 150 });
+      await until(q, () => document.body.classList.contains("pip"));
+      const shown = await q.evaluate(() => {
+        const text = () => document.getElementById("pipText").textContent, out = [];
+        const at = (i, ms) => { pipTick(aloud.key, i, false); setAloud("playing", i); pipClock.spent = ms; pipFollow(pipAt.text, pipAt.block); out.push(text()); };
+        const i = aloud.index, last = aloud.map.lastIndexOf(aloud.map[i]);
+        at(i, 0);
+        at(i, 20000);
+        at(i, 0);
+        at(last, 1e9);
+        return out;
+      });
+      assert.ok(/^Para 0\./.test(shown[0]), shown[0]);
+      // The voice past the cut: the rest, after "…".
+      assert.ok(/^… /.test(shown[1]) && shown[0].includes(shown[1].slice(2, 40)), shown[1]);
+      assert.strictEqual(shown[2], shown[0], "back at the start");
+      assert.ok(/^… /.test(shown[3]) && shown[3].endsWith("Sentence number 30 of the long paragraph goes on here."), shown[3]);
+      // While small, a paragraph far below doesn't move the page.
+      const held = await q.evaluate(() => { const y = C.reader.frameWin.scrollY; setAloud("playing", aloud.map.indexOf(10)); return C.reader.frameWin.scrollY === y; });
+      assert.ok(held, "the page followed the voice in the small window");
+      await q.evaluate(() => { window.inPip = false; });
+      await q.setViewportSize({ width: 390, height: 844 });
+      await until(q, () => !document.body.classList.contains("pip"));
+      await q.waitForTimeout(300);
+      const lit = await q.evaluate(() => { const el = C.reader.frameDoc.querySelector(".co-speaking"), r = el.getBoundingClientRect(); return { top: r.top, h: C.reader.frameWin.innerHeight, text: el.textContent.slice(0, 8) }; });
+      assert.ok(lit.text === "Para 9. " && lit.top >= 0 && lit.top < lit.h / 2, JSON.stringify(lit));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Narrate on Continue reading, and the place following the voice with the clip closed (2026-11)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
@@ -5700,6 +5753,99 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Voice lists only the picked side of Waypage's engine: Kokoro's voices or Piper's", async () => {
+      const q = await page(browser, 390);
+      const voices = async () => {
+        const btn = q.getByRole("button", { name: /^Voice/ });
+        await btn.waitFor();
+        await btn.click();
+        const names = (await q.locator(".dropdown-menu .dropdown-item").allInnerTexts()).map((x) => x.trim());
+        await q.keyboard.press("Escape");
+        return names;
+      };
+      await q.evaluate(() => {
+        const st = { supported: true, engine: "app", use: "v019", busy: "", step: "", done: 0, total: 0, packs: [
+          { id: "v019", title: "Kokoro 0.19", note: "English", bytes: 98.5e6, ready: true, size: 1, voices: 11, languages: ["en"] }],
+          piper: [{ id: "en_US-test-medium", lang: "en-US", speaker: "test", gender: "f", voice: "piper-f_test", bytes: 64e6, ready: true, size: 1 }] };
+        const sp = C.platform.speech;
+        Object.defineProperty(sp, "kokoro", { value: async (action) => (action ? null : JSON.parse(JSON.stringify(st))) });
+        Object.defineProperty(sp, "engines", { value: async () => ({ engines: [{ name: "g", label: "Google" }, { name: "app", label: "Kokoro" }], default: "g" }) });
+        Object.defineProperty(sp, "voices", { value: async (engine) => engine === "app"
+          ? [{ id: "kokoro-af_heart", name: "kokoro-af_heart", lang: "en-US" }, { id: "piper-f_test", name: "piper-f_test", lang: "en-US" }]
+          : [{ id: "g-en", name: "Google English", lang: "en-US" }] });
+        Object.defineProperty(navigator, "language", { value: "en-US" });
+        localStorage.setItem("waypage.aloudEngine", JSON.stringify({ en: "app" }));
+        openSettings();
+        openSection("reading");
+      });
+      const kokoro = await voices();
+      assert.ok(kokoro.some((x) => /^Heart/.test(x)) && !kokoro.some((x) => /Piper/.test(x)), kokoro.join(", "));
+      await q.getByRole("button", { name: /^Speech engine/ }).click();
+      await q.locator(".dropdown-menu .dropdown-item", { hasText: "Piper" }).click();
+      await until(q, () => /Piper/.test(document.querySelector("[aria-label^='Speech engine']").getAttribute("aria-label")));
+      const piper = await voices();
+      assert.ok(piper.length === 1 && /Piper/.test(piper[0]), piper.join(", "));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Narrate's next while the paragraph is still being made moves on, lights the new one and runs a streak over its words", async () => {
+      const q = await page(browser, 390);
+      await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");
+      await q.press("#saveUrl", "Enter");
+      await until(q, () => state.pages.length >= 1);
+      await q.evaluate(() => openPage(state.pages[0].id));
+      await until(q, () => state.open && !document.getElementById("readerFrame").classList.contains("unready"));
+      await q.evaluate(() => {
+        window.sought = [];
+        const S = window.Waypage.platform.speech;
+        S.play = async () => {}; S.seek = async (i) => { sought.push(i); }; S.pause = async () => {}; S.stop = async () => {};
+        startAloud(0);
+        aloudThinking(true);
+      });
+      await until(q, () => !!window.Waypage.reader.frameDoc.querySelector(".co-speaking.co-loading .co-streak-text"));
+      const first = await q.evaluate(() => aloud.index);
+      await q.evaluate(() => { moveAloud(1); aloudThinking(true); moveAloud(1); aloudThinking(true); });
+      const two = await q.evaluate(() => ({ sought: sought.slice(), lit: window.Waypage.reader.frameDoc.querySelectorAll(".co-speaking").length, loading: window.Waypage.reader.frameDoc.querySelectorAll(".co-loading").length }));
+      assert.strictEqual(two.sought.length, 2, "both presses count");
+      assert.ok(two.sought[1] > two.sought[0] && two.sought[0] > first, JSON.stringify(two));
+      assert.deepStrictEqual([two.lit, two.loading], [1, 1], "one paragraph lit, and only it has the streak");
+      await until(q, () => !!window.Waypage.reader.frameDoc.querySelector(".co-speaking.co-loading .co-streak-text"));
+      await q.evaluate(() => aloudThinking(false));
+      assert.strictEqual(await q.evaluate(() => window.Waypage.reader.frameDoc.querySelectorAll(".co-loading, .co-streaks").length), 0, "the streak goes once the sound comes");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Pauses shows only for Kokoro and Piper, and moving it sets the native side's", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(() => {
+        window.paused = [];
+        const st = { supported: true, engine: "app", use: "v019", busy: "", step: "", done: 0, total: 0, pauses: 1.5, packs: [
+          { id: "v019", title: "Kokoro 0.19", note: "English", bytes: 98.5e6, ready: true, size: 1, voices: 11, languages: ["en"] }] };
+        const sp = C.platform.speech;
+        Object.defineProperty(sp, "kokoro", { value: async (action) => (action ? null : JSON.parse(JSON.stringify(st))) });
+        Object.defineProperty(sp, "pauses", { value: async (v) => { window.paused.push(v); } });
+        Object.defineProperty(sp, "engines", { value: async () => ({ engines: [{ name: "g", label: "Google" }, { name: "app", label: "Kokoro" }], default: "g" }) });
+        Object.defineProperty(sp, "voices", { value: async () => [] });
+        Object.defineProperty(navigator, "language", { value: "en-US" });
+        openSettings();
+        openSection("reading");
+      });
+      await q.getByRole("button", { name: /^Speech engine/ }).waitFor();
+      assert.strictEqual(await q.getByRole("slider", { name: "Pauses" }).count(), 0, "the phone's engine sets its own pauses");
+      await q.getByRole("button", { name: /^Speech engine/ }).click();
+      await q.locator(".dropdown-menu .dropdown-item", { hasText: "Kokoro 0.19" }).click();
+      const slider = q.getByRole("slider", { name: "Pauses" });
+      await slider.waitFor();
+      assert.strictEqual(await slider.inputValue(), "1.5");
+      await slider.fill("0.7");
+      await until(q, () => window.paused.length === 1);
+      assert.deepStrictEqual(await q.evaluate(() => window.paused), [0.7]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Speech engine All lists every engine's voices, and picking one switches to its engine", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => {
@@ -7405,6 +7551,36 @@ c("bk1", { at: 0.01 })]);
       assert.deepStrictEqual(got.c.at, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19]);
       assert.strictEqual(got.c.items[got.c.at.indexOf(3)], "c:car4");
       assert.ok(got.hidden);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+    await test("translating a clip counts up to 100% and no further (2026-11-29)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "trpct", url: "", title: "Many paragraphs", site: "", savedAt: 1, minutes: 5, mode: "full", lang: "en" };
+        await S.writeIndex([c]);
+        let html = "<!doctype html><html lang=\"en\"><body>";
+        for (let i = 0; i < 50; i++) html += "<p>Paragraph " + i + " goes on about the ocean at night.</p>";
+        await S.writePage(c.id, html + "</body></html>", c);
+        localStorage.setItem("waypage.translateTo", JSON.stringify("fr"));
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => {
+        window.Translator = class { static async availability() { return "available"; } static async create() { return { translate: async (s) => "FR " + s }; } };
+        window.trLines = [];
+        new MutationObserver(() => { const m = document.querySelector("#readingSheet [role=status]"); if (m) window.trLines.push(m.textContent); })
+          .observe(document.getElementById("readingSheet"), { subtree: true, childList: true, characterData: true });
+      });
+      await until(q, () => state.pages.length === 1);
+      await q.evaluate(() => openPage("trpct"));
+      await until(q, () => state.open && !document.getElementById("readerTranslate").hidden);
+      await q.click("#readerTranslate");
+      await q.locator("#readingSheet .btn-primary").click();
+      await until(q, () => /50 of 50/.test(document.getElementById("readingSheet").textContent));
+      const pcts = await q.evaluate(() => window.trLines.map((s) => /(\d+)%/.exec(s)).filter(Boolean).map((m) => Number(m[1])));
+      assert.deepStrictEqual([...new Set(pcts)], [40, 80, 100]);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });

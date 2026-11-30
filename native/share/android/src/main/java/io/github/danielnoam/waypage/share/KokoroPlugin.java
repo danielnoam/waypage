@@ -65,6 +65,7 @@ public class KokoroPlugin extends Plugin {
         }
         Kokoro.Pack use = Kokoro.inUse(c);
         o.put("use", use == null ? "" : use.id);
+        o.put("pauses", Kokoro.pauses(c));
         o.put("busy", busy != null ? busy.id : step.equals("failed") || step.equals("bad") ? failedPack : "");
         o.put("step", step);
         o.put("done", Kokoro.done);
@@ -152,6 +153,16 @@ public class KokoroPlugin extends Plugin {
             if (unpacking != null && unpacking.isAlive()) { call.reject("Still unpacking."); return; }
         }
         Kokoro.cancel(getContext());
+        call.resolve();
+    }
+
+    // Narrate's Pauses: how long the quiet after a sentence and a paragraph
+    // is, 0.5 to 2 times the usual.
+    @PluginMethod
+    public void pauses(PluginCall call) {
+        Double v = call.getDouble("value");
+        if (v == null) { call.reject("No value."); return; }
+        Kokoro.setPauses(getContext(), v.floatValue());
         call.resolve();
     }
 

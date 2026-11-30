@@ -113,6 +113,13 @@ enum Kokoro {
     private static let defaults = UserDefaults.standard
     private static let useKey = "waypage.kokoro.use"
     private static let packKey = "waypage.kokoro.pack"
+    private static let pausesKey = "waypage.kokoro.pauses"
+
+    /// Narrate's Pauses: the quiet after a sentence and a paragraph, 0.5 to 2 times the usual.
+    static var pauses: Float {
+        get { let v = defaults.object(forKey: pausesKey) as? Double ?? 1; return Float(max(0.5, min(2, v))) }
+        set { defaults.set(Double(max(0.5, min(2, newValue))), forKey: pausesKey) }
+    }
 
     // Application Support, left out of iCloud backups: they're downloads
     // that can be fetched again, and Kokoro 1.0 alone is 350 MB.

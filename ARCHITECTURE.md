@@ -132,17 +132,22 @@ icons/, icon.svg    app icons
 worker/             the web copy's fetch proxy, a Cloudflare Worker (worker.js, wrangler.toml, README.md has the setup)
 native/share/       the Capacitor plugin package (Android Java, iOS Swift): share target, Files, Speech, Downloads, Feeds, Widgets, SignIn, Translate, Drive, VolumeKeys, Pen, Brightness, AppLock, Kokoro (voices for Narrate, with the com/k2fsa/sherpa/onnx mirror of sherpa-onnx's JNI classes; on iOS KokoroVoice plays them for SpeechPlugin, and ios/Sherpa/bz2 is libbz2's module map for unpacking), Look (the theme's colour on the window and WebView at the next start), Audiobook (AudiobookService plays with the screen off, AVPlayer on iOS; Listen writes transcripts with sherpa-onnx's offline recognizer; Voicing speaks text into an audiobook, Voicing.swift on iOS), Car (Android Auto: CarService, Car's one shared media session), Dav (a WebDAV PROPFIND written over a socket, for Files' davList), PageRender, FileSave, Print, Connection, and the iOS share extension and widgets
 tools/build-www.js  copies sw.js's ASSETS into www/ for the apps, writes app-build.json
-tools/android-manifest.js, tools/android-version.js, tools/ios-project.js, tools/ios-extensions.rb   patch the generated native projects
+tools/android-manifest.js, tools/android-version.js, tools/android-size.js, tools/ios-project.js, tools/ios-extensions.rb   patch the generated native projects
 tools/release.js    bumps the three version places and dates CHANGELOG.md's Unreleased entry
 tools/keel-sync.js  brings the files shared with LifeLog up to a keel release (below)
 tools/keel-checks.js  contrast and CSP checks the tests use (from keel, below)
 tools/unreleased.js  the unreleased channel's files: a note beside main's APK, then the Pages deploy puts the newest under unreleased/ (from keel)
-tools/sign-apk.sh   signs the APK with the release key in CI
+tools/sign-apk.sh   signs the APK with the release key in CI, and one APK per CPU type from it
 tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into the Android build, pinned and checked
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
-tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library)
+tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
+tools/preview.js    a Preview: shoots any screen over the demo library at phone width per theme (Hebrew, desktop, MP4 on request)
+tools/note.js       writes and checks this branch's changes/<branch>.md
+tools/cut-release.js  picks the next free version (above APP_VERSION, the newest release, open release PRs) and runs release.js
+tools/status.js     a PR's or main's runs, checks, test build and release with file sizes, from GitHub's public API
+tools/github.js     the read-only GitHub API helper status.js and cut-release.js share (no gh, works behind a proxy)
 tools/icons.js      renders icons/ and assets/ (icons, light splash) from icon.svg
 tools/check-discover.js  checks every feed, sign-up and serial in Discover's list still answers (weekly, discover-check.yml)
 test/               node test/run-all.js runs every *.test.js
@@ -764,6 +769,22 @@ web copy stay links, as before.
      rare changes. Their `seen` mark, the frequent part, is in step 1.
   What stays in library.json: each clip's entry (what it is, its
   collection, tags, favourite), `deleted` and `files`.
+- **Sync format** (2026-11, sync.js `FORMAT`): library.json says the
+  format it was written in (`format`, the highest any device wrote) and
+  the release that wrote it (`app`). It goes up ONLY with a change an
+  older release can't sync with without losing something (library.json
+  stopping a part, a file read another way), never with an ordinary
+  release. A device whose `FORMAT` is lower reads library.json first,
+  before anything goes up, and stops (`TooOld`): the sheet offers Update
+  or Sync anyway (red; until the app is closed), asked once a run on
+  its own and again on Sync now. Its writes keep the higher number and
+  release. A device with the higher one writes library.json even when
+  nothing else changed, so the number is there as soon as it syncs.
+  Library data from an older format is still read as before: a bump
+  never stops the newer release from reading the old shape.
+  Releases from before the guard know none of it, so a part leaves
+  library.json only once every device has a release with it
+  (`syncformat.test.js`).
 - **Google Drive** (`drive.js`): zipped backups (`backup.js`) in a
   Waypage folder in the person's Drive, resumable (the browser in 8 MB
   pieces), the last few kept. On Android the zip is packed natively
@@ -906,6 +927,14 @@ address (keel README, "Moving an app").
   (a branch only with a test label), signs it with the release key (secrets
   `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, alias `carryon`)
   and publishes the release `app-v<version>` when `APP_VERSION` is new.
+  `tools/android-size.js` compresses the native libraries and takes ML
+  Kit's barcode library from Play services. A release carries
+  `Waypage.apk` (every CPU type) and `Waypage-<abi>.apk` per type, cut
+  from it by `tools/sign-apk.sh`; the updater (`platform.js`) fetches
+  the phone's own (Downloads' `abi()`) and falls back to `Waypage.apk`
+  on a 404, which keeps older installs, test builds and the unreleased
+  channel on the one file. The label `test-split` adds the per-type APKs
+  to a test build.
   Every signed build of `main` is also the unreleased channel's: the
   artifact `unreleased-android`, which `pages.yml` serves from the site's
   `unreleased/` for About → Unreleased builds (2026-11-18).
@@ -956,7 +985,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -969,6 +998,15 @@ Tests waits for the four. A PR that only changes Markdown runs just
 into `docs/shots/`, from a demo library it saves through the app itself
 (`tools/shots/demo/`). `node tools/shots.js reader skim` retakes only
 those sections.
+
+The flows every change repeats have a script each, run by the skills in
+`.claude/skills/` (merge, test-build, release, preview):
+`tools/note.js` writes the branch's note, `tools/cut-release.js` picks
+the next free version, `tools/status.js` reads a PR's runs, test build
+and release from GitHub's public API (no `gh`, so it works in a cloud
+session), and `tools/preview.js` shoots any screen over the same demo
+library as shots.js. `devtools.test.js` checks the note writer and the
+version pick.
 
 ## Audiobooks
 
@@ -1129,6 +1167,10 @@ for back, forward, previous and next flip.
 What the app gives up on purpose, said plainly. A change that adds one
 adds a line here.
 
+- Native libraries are compressed in the APK (`tools/android-size.js`):
+  the download is about half, but Android unpacks them on install, so
+  installing takes a little longer and the space used on the phone barely
+  changes.
 - Tags stay on each clip (2026-11): a collection has no tags of its own, so its Tags sheet writes the tag to every clip in it, and its story page's tags (`siteTags`) are copied onto each clip like `folderFav`. A few bytes a clip, but sync, filters and search keep working as they did. A site's tags are only offered by default (Suggest): added unasked, one story fills the tag list.
 
 - Live clips and Update from the site (2026-11) keep one earlier copy of the page on the device (`earlier` in the index, app-cards.js), never synced or backed up, so going back works only on the device that fetched it. A copy that looks broken (under half the words, under 100 where there were more, or only the start where it was whole) is kept as the other copy instead of put in place. An unchanged page keeps its copy and id, so nothing new goes to sync. A live clip updates on open at most once an hour (`liveAt`, device-only), and on every pull down the library (`updateLiveClips`, three at a time, quiet per clip).
@@ -1208,7 +1250,9 @@ adds a line here.
   The pauses are Waypage's, not the model's: each sentence is cut to its
   sound and followed by 250 ms, a paragraph by 300 ms (380 on iOS, where
   nothing adds its own), so every voice paces alike (`Kokoro.make`,
-  `KokoroVoice.make`). Kokoro on a phone can be slower than real time;
+  `KokoroVoice.make`), scaled by Narrate's Pauses (0.5 to 2, kept
+  natively so the car and Save the narration use it; part of a made
+  piece's key, so a change isn't served from pieces made before it). Kokoro on a phone can be slower than real time;
   a longer stop with Narrate's ring round Pause is the next paragraph
   still being made, not a pause.
 - Extensions (Anki first): their code ships in the app and loads only once
@@ -1423,6 +1467,13 @@ area.
   it only while `SpeechService` or `AudiobookService` is playing right
   now; a page that set it from its own idea of "playing" left it on after
   a pause, a lost audio focus or a reload, and it popped up on going home.
+- In the small window the reader is still laid out, at the window's
+  width, so a scroll there is many times further down than at full size.
+  `C.reader.hold` keeps Narrate's follow from scrolling while it's small,
+  and brings the paragraph being read into view once it's back. Narrate
+  only knows the piece it's on (up to 600 letters), so the window's page
+  turns through a long paragraph by time (`pipClock`, paced by the pieces
+  before), not by the words actually being said.
 - `sync-worker.js` has to load `ink.js`: `backup.cleanInk` checks strokes
   with `C.ink.clean`, and without it every drawing on a clip dropped out
   of a merge made on the worker.
@@ -1454,9 +1505,12 @@ area.
   paragraphs. `SpeechService.makeAhead` asks `Kokoro.take` for the next
   piece, made on its own thread.
 - **Narrate's skips while a piece is being made:** each press moved on
-  again, so they piled up and fired once the sound came. Previous/next
-  are dropped while the piece hasn't sounded (`SpeechService.busy`,
-  `moveAloud`), and the stuck-piece guard counts from its first sound.
+  again and nothing showed it, so they seemed to pile up. They were
+  dropped (11-26), which Daniel undid (11-29): each press counts, and the
+  paragraph it went to is lit at once with a streak over its words
+  (`reader.streak`) until its sound comes; the car and Bluetooth show
+  Loading… (`SpeechService.loading`, after 700 ms). The stuck-piece
+  guard counts from its first sound.
 - **sherpa-onnx speaks a lone closing quote:** it cuts sentences after
   the full stop, so `"Stop."` left a `"` that came out as a mumble.
   `Kokoro.unquoted` (and its Swift twin) takes quote marks out first.
@@ -1626,6 +1680,8 @@ area.
   every pause in reading sent library.json up every few seconds.
   A field moved to its own file (Sync's files) still has to ride every
   library.json write, or a device from before the move loses it.
+  A change that does stop an older release from syncing safely bumps
+  `FORMAT` in sync.js in the same change (Sync format).
 - **A Blob writes a string byte above 127 as two:** binary formats (the
   PDF writer) use plain ASCII strings or bytes.
 - **The Settings window from 700 px:** `#settingsWin` is `display:

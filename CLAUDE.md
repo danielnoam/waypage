@@ -43,17 +43,27 @@ borrows its stack, build workflows and native-fetch trick from.
 
 - Use the `release-checklist` skill for every change. It follows
   CONTRIBUTING.md's "Versions and releases".
+- The repeated flows have a skill and a script each; use them instead of
+  working the steps out again:
+  - `merge`: a finished change to main, no release
+    (`node tools/note.js` writes `changes/<branch>.md`, never CHANGELOG.md).
+  - `test-build`: a draft PR with a `test-android` / `test` / `test-ios`
+    label, for a phone to try first.
+  - `release`: a new version from main (`node tools/cut-release.js
+    minor|patch` picks the number and folds the notes).
+  - `preview`: pictures or an MP4 of a screen (`node tools/preview.js`),
+    not a build.
+  - `node tools/status.js [branch|PR|main]`: a PR's checks, runs, test
+    build and release, with APK sizes. Read-only, needs no `gh`.
 - `main` is production and takes only pull requests. A merge refreshes
   the web copy; only a merge with a new `APP_VERSION` publishes the APK
-  and IPA (`node tools/release.js x.y.z`). Daniel's own asks still ship
-  as one release each; work landing in pieces writes its lines to
-  `changes/<branch>.md` (never CHANGELOG.md) and the next release PR
-  takes it. Check the runs went green.
-- The to-do list is not in the repo. It lives only in the shared project
-  folder, `/mnt/project-files/waypage/TODO.md`: read it there, and edit it
-  there in the same turn as the change it tracks.
+  and IPA. Daniel's own asks still ship as one release each; work
+  landing in pieces takes the next release. Check the runs went green.
+- The to-do list is not in the repo: it's the Trello board in the
+  Claude project (Todo list). Update it in the same turn as the change
+  it tracks.
 
-  ## Branch names
+## Branch names
 
 - Don't use the claude/... branch the session was handed. Before the
   first commit, make a branch named for the change: fix/<what>,

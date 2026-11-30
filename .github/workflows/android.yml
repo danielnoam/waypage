@@ -85,6 +85,7 @@ jobs:
         run: |
           npx cap add android
           node tools/android-manifest.js
+          node tools/android-size.js
 
       - name: Icon and splash
         run: >-
@@ -158,7 +159,9 @@ jobs:
             echo
             echo "**iPhone:** **Waypage.ipa** is added here a few minutes later. It's unsigned: install it with AltStore or SideStore, which sign it with your own Apple ID."
           } >> notes.md
-          gh release create "app-v$V" Waypage.apk --title "Waypage $V" --notes-file notes.md
+          # Waypage.apk for every phone, and the smaller one per CPU type
+          # that the updater fetches (tools/sign-apk.sh).
+          gh release create "app-v$V" Waypage.apk Waypage-*.apk --title "Waypage $V" --notes-file notes.md
 
       # Any other branch with an open pull request: the APK goes on the
       # pre-release test-<branch>, remade on every push, which Settings

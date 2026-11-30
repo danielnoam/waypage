@@ -26,7 +26,9 @@ import java.net.URL;
  *
  *   update({ title, text, done, total })   starts or updates it
  *   stop()                                 once nothing is left
- *   fetch({ url, path })                   a file into the cache, resumable (1.23.0)
+ *   fetch({ url, path, fallback })         a file into the cache, resumable (1.23.0);
+ *                                          fallback is fetched instead when url is a 404
+ *   abi()                                  { abi }: the phone's own CPU type, for its APK
  *   pauseFetch()                           stops it where it is
  *
  *   pretendShown()                         the app's page counts as shown (below)
@@ -147,7 +149,7 @@ public class DownloadsPlugin extends Plugin {
 
     @PluginMethod
     public void fetch(PluginCall call) {
-        String url = call.getString("url"), name = call.getString("path");
+        String url = call.getString("url"), name = call.getString("path"), fallback = call.getString("fallback");
         if (url == null || name == null || name.contains("/")) {
             call.reject("No file to fetch");
             return;
@@ -160,7 +162,14 @@ public class DownloadsPlugin extends Plugin {
         fetching = new Thread(() -> {
             try {
                 File done = new File(getContext().getCacheDir(), name);
-                if (!done.exists() || done.length() == 0) fetchInto(url, name, done, true);
+                if (!done.exists() || done.length() == 0) {
+                    try {
+                        fetchInto(url, name, done, true);
+                    } catch (NotFound e) {
+                        if (fallback == null) throw e;
+                        fetchInto(fallback, name, done, true);
+                    }
+                }
                 JSObject o = new JSObject();
                 o.put("uri", Uri.fromFile(done).toString());
                 call.resolve(o);
@@ -182,6 +191,18 @@ public class DownloadsPlugin extends Plugin {
     }
 
     private static class Paused extends Exception {}
+    private static class NotFound extends IOException {
+        NotFound() { super("HTTP 404"); }
+    }
+
+    // A release has an APK per CPU type beside the universal one
+    // (Waypage-arm64-v8a.apk); the updater asks which is this phone's.
+    @PluginMethod
+    public void abi(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("abi", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
+        call.resolve(o);
+    }
 
     private void fetchInto(String url, String name, File done, boolean again) throws Exception {
         File part = new File(done.getPath() + ".part");
@@ -197,6 +218,7 @@ public class DownloadsPlugin extends Plugin {
                 fetchInto(url, name, done, false);
                 return;
             }
+            if (code == 404) throw new NotFound();
             if (code != 200 && code != 206) throw new IOException("HTTP " + code);
             // A server that sends the whole file starts it over; another
             // part than the one asked for, and it's asked for whole.

@@ -1276,7 +1276,7 @@ function closeReader() {
 // `map` is each piece's block, which the reader lights up.
 
 const speech = C.platform.speech;
-const aloud = { key: "", map: [], places: [], state: "stopped", index: -1, arrived: false };
+const aloud = { key: "", map: [], items: [], places: [], state: "stopped", index: -1, arrived: false };
 // Whether the clip being read aloud is the one open in the reader; when
 // it isn't (another clip, the library, Settings), the bar along the
 // bottom of the app shows it instead (1.4.0).
@@ -1499,7 +1499,7 @@ async function startAloud(from, spot) {
   });
   const { items, map, first } = pieces(parts);
   const start = Math.max(0, first);
-  Object.assign(aloud, { key: p.id, map, places: C.reader.places() });
+  Object.assign(aloud, { key: p.id, map, items, places: C.reader.places() });
   setAloud("playing", start);
   queued = null;
   try {
@@ -1544,7 +1544,7 @@ async function queueNext() {
   const { texts, places } = C.reader.readableAt(html, { footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
   if (!texts.length) return;
   const { items, map } = pieces(texts.map((text, block) => ({ text, block })));
-  queued = { key: next.id, after: p.id, map, places };
+  queued = { key: next.id, after: p.id, map, items, places };
   const ok = await speech.queue({ after: p.id, items, start: 0, lang: next.lang || "", voice: voiceFor(next), engine: engineFor(next), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
     key: next.id, blocks: map, ...mediaInfo(next) });
   if (!ok) queued = null;
@@ -1557,7 +1557,7 @@ function wentOn(key) {
   const next = state.pages.find((x) => x.id === key);
   if (!next) return false;
   if (was) { was.finished = true; was.at = 1; delete was.spot; savePositions(); }
-  Object.assign(aloud, { key, map: queued.map, places: queued.places });
+  Object.assign(aloud, { key, map: queued.map, items: queued.items, places: queued.places });
   queued = null;
   wentOnFrom = "";
   if (was && state.open && state.open.id === was.id) {
@@ -2085,17 +2085,15 @@ async function readNext() {
 
 // The block that piece `i` is in, and the first piece of a block.
 const blockAt = (i) => aloud.map[i] ?? -1;
-// Previous or next while the piece it went to is still being made is
-// dropped, not counted up: once the sound came, every press had moved it
-// on again (Daniel 2026-11-26). The voice's progress clears it.
-let aloudMoving = 0;
+// Previous or next counts even while the paragraph is still being made
+// (Daniel 2026-11-29, undoing 11-26's drop): the paragraph it went to
+// lights up and comes into view at once, its streak running until its
+// sound comes, so each press is seen.
 function moveAloud(d) {
-  if (aloud.state === "playing" && Date.now() - aloudMoving < 20000) return;
   const b = blockAt(aloud.index) + d;
   const i = aloud.map.indexOf(b);
   if (i < 0) return;
   setAloud(aloud.state, i);
-  if (aloud.state === "playing") aloudMoving = Date.now();
   speech.seek(i);
 }
 
@@ -2110,6 +2108,7 @@ function floatOut() {
   const on = aloud.state === "playing" || aloud.state === "paused";
   speech.pip(on && !!load(PIP_KEY, true), aloud.state !== "paused");
   if (document.body.classList.contains("pip")) paintPip();
+  pipTurning();
 }
 function paintPip() {
   // An audiobook playing has the window (app-listen.js).
@@ -2123,17 +2122,115 @@ function paintPip() {
     return;
   }
   const p = aloudPage();
-  let text = "";
+  let text = "", b = -1;
   if (p && state.open && state.open.id === p.id) {
     const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
-    text = texts[blockAt(aloud.index)] || "";
+    b = blockAt(aloud.index);
+    text = texts[b] || "";
   }
-  $("pipText").textContent = text;
+  pipFollow(text, b);
   $("pipTitle").textContent = p ? p.title : "";
   $("pipOver").textContent = p ? p.folder || siteOf(p) : "";
   // A small window shows only the words being read (1.27.0).
   $("pipView").classList.toggle("has-text", !!text);
   $("pipState").textContent = aloud.state === "paused" ? t("Paused") : "";
+  pipStreak();
+}
+// A long paragraph is cut off after a few lines (Daniel 2026-11-30):
+// once the voice reaches words below the cut, the window turns to the
+// rest, after "…" so it reads as the same paragraph going on. The
+// engine only says which piece (up to a few sentences) it's on, so where
+// it is inside one is reckoned from the time it's been speaking it, at
+// the pace the pieces before took.
+const pipAt = { key: "", block: -1, from: 0, text: "" };
+const pipClock = { key: "", index: -1, spent: 0, since: 0, perSec: 0, rate: 0 };
+function pipTick(key, index, running) {
+  const c = pipClock, now = Date.now();
+  if (c.since) c.spent += now - c.since;
+  if (key !== c.key || index !== c.index) {
+    const len = (aloud.items[c.index] || "").length;
+    // A piece heard through to the next one gives the pace.
+    if (key === c.key && index === c.index + 1 && c.spent > 2000 && len) {
+      const pace = len / (c.spent / 1000);
+      c.perSec = c.perSec ? c.perSec * 0.6 + pace * 0.4 : pace;
+    }
+    Object.assign(c, { key, index, spent: 0 });
+  }
+  c.since = running ? now : 0;
+  const rate = Number(load(RATE_KEY, 1)) || 1;
+  if (c.rate && c.rate !== rate && c.perSec) c.perSec *= rate / c.rate;
+  c.rate = rate;
+}
+// How far into the piece being said the voice is, in letters.
+function pipSaid() {
+  const c = pipClock;
+  const ms = c.spent + (c.since ? Date.now() - c.since : 0);
+  return Math.floor((ms / 1000) * (c.perSec || 14 * (c.rate || 1)));
+}
+function pipFollow(text, b) {
+  const el = $("pipText");
+  if (pipAt.key !== aloud.key || pipAt.block !== b) Object.assign(pipAt, { key: aloud.key, block: b, from: 0 });
+  pipAt.text = text;
+  const piece = text && pipClock.key === aloud.key && pipClock.index === aloud.index ? pieceIn(text, aloud.index) : null;
+  const show = (from) => { const want = from ? "… " + text.slice(from) : text; const had = el.firstChild; if (!had || had.nodeType !== 3 || had.data !== want) el.textContent = want; };
+  if (!piece) { pipAt.from = 0; show(0); return; }
+  // The letter being said; it shows on the first page that has it.
+  const at = Math.min(piece.from + pipSaid(), piece.to - 1);
+  if (at < pipAt.from) pipAt.from = 0;
+  show(pipAt.from);
+  for (let n = 0; n < 200; n++) {
+    const cut = pipCut(el, pipAt.from);
+    if (cut < 0 || cut > at) break;
+    pipAt.from = cut;
+    show(cut);
+  }
+}
+// Where the piece being said is in its block's text: [from, to).
+function pieceIn(text, index) {
+  const b = aloud.map[index];
+  let at = 0;
+  for (let i = aloud.map.indexOf(b); i >= 0 && i <= index && aloud.map[i] === b; i++) {
+    const piece = aloud.items[i] || "";
+    const found = text.indexOf(piece, at);
+    if (found < 0) return null;
+    if (i === index) return { from: found, to: found + piece.length };
+    at = found + piece.length;
+  }
+  return null;
+}
+// The first word below the cut, as a place in the block's text, or -1
+// when it all shows. `from` is where the window's text starts.
+function pipCut(el, from) {
+  const node = el.firstChild;
+  if (!node || node.nodeType !== 3) return -1;
+  const lead = from ? 2 : 0, box = el.getBoundingClientRect(), css = getComputedStyle(el);
+  const line = parseFloat(css.lineHeight) || 18, dots = (parseFloat(css.fontSize) || 14) * 1.5, rtl = css.direction === "rtl";
+  const r = document.createRange();
+  // Below the last line, or under the "…" at its end.
+  const below = (i) => {
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const c = r.getBoundingClientRect();
+    if (!c.height) return false;
+    if (c.bottom > box.bottom + 1) return true;
+    return c.bottom > box.bottom - line + 1 && (rtl ? c.left < box.left + dots : c.right > box.right - dots);
+  };
+  const n = node.length;
+  if (n <= lead || !below(n - 1)) return -1;
+  let lo = lead, hi = n - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (below(mid)) hi = mid; else lo = mid + 1; }
+  const txt = node.data;
+  let i = lo;
+  while (i > lead && !/\s/.test(txt[i - 1])) i--;
+  while (i < n && /\s/.test(txt[i])) i++;
+  if (i <= lead) return -1;
+  return from + i - lead;
+}
+// While the window shows, it turns its page as the voice goes on.
+let pipTimer = 0;
+function pipTurning() {
+  clearInterval(pipTimer);
+  if (document.body.classList.contains("pip") && aloud.state === "playing" && !(typeof listenPipView === "function" && listenPipView()))
+    pipTimer = setInterval(() => { if (document.body.classList.contains("pip") && pipAt.text) pipFollow(pipAt.text, pipAt.block); else clearInterval(pipTimer); }, 1000);
 }
 let pipCheck = null;
 function checkPip() {
@@ -2142,7 +2239,9 @@ function checkPip() {
     const on = await speech.inPip();
     document.body.classList.toggle("pip", on);
     $("pipView").hidden = !on;
+    C.reader.hold(on);
     if (on) paintPip();
+    pipTurning();
   }, 120);
 }
 addEventListener("resize", checkPip);
@@ -2337,11 +2436,11 @@ speech.onProgress(({ key, index, state: st, thinking }) => {
   if (!key) return;
   const moved = key !== aloud.key;
   if (moved && !wentOn(key)) return;
+  pipTick(key, index, st === "playing" && !thinking);
   setAloud(st, index);
   keepAloudPlace(index);
   if (moved) queueNext();
   aloudThinking(!!thinking && st === "playing");
-  if (!thinking || st !== "playing") aloudMoving = 0;
 });
 // The reading place follows the voice (2026-11) where the page can't:
 // with the clip closed (the bar on Home) or the phone locked. An open
@@ -2383,12 +2482,29 @@ function narrateHalf(p) {
 
 // The ring round Pause while the engine makes the piece (Daniel's ask);
 // a quick one never shows it.
-let thinkTimer = 0;
+// The paragraph being made has a streak over its words too, in the
+// reader and the small window.
+let thinkTimer = 0, thinkingShown = false;
 function aloudThinking(on) {
   clearTimeout(thinkTimer);
   const b = $("aloudPlay");
-  if (!on) { b.classList.remove("thinking"); b.removeAttribute("aria-busy"); return; }
-  thinkTimer = setTimeout(() => { b.classList.add("thinking"); b.setAttribute("aria-busy", "true"); }, 250);
+  if (!on) {
+    b.classList.remove("thinking");
+    b.removeAttribute("aria-busy");
+    if (thinkingShown) { thinkingShown = false; C.reader.loading(false); C.reader.streak($("pipText"), false); }
+    return;
+  }
+  thinkTimer = setTimeout(() => {
+    b.classList.add("thinking");
+    b.setAttribute("aria-busy", "true");
+    thinkingShown = true;
+    C.reader.loading(state.open && state.open.id === aloud.key);
+    pipStreak();
+  }, 250);
+}
+function pipStreak() {
+  const el = $("pipText");
+  C.reader.streak(el, thinkingShown && !$("pipView").hidden && !!el.textContent && !(typeof listenPipView === "function" && listenPipView()));
 }
 // Back from the lock screen: the reading may have moved on or ended
 // while the page slept.
@@ -2521,7 +2637,12 @@ function aloudControls() {
       } }));
     engineSlot.replaceWith(engineRow);
   });
-  const voicesIn = enginesP.then(({ engines, default: def }) => allOn && engines.length >= 2 ? allVoices(engines, def) : speech.voices(engineOf(lang)).then(oneEngine));
+  // Waypage's engine is one phone engine holding Kokoro's and Piper's
+  // voices, but the engine list shows them apart: the voice list keeps to
+  // the side picked there, else picking Kokoro still listed Piper's.
+  const ownSide = (k) => /^piper-/.test(voiceFor(p)) || !(k.packs || []).some((x) => x.ready) ? "piper" : "kokoro";
+  const voicesIn = Promise.all([enginesP, kokoro]).then(([{ engines, default: def }, k]) => allOn && engines.length >= 2 ? allVoices(engines, def)
+    : speech.voices(engineOf(lang)).then((all) => oneEngine(all, k && engineOf(lang) === k.engine ? ownSide(k) : "")));
   // Under All: each engine's voices under its name, one engine at a time
   // (the phone lists one engine's at a time). Kokoro's are the version in use.
   async function allVoices(engines, def) {
@@ -2558,8 +2679,8 @@ function aloudControls() {
         restart();
       } }));
   }
-  function oneEngine(all) {
-    const mine = all.filter((v) => primary(v.lang) === lang);
+  function oneEngine(all, side) {
+    const mine = all.filter((v) => primary(v.lang) === lang && (!side || /^piper-/.test(v.name) === (side === "piper")));
     if (!mine.length) {
       voiceRow.lastChild.replaceWith(el("span", { class: "meta" }, t("Phone's default")));
       note.textContent = t("No {name} voice {x}. {x2}, then come back.", { name: name, x: engineOf(lang) ? t("in this engine") : t("on this phone"), x2: speech.background ? t("More speech engines adds one") : t("Add one in the text-to-speech settings") });
@@ -2567,9 +2688,10 @@ function aloudControls() {
       return;
     }
     const saved = voiceFor(p);
-    const options = [{ value: "", label: t("Phone's default") }, ...voiceOptions(mine, saved)];
+    // Piper has no default of its own: clearing the voice went to Kokoro.
+    const options = [...(side === "piper" ? [] : [{ value: "", label: t("Phone's default") }]), ...voiceOptions(mine, saved)];
     voiceRow.lastChild.replaceWith(dropdown({ label: t("Voice"), cls: "field-pick font-pick voice-pick", options,
-      value: options.some((o) => o.value === saved) ? saved : "",
+      value: options.some((o) => o.value === saved) ? saved : side === "piper" ? (options.find((o) => o.value) || {}).value || "" : "",
       onpick: (v) => {
         const all = load(VOICE_KEY, {});
         if (v) all[voiceKey(lang)] = v; else delete all[voiceKey(lang)];
@@ -2585,6 +2707,21 @@ function aloudControls() {
     // Applied when the thumb is let go: a phone's voice restarts its sentence on each change.
     onchange: (e) => { const v = Number(e.target.value); store(RATE_KEY, v); if (aloud.state !== "stopped") speech.rate(v); } });
   speed.value = rate;
+  // Pauses (Daniel 2026-11-29): how long Kokoro and Piper stop after a
+  // sentence and a paragraph. Only for Waypage's own engine: a phone's
+  // engine sets its own pauses. Kept by the native side, since the car and
+  // Save the narration make the sound without the app.
+  const pausesSlot = el("span", { hidden: true });
+  const pausesIn = Promise.all([enginesP, kokoro]).then(([{ default: def }, k]) => {
+    if (!k || (engineOf(lang) || def) !== k.engine) return;
+    const v0 = clamp(Number(k.pauses) || 1, 0.5, 2);
+    const shownP = el("span", { class: "rc-value" }, rateText(v0));
+    const input = el("input", { class: "range", type: "range", min: 0.5, max: 2, step: 0.1, value: v0, "aria-label": t("Pauses"), "aria-valuetext": rateText(v0),
+      oninput: (e) => { const v = Number(e.target.value); shownP.textContent = rateText(v); e.target.setAttribute("aria-valuetext", rateText(v)); },
+      onchange: async (e) => { await speech.pauses(Number(e.target.value)); restart(); } });
+    input.value = v0;
+    pausesSlot.replaceWith(el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Pauses"), shownP), el("div", { class: "stepper" }, input)));
+  });
   const check = aloudSwitch;
   const mixRow = speech.background ? check(MIX_KEY, t("Allow mixing"), t("Music or a podcast in another app keeps playing under the voice. Off: they pause while it narrates.")) : null;
   const volRow = speech.background ? volumeRow(Number(load(MIX_VOLUME_KEY, 1)), (v) => { store(MIX_VOLUME_KEY, v); if (aloud.state !== "stopped") speech.volume(aloudVolume()); }, "rc-row") : null;
@@ -2598,6 +2735,7 @@ function aloudControls() {
     moreSlot,
     el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Speed"), shown),
       el("div", { class: "stepper" }, speed)),
+    pausesSlot,
     check(FOOTNOTES_KEY, t("Read footnotes"), t("The notes at the end, as part of the clip.")),
     check(EDGES_KEY, t("Skip headers and footers"), t("Just the body: no title, captions or page heads.")),
     check(GO_ON_KEY, t("Go on to the next clip"), t("At the end, the next chapter or the page it links to starts by itself."), false),
@@ -2607,7 +2745,7 @@ function aloudControls() {
     volRow,
     speech.background ? check(PIP_KEY, t("Small window outside the app"), t("Going home, the reading stays in a window you can move. Off: only in the app."), false, true) : null,
     note);
-  box.ready = Promise.all([enginesIn, voicesIn, kokoro]).catch(() => {});
+  box.ready = Promise.all([enginesIn, voicesIn, kokoro, pausesIn]).catch(() => {});
   return box;
 }
 const rateText = (v) => (Math.round(v * 10) / 10) + "×";
@@ -3114,7 +3252,7 @@ async function startTranslate(p, to, redraw, opts = {}) {
     const done = new Map(same.map((b) => [b.i + "|" + b.print, b]));
     const kept = blocks.filter((b) => done.has(b.i + "|" + b.print)).map((b) => done.get(b.i + "|" + b.print));
     const todo = blocks.filter((b) => !done.has(b.i + "|" + b.print));
-    const data = { from: job.from, to, at: Date.now(), mode: opts.mode || (trMode(was) === "replace" ? "replace" : "under"), blocks: kept };
+    const data = { from: job.from, to, at: Date.now(), mode: opts.mode || (trMode(was) === "replace" ? "replace" : "under"), blocks: kept.slice() };
     for (let k = 0; k < todo.length && !job.stop; k += TR_BATCH) {
       const part = todo.slice(k, k + TR_BATCH);
       const got = await T.translate(part.map((b) => b.text.slice(0, 5000)), job.from, to);

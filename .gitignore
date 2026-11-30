@@ -11,3 +11,6 @@ node_modules/
 
 native/share/android/.gradle/
 native/share/android/build/
+
+# tools/preview.js outside a Claude project.
+/previews/

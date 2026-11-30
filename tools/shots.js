@@ -132,11 +132,11 @@ async function openClip(p, f) {
   await p.waitForTimeout(400);
 }
 
-async function open(browser, width, theme) {
+async function open(browser, width, theme, more = {}) {
   const phone = width < 700;
   const ctx = await browser.newContext({
     viewport: { width, height: phone ? 844 : 800 }, deviceScaleFactor: phone ? 2 : 1, serviceWorkers: "block",
-    isMobile: phone, hasTouch: phone,
+    isMobile: phone, hasTouch: phone, ...more,
   });
   await ctx.addInitScript(([t, v]) => {
     try {
@@ -151,8 +151,9 @@ async function open(browser, width, theme) {
   return p;
 }
 
+// The theme is the one asked for, else the one tools/preview.js is shooting.
 async function home(p, theme) {
-  await p.evaluate((t) => { localStorage.setItem("waypage.theme", JSON.stringify(t)); localStorage.setItem("waypage.place", JSON.stringify("library")); }, theme || "paper");
+  await p.evaluate((t) => { localStorage.setItem("waypage.theme", JSON.stringify(t)); localStorage.setItem("waypage.place", JSON.stringify("library")); }, theme || p.previewTheme || "paper");
   await p.goto(ROOT);
   await p.waitForSelector(".page-card");
   await p.waitForTimeout(300);
@@ -287,7 +288,10 @@ const SHOTS = {
 
 const VERSION = (fs.readFileSync(path.join(__dirname, "..", "src", "app.js"), "utf8").match(/APP_VERSION = "([^"]+)"/) || [])[1];
 
-(async () => {
+// tools/preview.js shoots any screen with these, the demo library and SHOTS.
+module.exports = { ROOT, DEMO, VERSION, startServer, until, seed, pick, openClip, open, home, SHOTS };
+
+if (require.main === module) (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const server = await startServer();
   const browser = await chromium.launch();

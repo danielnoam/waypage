@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Signs the release APK Gradle built, as Waypage.apk.
+# Signs the release APK Gradle built, as Waypage.apk, and one APK per CPU
+# type beside it (Waypage-arm64-v8a.apk and so on): the same APK with only
+# that type's native libraries, about a quarter of the size. Releases carry
+# them all and the updater fetches the phone's own; test builds and the
+# unreleased channel carry only Waypage.apk.
 #
 # Android installs an update only over an app signed with the same key, so the
 # key has to be the same one every time: it comes from two repository secrets,
@@ -39,9 +43,22 @@ else
   echo "signed=false" >> "$GITHUB_OUTPUT"
 fi
 
-"$BT/zipalign" -p -f 4 "$IN" "$RUNNER_TEMP/aligned.apk"
-"$BT/apksigner" sign --ks "$KS" --ks-key-alias carryon \
-  --ks-pass env:KS_PASS --key-pass env:KS_PASS \
-  --out Waypage.apk "$RUNNER_TEMP/aligned.apk"
+sign() {
+  "$BT/zipalign" -p -f 4 "$1" "$RUNNER_TEMP/aligned.apk"
+  "$BT/apksigner" sign --ks "$KS" --ks-key-alias carryon \
+    --ks-pass env:KS_PASS --key-pass env:KS_PASS \
+    --out "$2" "$RUNNER_TEMP/aligned.apk"
+}
+sign "$IN" Waypage.apk
 "$BT/apksigner" verify --print-certs Waypage.apk | head -3
+
+ABIS="$(unzip -Z1 "$IN" 'lib/*' | cut -d/ -f2 | sort -u)"
+for ABI in $ABIS; do
+  cp "$IN" "$RUNNER_TEMP/one.apk"
+  for OTHER in $ABIS; do
+    [ "$OTHER" = "$ABI" ] || zip -q -d "$RUNNER_TEMP/one.apk" "lib/$OTHER/*"
+  done
+  sign "$RUNNER_TEMP/one.apk" "Waypage-$ABI.apk"
+done
+ls -l Waypage*.apk
 rm -f "$KS"

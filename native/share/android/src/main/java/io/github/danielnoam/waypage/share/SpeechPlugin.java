@@ -77,6 +77,10 @@ public class SpeechPlugin extends Plugin {
             lister.shutdown();
             lister = null;
             listerReady = false;
+            // Calls still waiting asked for the old engine: answered with
+            // none, not with the new engine's voices.
+            for (PluginCall c : waiting) resolveVoices(c);
+            waiting.clear();
         }
         listerEngine = engine;
         if (listerReady) {
@@ -274,7 +278,6 @@ public class SpeechPlugin extends Plugin {
 
     @PluginMethod
     public void skip(PluginCall call) {
-        if (SpeechService.thinkingNow()) { call.resolve(); return; }
         send(call, SpeechService.SEEK, SpeechService.indexOf() + call.getInt("by", 1), null);
     }
 
