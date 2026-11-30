@@ -1276,7 +1276,7 @@ function closeReader() {
 // `map` is each piece's block, which the reader lights up.
 
 const speech = C.platform.speech;
-const aloud = { key: "", map: [], places: [], state: "stopped", index: -1, arrived: false };
+const aloud = { key: "", map: [], items: [], places: [], state: "stopped", index: -1, arrived: false };
 // Whether the clip being read aloud is the one open in the reader; when
 // it isn't (another clip, the library, Settings), the bar along the
 // bottom of the app shows it instead (1.4.0).
@@ -1499,7 +1499,7 @@ async function startAloud(from, spot) {
   });
   const { items, map, first } = pieces(parts);
   const start = Math.max(0, first);
-  Object.assign(aloud, { key: p.id, map, places: C.reader.places() });
+  Object.assign(aloud, { key: p.id, map, items, places: C.reader.places() });
   setAloud("playing", start);
   queued = null;
   try {
@@ -1544,7 +1544,7 @@ async function queueNext() {
   const { texts, places } = C.reader.readableAt(html, { footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
   if (!texts.length) return;
   const { items, map } = pieces(texts.map((text, block) => ({ text, block })));
-  queued = { key: next.id, after: p.id, map, places };
+  queued = { key: next.id, after: p.id, map, items, places };
   const ok = await speech.queue({ after: p.id, items, start: 0, lang: next.lang || "", voice: voiceFor(next), engine: engineFor(next), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
     key: next.id, blocks: map, ...mediaInfo(next) });
   if (!ok) queued = null;
@@ -1557,7 +1557,7 @@ function wentOn(key) {
   const next = state.pages.find((x) => x.id === key);
   if (!next) return false;
   if (was) { was.finished = true; was.at = 1; delete was.spot; savePositions(); }
-  Object.assign(aloud, { key, map: queued.map, places: queued.places });
+  Object.assign(aloud, { key, map: queued.map, items: queued.items, places: queued.places });
   queued = null;
   wentOnFrom = "";
   if (was && state.open && state.open.id === was.id) {
@@ -2108,6 +2108,7 @@ function floatOut() {
   const on = aloud.state === "playing" || aloud.state === "paused";
   speech.pip(on && !!load(PIP_KEY, true), aloud.state !== "paused");
   if (document.body.classList.contains("pip")) paintPip();
+  pipTurning();
 }
 function paintPip() {
   // An audiobook playing has the window (app-listen.js).
@@ -2121,18 +2122,115 @@ function paintPip() {
     return;
   }
   const p = aloudPage();
-  let text = "";
+  let text = "", b = -1;
   if (p && state.open && state.open.id === p.id) {
     const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
-    text = texts[blockAt(aloud.index)] || "";
+    b = blockAt(aloud.index);
+    text = texts[b] || "";
   }
-  $("pipText").textContent = text;
+  pipFollow(text, b);
   $("pipTitle").textContent = p ? p.title : "";
   $("pipOver").textContent = p ? p.folder || siteOf(p) : "";
   // A small window shows only the words being read (1.27.0).
   $("pipView").classList.toggle("has-text", !!text);
   $("pipState").textContent = aloud.state === "paused" ? t("Paused") : "";
   pipStreak();
+}
+// A long paragraph is cut off after a few lines (Daniel 2026-11-30):
+// once the voice reaches words below the cut, the window turns to the
+// rest, after "…" so it reads as the same paragraph going on. The
+// engine only says which piece (up to a few sentences) it's on, so where
+// it is inside one is reckoned from the time it's been speaking it, at
+// the pace the pieces before took.
+const pipAt = { key: "", block: -1, from: 0, text: "" };
+const pipClock = { key: "", index: -1, spent: 0, since: 0, perSec: 0, rate: 0 };
+function pipTick(key, index, running) {
+  const c = pipClock, now = Date.now();
+  if (c.since) c.spent += now - c.since;
+  if (key !== c.key || index !== c.index) {
+    const len = (aloud.items[c.index] || "").length;
+    // A piece heard through to the next one gives the pace.
+    if (key === c.key && index === c.index + 1 && c.spent > 2000 && len) {
+      const pace = len / (c.spent / 1000);
+      c.perSec = c.perSec ? c.perSec * 0.6 + pace * 0.4 : pace;
+    }
+    Object.assign(c, { key, index, spent: 0 });
+  }
+  c.since = running ? now : 0;
+  const rate = Number(load(RATE_KEY, 1)) || 1;
+  if (c.rate && c.rate !== rate && c.perSec) c.perSec *= rate / c.rate;
+  c.rate = rate;
+}
+// How far into the piece being said the voice is, in letters.
+function pipSaid() {
+  const c = pipClock;
+  const ms = c.spent + (c.since ? Date.now() - c.since : 0);
+  return Math.floor((ms / 1000) * (c.perSec || 14 * (c.rate || 1)));
+}
+function pipFollow(text, b) {
+  const el = $("pipText");
+  if (pipAt.key !== aloud.key || pipAt.block !== b) Object.assign(pipAt, { key: aloud.key, block: b, from: 0 });
+  pipAt.text = text;
+  const piece = text && pipClock.key === aloud.key && pipClock.index === aloud.index ? pieceIn(text, aloud.index) : null;
+  const show = (from) => { const want = from ? "… " + text.slice(from) : text; const had = el.firstChild; if (!had || had.nodeType !== 3 || had.data !== want) el.textContent = want; };
+  if (!piece) { pipAt.from = 0; show(0); return; }
+  // The letter being said; it shows on the first page that has it.
+  const at = Math.min(piece.from + pipSaid(), piece.to - 1);
+  if (at < pipAt.from) pipAt.from = 0;
+  show(pipAt.from);
+  for (let n = 0; n < 200; n++) {
+    const cut = pipCut(el, pipAt.from);
+    if (cut < 0 || cut > at) break;
+    pipAt.from = cut;
+    show(cut);
+  }
+}
+// Where the piece being said is in its block's text: [from, to).
+function pieceIn(text, index) {
+  const b = aloud.map[index];
+  let at = 0;
+  for (let i = aloud.map.indexOf(b); i >= 0 && i <= index && aloud.map[i] === b; i++) {
+    const piece = aloud.items[i] || "";
+    const found = text.indexOf(piece, at);
+    if (found < 0) return null;
+    if (i === index) return { from: found, to: found + piece.length };
+    at = found + piece.length;
+  }
+  return null;
+}
+// The first word below the cut, as a place in the block's text, or -1
+// when it all shows. `from` is where the window's text starts.
+function pipCut(el, from) {
+  const node = el.firstChild;
+  if (!node || node.nodeType !== 3) return -1;
+  const lead = from ? 2 : 0, box = el.getBoundingClientRect(), css = getComputedStyle(el);
+  const line = parseFloat(css.lineHeight) || 18, dots = (parseFloat(css.fontSize) || 14) * 1.5, rtl = css.direction === "rtl";
+  const r = document.createRange();
+  // Below the last line, or under the "…" at its end.
+  const below = (i) => {
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const c = r.getBoundingClientRect();
+    if (!c.height) return false;
+    if (c.bottom > box.bottom + 1) return true;
+    return c.bottom > box.bottom - line + 1 && (rtl ? c.left < box.left + dots : c.right > box.right - dots);
+  };
+  const n = node.length;
+  if (n <= lead || !below(n - 1)) return -1;
+  let lo = lead, hi = n - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (below(mid)) hi = mid; else lo = mid + 1; }
+  const txt = node.data;
+  let i = lo;
+  while (i > lead && !/\s/.test(txt[i - 1])) i--;
+  while (i < n && /\s/.test(txt[i])) i++;
+  if (i <= lead) return -1;
+  return from + i - lead;
+}
+// While the window shows, it turns its page as the voice goes on.
+let pipTimer = 0;
+function pipTurning() {
+  clearInterval(pipTimer);
+  if (document.body.classList.contains("pip") && aloud.state === "playing" && !(typeof listenPipView === "function" && listenPipView()))
+    pipTimer = setInterval(() => { if (document.body.classList.contains("pip") && pipAt.text) pipFollow(pipAt.text, pipAt.block); else clearInterval(pipTimer); }, 1000);
 }
 let pipCheck = null;
 function checkPip() {
@@ -2141,7 +2239,9 @@ function checkPip() {
     const on = await speech.inPip();
     document.body.classList.toggle("pip", on);
     $("pipView").hidden = !on;
+    C.reader.hold(on);
     if (on) paintPip();
+    pipTurning();
   }, 120);
 }
 addEventListener("resize", checkPip);
@@ -2336,6 +2436,7 @@ speech.onProgress(({ key, index, state: st, thinking }) => {
   if (!key) return;
   const moved = key !== aloud.key;
   if (moved && !wentOn(key)) return;
+  pipTick(key, index, st === "playing" && !thinking);
   setAloud(st, index);
   keepAloudPlace(index);
   if (moved) queueNext();

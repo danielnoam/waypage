@@ -1425,6 +1425,13 @@ area.
   it only while `SpeechService` or `AudiobookService` is playing right
   now; a page that set it from its own idea of "playing" left it on after
   a pause, a lost audio focus or a reload, and it popped up on going home.
+- In the small window the reader is still laid out, at the window's
+  width, so a scroll there is many times further down than at full size.
+  `C.reader.hold` keeps Narrate's follow from scrolling while it's small,
+  and brings the paragraph being read into view once it's back. Narrate
+  only knows the piece it's on (up to 600 letters), so the window's page
+  turns through a long paragraph by time (`pipClock`, paced by the pieces
+  before), not by the words actually being said.
 - `sync-worker.js` has to load `ink.js`: `backup.cleanInk` checks strokes
   with `C.ink.clean`, and without it every drawing on a clip dropped out
   of a merge made on the worker.
