@@ -534,8 +534,20 @@ final class Kokoro {
         "[\\u201C\\u201D\\u201E\\u201F\\u00AB\\u00BB\\u2018]|(?<!\\p{L})\"|\"(?!\\p{L})|(?<=[.!?\\u2026,;:])['\\u2019]+(?=\\s|$)");
     static String unquoted(String text) { return QUOTES.matcher(text).replaceAll(""); }
 
+    // Cori (the UK English Piper voice) mumbles around a sentence of one or
+    // two words ending in a full stop: "The Premas." and "Yes." came out as
+    // babble most times, with or without the sentence before it. Ended
+    // with a semicolon instead, they never did, and fall the same way.
+    // Other voices tried (US English, German, French, Spanish) don't, so
+    // it's Cori's alone. Single letters and titles (Mr.) stay.
+    private static final String SHORT_STOPS = "en_GB-cori-medium";
+    private static final java.util.regex.Pattern SHORT_STOP = java.util.regex.Pattern.compile(
+        "(?:^|(?<=[.!?\\u2026]\\s))((?:[^\\s.!?\\u2026]+\\s)?[^\\s.!?\\u2026]{2,})(?<!\\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|vs|etc))\\.(?=\\s|$)");
+    static String shortStops(String text) { return SHORT_STOP.matcher(text).replaceAll("$1;"); }
+
     private static void make(Context c, Take t, Pack p, String said, int sid, float speed, String lang, float pauses) {
         String text = unquoted(said);
+        if (SHORT_STOPS.equals(p.id)) text = shortStops(text);
         OfflineTts tts = t.cancelled ? null : get(c, p);
         if (tts != null) {
             final int perMs = Math.max(1, tts.sampleRate() / 1000);
