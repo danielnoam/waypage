@@ -874,7 +874,14 @@ function renderFolder() {
   const a = document.activeElement;
   const had = a && a.matches && a.matches("#folderBody .drag-handle, #folderBody .item-fav, #folderBody .chapter-no")
     ? 'li[data-id="' + a.closest("li").dataset.id + '"] .' + a.classList[a.classList.length - 1]
-    : a && a.matches && a.matches("#folderBody .sort-pick .dropdown-btn") ? ".sort-pick .dropdown-btn" : null;
+    : a && a.matches && a.matches("#folderBody .sort-pick .dropdown-btn") ? ".sort-pick .dropdown-btn"
+    // Edit's name (its text is kept in folderDraft as it is typed): a draw
+    // while typing took the focus away, and the keyboard with it.
+    : a && a.matches && a.matches("#folderBody .book-title-input") ? ".book-title-input" : null;
+  // A text field with focus keeps what was selected in it: the new one put
+  // the caret at its start, so "5,5" typed over a selected "2" just as the
+  // list was drawn again saved 5.52.
+  const sel = had && a.matches(".chapter-no, .book-title-input") ? [a.selectionStart, a.selectionEnd] : null;
   const list = folderPages(state.folder);
   if (!list.length) {
     folderMode = "";
@@ -935,7 +942,10 @@ function renderFolder() {
   paintPicks();
   folderFlip(before);
   const again = had && $("folderBody").querySelector(had);
-  if (again) again.focus({ preventScroll: true });
+  if (again) {
+    again.focus({ preventScroll: true });
+    if (sel && again.matches(".chapter-no, .book-title-input")) again.setSelectionRange(Math.min(sel[0], again.value.length), Math.min(sel[1], again.value.length));
+  }
 }
 
 // The series a collection holds, above its own clips (2026-11).
@@ -950,7 +960,18 @@ function insideStrip(name) {
 function itemFav(p) {
   const b = el("button", { class: "icon-btn item-fav", type: "button", "aria-label": t("Favourite {title}", { title: p.title }),
     "aria-pressed": p.fav ? "true" : "false",
-    onclick: () => setFavourite([p], !p.fav) });
+    // The star keeps the focus: a draw between press and release takes the
+    // pressed star away and the focus with it (the click may land on the
+    // new star or on the old one), so with the focus left nowhere, the
+    // clip's star as drawn now takes it.
+    onclick: async (e) => {
+      e.currentTarget.focus({ preventScroll: true });
+      await setFavourite([p], !p.fav);
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      const now = $("folderBody").querySelector('li[data-id="' + CSS.escape(p.id) + '"] .item-fav');
+      if (now) now.focus({ preventScroll: true });
+    } });
   b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS.star + "</svg>";
   return b;
 }
