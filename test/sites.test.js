@@ -770,7 +770,7 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
       assert.strictEqual(got.calls.length, 1);
       assert.strictEqual(got.calls[0].scroll, true, "scrolled to the end, so the reader puts every picture in");
       assert.strictEqual(got.calls[0].expect, ".rpage-page", "until every slot has its picture");
-      assert.strictEqual(got.calls[0].ready, ".rpage-page__img[src^=http]");
+      assert.strictEqual(got.calls[0].ready, ".rpage-page__img[src^=http], [data-wp-src]", "a slot with its picture, or marked with its address");
       assert.deepStrictEqual(got.srcs.filter((s) => /\/hi\/p/.test(s)), Array.from({ length: 12 }, (_, i) => "https://wyr.host" + (i % 3) + ".site/hi/p" + (i + 1)));
       assert.strictEqual(got.meta.title, "Ch.7");
       assert.strictEqual(got.meta.series, "The Perks of Being an S-Class Heroine");
@@ -786,15 +786,42 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
         const pages = Array.from({ length: a.ready }, (_, i) => '<div class="rpage-page"><img class="rpage-page__img" src="https://wyr.host0.site/hi/p' + (i + 1) + '"></div>').join("");
         return { url: u, expected: a.expected, ready: a.ready, text: '<html><head><meta property="og:title" content="Series · Ch.7"><title>x</title></head><body><div class="rpage">' + pages + '</div></body></html>' };
       };
-      let error = null, meta = null;
-      try { meta = await Waypage.save.save("https://comix.to/title/1w0v-the-perks/1234-chapter-7"); } catch (e) { error = { message: e.message, again: e.again }; }
-      return { error, saved: !!meta, draws: n };
+      let error = null, meta = null, drawing = 0;
+      const onProgress = (p) => { if (p.stage === "drawing") drawing++; };
+      try { meta = await Waypage.save.save("https://comix.to/title/1w0v-the-perks/1234-chapter-7", { onProgress }); } catch (e) { error = { message: e.message, again: e.again }; }
+      return { error, saved: !!meta, draws: n, drawing };
     }, answers);
 
     await test("comix.to: a chapter drawn short is drawn once more, and kept when that is whole", async () => {
       const { got } = await comixDraw([{ expected: 12, ready: 5 }, { expected: 12, ready: 12 }]);
       assert.strictEqual(got.draws, 2);
       assert.strictEqual(got.saved, true);
+    });
+
+    // The card counts the tries ("Letting the page draw itself, try 2"),
+    // so a chapter on its second draw doesn't look stuck on its first.
+    await test("comix.to: each draw of a chapter is told, so its card can count the tries", async () => {
+      const { got } = await comixDraw([{ expected: 12, ready: 5 }, { expected: 12, ready: 12 }]);
+      assert.strictEqual(got.drawing, 2, "one drawing stage a draw");
+    });
+
+    // A draw that came back slow, short or not at all goes in the device's
+    // log (Report a problem); a quick, whole one writes nothing.
+    await test("a hidden draw that was slow, short or never answered is noted in the log", async () => {
+      const { got } = await inPage(browser, [], () => {
+        const P = Waypage.platform, before = P.log.list().length;
+        const u = "https://comix.to/title/1w0v-the-perks/1234-chapter-7";
+        P.renderNote(u, 4000, 160000, { html: "x", expected: 12, ready: 12, ended: "done" }, "", true);
+        const quiet = P.log.list().length === before;
+        P.renderNote(u, 150000, 160000, { html: "x", expected: 161, ready: 3, ended: "late", reloads: 2 }, "", true);
+        P.renderNote(u, 160000, 160000, null, "Timed out", true);
+        P.renderNote(u, 900000, 160000, null, "Timed out", true);
+        return { quiet, notes: P.log.list().slice(-3).map((x) => x.kind + ": " + x.msg) };
+      });
+      assert.ok(got.quiet, "a quick, whole draw writes nothing");
+      assert.ok(/^render: comix\.to: drawn in 150 s of 160 s, 3 of 161 pictures, loaded again 2 times, taken: late$/.test(got.notes[0]), got.notes[0]);
+      assert.ok(/no answer from the hidden browser/.test(got.notes[1]) && !/held up/.test(got.notes[1]), got.notes[1]);
+      assert.ok(/drawn in 900 s of 160 s, the app's timers were held up, no answer/.test(got.notes[2]), got.notes[2]);
     });
 
     await test("comix.to: a chapter still short fails to be tried again, never saved half done", async () => {
@@ -809,6 +836,55 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
       const { got } = await comixDraw([{ expected: 0, ready: 0 }]);
       assert.strictEqual(got.saved, false);
       assert.strictEqual(got.error.again, true);
+    });
+
+    // comix.to's reader keeps every panel's address in each slot's React
+    // props from the start, with a stand-in host and its own host beside it;
+    // COMIX_MARK writes it on the slot, so the hidden page needn't scroll a
+    // picture into every slot (it can't with the screen off).
+    await test("comix.to: every slot is marked with its panel's address from the reader's own data", async () => {
+      const { got } = await inPage(browser, [], () => {
+        const box = document.createElement("div");
+        const props = (n) => ({ page: { lA: "https://wyr.stand" + n + ".site/hi/p" + n, Zw: ["a.site", "b.site"], kc: "kkplayer.wtf", lQ: "rxn", xL: 800, dZ: 1200, vA: n - 1 }, total: 4, loaded: n === 1 });
+        for (let n = 1; n <= 4; n++) {
+          const slot = document.createElement("div");
+          slot.className = "rpage-page";
+          slot.innerHTML = n === 1 ? '<img class="rpage-page__img" src="https://wyr.kkplayer.wtf/hi/p1">' : '<div class="rpage-page__loader"></div>';
+          slot["__reactFiber$test"] = { memoizedProps: { className: "rpage-page" }, return: { memoizedProps: props(n) } };
+          box.append(slot);
+        }
+        box.append(Object.assign(document.createElement("div"), { className: "rpage-page" }));
+        document.body.append(box);
+        const n = Waypage.save.COMIX_MARK();
+        const marks = [...box.children].map((s) => s.getAttribute("data-wp-src"));
+        const R = ".rpage-page__img[src^=http], [data-wp-src]";
+        const ready = [...box.children].filter((s) => s.matches(R) || s.querySelector(R)).length;
+        box.remove();
+        return { n, marks, ready };
+      });
+      assert.strictEqual(got.n, 4, "a slot with no data is left alone");
+      assert.deepStrictEqual(got.marks, ["https://wyr.kkplayer.wtf/hi/p1", "https://wyr.kkplayer.wtf/hi/p2", "https://wyr.kkplayer.wtf/hi/p3", "https://wyr.kkplayer.wtf/hi/p4", null], "on the reader's own host, as the shown picture is");
+      assert.strictEqual(got.ready, 4);
+    });
+
+    await test("comix.to: a chapter keeps the marked panels of slots the scroll never reached, in order", async () => {
+      const { got } = await inPage(browser, [["https://comix.to/title/1w0v-the-perks", "comix-chapter.html"]], async () => {
+        Object.defineProperty(Waypage.platform, "canRender", { get: () => true, configurable: true });
+        const calls = [];
+        Waypage.platform.render = async (u, opts) => {
+          calls.push(opts);
+          const pages = Array.from({ length: 6 }, (_, i) => i < 2
+            ? '<div class="rpage-page" data-wp-src="https://wyr.kkplayer.wtf/hi/p' + (i + 1) + '"><img class="rpage-page__img" src="https://wyr.kkplayer.wtf/hi/p' + (i + 1) + '"></div>'
+            : '<div class="rpage-page" data-wp-src="https://wyr.kkplayer.wtf/hi/p' + (i + 1) + '"><div class="rpage-page__loader"></div></div>').join("");
+          return { url: u, expected: 6, ready: 6, text: '<html><head><meta property="og:title" content="Series · Ch.7"><title>x</title></head><body><div class="rpage">' + pages + '</div></body></html>' };
+        };
+        const meta = await Waypage.save.save("https://comix.to/title/1w0v-the-perks/1234-chapter-7");
+        const html = await Waypage.store.readPage(meta.id);
+        return { mark: calls[0].mark, ready: calls[0].ready, srcs: [...html.matchAll(/<img[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1]).filter((s) => /\/hi\/p/.test(s)) };
+      });
+      assert.ok(got.mark.startsWith("(" + "function COMIX_MARK"), "the hidden page marks the slots");
+      assert.ok(/\[data-wp-src\]/.test(got.ready), "a marked slot counts as ready");
+      assert.deepStrictEqual(got.srcs, [1, 2, 3, 4, 5, 6].map((n) => "https://wyr.kkplayer.wtf/hi/p" + n));
     });
 
     await test("comix.to: its pictures are downloaded without a Referer, other sites' with one", async () => {

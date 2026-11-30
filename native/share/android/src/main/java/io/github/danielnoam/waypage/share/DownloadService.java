@@ -35,6 +35,10 @@ public class DownloadService extends Service {
     static int done, total;
     static boolean wanted;
     static Runnable onStop;
+    // Told when the service ends however it ends (stop(), the
+    // notification's Stop, Android's time limit), so DownloadsPlugin lets
+    // the WebView go back to its usual background priority.
+    static Runnable onEnd;
     static DownloadService running;
 
     private PowerManager.WakeLock wake;
@@ -108,6 +112,8 @@ public class DownloadService extends Service {
 
     @SuppressWarnings("deprecation")
     void finish() {
+        Runnable r = onEnd;
+        if (r != null) r.run();
         if (wake != null && wake.isHeld()) wake.release();
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);

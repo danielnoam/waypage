@@ -38,6 +38,57 @@
   // tokens cut. Nothing leaves the phone unless the person sends a report.
   const log = window.Keel.errlog;
 
+  // Saving goes on with the app away (2026-11). While something saves, the
+  // native side tells the WebView its window is shown even with the app
+  // put away, so Chromium doesn't slow its timers (DownloadsPlugin). That
+  // isn't the person coming back, and the app lock, sync and an update
+  // waiting to install all act on that, so here, before any of them listen:
+  // "away" { on: true } comes first and keeps `document.hidden` true (and
+  // visibilityState "hidden"), and a visibilitychange that doesn't change
+  // what the page was last told is held back, a pretended one included.
+  // "away" { on: false } is the app really back: the page is told it is
+  // shown, once. And how the app's timers ran while it was away goes in the
+  // log (Report a problem), to see whether saving kept its pace.
+  const away = (() => {
+    const desc = (k) => Object.getOwnPropertyDescriptor(Document.prototype, k);
+    const realHidden = desc("hidden"), realState = desc("visibilityState");
+    if (!realHidden || !realState) return { set() {} };
+    let on = false;
+    const hidden = () => on || realHidden.get.call(document);
+    Object.defineProperty(document, "hidden", { configurable: true, get: hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (on ? "hidden" : realState.get.call(document)) });
+    let told = hidden() ? "hidden" : "visible";
+    let since = 0, ticks = 0, ticker = 0;
+    const tell = () => document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    window.addEventListener("visibilitychange", (e) => {
+      const now = hidden() ? "hidden" : "visible";
+      if (now === told) { e.stopImmediatePropagation(); return; }
+      told = now;
+      if (now === "hidden") {
+        since = Date.now(); ticks = 0;
+        ticker = setInterval(() => ticks++, 10000);
+      } else if (since) {
+        clearInterval(ticker);
+        const secs = Math.round((Date.now() - since) / 1000);
+        if (secs >= 60) log.note("background", "away " + secs + " s: timers ran " + ticks + " of " + Math.floor(secs / 10) + " times");
+        since = 0;
+      }
+    }, true);
+    return {
+      set(v) {
+        on = !!v;
+        if ((hidden() ? "hidden" : "visible") !== told) tell();
+      },
+    };
+  })();
+  const nativeAway = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Downloads;
+  if (nativeAway && nativeAway.addListener && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+    nativeAway.addListener("away", (e) => {
+      away.set(e && e.on);
+      if (e && e.on && nativeAway.pretendShown) nativeAway.pretendShown().catch(() => {});
+    });
+  }
+
   // The WebView's own browser string with the app named after it: some news
   // sites (ynet among them) never answer a request that doesn't look like a
   // browser, and Wikipedia's rule is only that the app is named.
@@ -316,7 +367,10 @@
   // again, the wait doubling, three times (comix.to's firewall turns a
   // request away now and then and lets it through a few seconds later).
   let renderIds = 0;
-  async function render(url, { scroll = false, waitFor = "", expect = "", ready = "", collect = "", maxMs = 0, retryMs = 0, onProgress = null, onId = null } = {}) {
+  // `mark` (with `expect`): a script of Waypage's own run in the page before
+  // each count of the slots, which may mark a slot ready itself (comix.to's
+  // panel addresses, COMIX_MARK); `ready` matches the slot or inside it.
+  async function render(url, { scroll = false, waitFor = "", expect = "", ready = "", mark = "", collect = "", maxMs = 0, retryMs = 0, onProgress = null, onId = null } = {}) {
     const R = plugin("PageRender");
     if (!R) return null;
     let heard = null;
@@ -327,13 +381,41 @@
       const id = collect ? "r" + ++renderIds : "";
       if (id && onId) onId(id);
       if (id && onProgress && R.addListener) heard = await R.addListener("progress", (e) => { if (e && e.id === id) onProgress(e); });
-      const res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, collect, id }), Math.max(wait, maxMs) + 10000);
+      const limit = Math.max(wait, maxMs) + 10000, began = Date.now();
+      let res = null, failed = "";
+      try { res = await deadline(R.render({ url, timeoutMs: wait, maxMs: maxMs || wait, retryMs, scroll, waitFor, expect, ready, mark, collect, id }), limit); } catch (e) { failed = (e && e.message) || "failed"; }
+      if (!collect) renderNote(url, Date.now() - began, limit, res, failed, !!expect);
       return res && res.html ? { text: res.html, url: res.url || url, expected: res.expected, ready: res.ready, collected: res.collected } : null;
     } catch (e) {
       return null;
     } finally {
       if (heard && heard.remove) heard.remove();
     }
+  }
+
+  // A hidden draw that came back slow, short or not at all goes in the
+  // device's log (Settings › Report a problem), for the chapters that sat
+  // on "Letting the page draw itself" (2026-11): how long it took against
+  // its limit (far past it means the app's own timers were held up, as
+  // when the phone puts the app to sleep), how many picture slots filled,
+  // how many times it was loaded again, and why the hidden browser took
+  // the page. A quick, whole draw writes nothing.
+  function renderNote(url, ms, limit, res, failed, slots) {
+    const short = slots && res && !(res.expected > 0 && res.ready >= res.expected);
+    if (res && res.html && !short && ms < 60000) return;
+    let host = "";
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { /* not an address */ }
+    const secs = (n) => Math.round(n / 1000) + " s";
+    const parts = [host + ": drawn in " + secs(ms) + " of " + secs(limit)];
+    if (ms > limit + 20000) parts.push("the app's timers were held up");
+    if (!res) parts.push(failed === "Timed out" ? "no answer from the hidden browser" : "the hidden browser failed: " + (failed || "nothing came back"));
+    else {
+      if (slots) parts.push((res.ready || 0) + " of " + (res.expected || 0) + " pictures");
+      if (res.reloads) parts.push("loaded again " + res.reloads + " times");
+      if (res.ended) parts.push("taken: " + res.ended);
+      if (res.loaded === false) parts.push("the page never finished loading");
+    }
+    log.note("render", parts.join(", "));
   }
 
   // Takes what a walk (`collect`) has read so far and ends it (Stop on a read).
@@ -1448,7 +1530,7 @@
     signIn,
     translateText,
     translator,
-    render, cancelRender,
+    render, renderNote, cancelRender, setAway: (v) => away.set(v),
     get canRender() { return !!plugin("PageRender"); },
     downloadTo,
     openOutside,

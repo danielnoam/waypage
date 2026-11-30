@@ -330,6 +330,9 @@ const AGAIN_KEEP = ["requested", "folder", "folderAt", "folderNo", "folderFav", 
 async function runJob(job) {
   job.started = Date.now();
   job.triedAgain = false;
+  // Each time the page is drawn in the hidden browser, counted across the
+  // second save too, so a slow chapter shows it is on its next try.
+  job.tries = 0;
   try {
     const meta = await saveOnce(job, {
       mode: job.mode || load(IMAGES_KEY, "previews"),
@@ -339,7 +342,7 @@ async function runJob(job) {
       archived: job.archived,
       given: job.given,
       onProgress: (p) => {
-        if (p.stage === "drawing") job.drawing = true;
+        if (p.stage === "drawing") { job.drawing = true; job.tries = (job.tries || 0) + 1; }
         if (p.stage === "images") { job.done = p.done; job.total = p.total; }
         updateSavingCard(job);
       },

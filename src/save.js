@@ -749,6 +749,48 @@
 
   // The allowance of page turns the firewall lets through, kept across the
   // walks of a read (it counts a connection's requests, not a page's).
+  // comix.to's reader (2026-11) holds every panel's address from the start,
+  // in the props of each slot's React component, but puts a picture in a
+  // slot only once it scrolls into view, which a hidden page with the screen
+  // off never does ("Only 3 of 159 pictures loaded"). Run in the hidden page
+  // by PageRender (`mark`) at every step, this writes each slot's address on
+  // the slot as `data-wp-src`, so the chapter is whole as soon as its slots
+  // are made. The props name the address with a stand-in host and the
+  // reader's own host beside it ("https://wyr.<any>.site/hi/…" and
+  // "kkplayer.wtf", which it shows as "https://wyr.kkplayer.wtf/hi/…"); a
+  // slot already showing its picture says which of the two is right, and
+  // until one does, the reader's host is used. Nothing is clicked or loaded.
+  function COMIX_MARK() {
+    const slots = document.querySelectorAll(".rpage-page");
+    const found = [];
+    let swap = null;
+    for (const slot of slots) {
+      const key = Object.keys(slot).find((k) => k.startsWith("__reactFiber"));
+      let f = key && slot[key], page = null;
+      for (let i = 0; f && i < 4 && !page; i++, f = f.return) {
+        const props = f.memoizedProps;
+        for (const v of props && typeof props === "object" ? Object.values(props) : []) {
+          if (v && typeof v === "object" && !Array.isArray(v) && !v.$$typeof && Object.values(v).some((x) => typeof x === "string" && /^https?:\/\//.test(x))) { page = v; break; }
+        }
+      }
+      if (!page) continue;
+      const vals = Object.values(page).filter((x) => typeof x === "string");
+      const url = vals.find((x) => /^https?:\/\//.test(x));
+      const host = vals.find((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x));
+      let moved = "";
+      try { const u = new URL(url); if (host) { u.hostname = u.hostname.split(".")[0] + "." + host; moved = u.href; } } catch (e) { continue; }
+      const img = slot.querySelector(".rpage-page__img[src^=http]");
+      const shown = img && img.getAttribute("src");
+      if (shown && swap === null) swap = shown === moved ? true : shown === url ? false : null;
+      found.push({ slot, url, moved, shown });
+    }
+    for (const x of found) {
+      const src = x.shown || (swap === false || !x.moved ? x.url : x.moved);
+      if (src && x.slot.getAttribute("data-wp-src") !== src) x.slot.setAttribute("data-wp-src", src);
+    }
+    return found.length;
+  }
+
   const comixAllowance = { n: 2, at: 0 };
   const comixTokens = () => Math.min(2, comixAllowance.n + (Date.now() - (comixAllowance.at || Date.now())) / 6000);
 
@@ -1596,11 +1638,16 @@
       // A chapter the firewall turned away shows no slots: loaded again
       // after 7 s (retryMs). The time runs from the last slot filled, up
       // to 150 s, so a chapter of 180 pictures on a slow phone finishes.
-      slots: { expect: ".rpage-page", ready: ".rpage-page__img[src^=http]", retryMs: 5000, maxMs: 150000 },
+      // `mark` (COMIX_MARK) writes each slot's address on it from the
+      // reader's own data, so a slot counts as ready with or without its
+      // picture, and the screen being off no longer leaves a chapter short.
+      slots: { expect: ".rpage-page", ready: ".rpage-page__img[src^=http], [data-wp-src]", mark: "(" + COMIX_MARK.toString() + ")()", retryMs: 5000, maxMs: 150000 },
       panels(doc, url) {
-        return uniqueLinks([...doc.querySelectorAll(".rpage-page__img[src]")]
-          .map((img) => absolute(img.getAttribute("src"), url))
-          .filter((u) => /^https?:/.test(u)));
+        const slots = [...doc.querySelectorAll(".rpage-page")];
+        const srcs = slots.length
+          ? slots.map((slot) => { const img = slot.querySelector(".rpage-page__img[src^=http]"); return (img && img.getAttribute("src")) || slot.getAttribute("data-wp-src") || ""; })
+          : [...doc.querySelectorAll(".rpage-page__img[src]")].map((img) => img.getAttribute("src"));
+        return uniqueLinks(srcs.map((s) => absolute(s, url)).filter((u) => /^https?:/.test(u)));
       },
       chapter(doc, url) {
         if (!this.comic(url)) return null;
@@ -3035,7 +3082,10 @@
       // more, then fails to be tried again, never kept half done.
       if (comic && site && site.slots) {
         const short = (d) => d && d.expected !== undefined && !(d.expected > 0 && d.ready >= d.expected);
-        if (short(drawn)) drawn = await C.platform.render(finalUrl, { scroll: true, ...site.slots });
+        if (short(drawn)) {
+          if (onDrawing) onDrawing();
+          drawn = await C.platform.render(finalUrl, { scroll: true, ...site.slots });
+        }
         if (short(drawn)) throw new SaveError(drawn.expected > 0
           ? t("Only {got} of {total} pictures loaded. Try again.", { got: drawn.ready, total: drawn.expected })
           : t("The pictures didn't load. Try again."), true);
@@ -3571,7 +3621,8 @@
   }
 
   // Saves `url`; onProgress({ stage, done, total }) reports drawing a
-  // script-built page, then images as they land. Resolves to the page's meta, which the library index lists.
+  // script-built page (once a try: a comix.to chapter can be drawn twice),
+  // then images as they land. Resolves to the page's meta, which the library index lists.
   // `kind` "comic" saves the page's pictures as an image chapter instead
   // of reading an article out of it; chosen, or found by readArticle (1.49.0).
   // `archived` ({ url, at }, from findArchived): the page is read from
@@ -3824,7 +3875,7 @@
   C.save = {
     get compress() { return compress; }, set compress(v) { compress = v !== false; }, compressPictures,
     pageSource, preview, rebuild,
-    save, COMIX_WALK, findArchived, unWayback, tidyMail, mailRule, formatDate, publishedAt, SaveError, ContentsPage, cutShort, findChapters, pageImage, siteIcon, keepCover, siteRule, removeHidden, scriptJson, chapterNumber, pickChapters, comicGroup, isPanel, retryMissing, saveFullImages, setPictures, findNext, creditLine, cleanSaved, savedPageHtml, newId, textDir, isNextText, isPrevText, plainText, replaceText,
+    save, COMIX_WALK, COMIX_MARK, findArchived, unWayback, tidyMail, mailRule, formatDate, publishedAt, SaveError, ContentsPage, cutShort, findChapters, pageImage, siteIcon, keepCover, siteRule, removeHidden, scriptJson, chapterNumber, pickChapters, comicGroup, isPanel, retryMissing, saveFullImages, setPictures, findNext, creditLine, cleanSaved, savedPageHtml, newId, textDir, isNextText, isPrevText, plainText, replaceText,
     wikipediaPage, wikimediaThumb, parseSrcset, pickWidth, youtubeId, vimeoId, extOf, isTrackingPixel, readingMinutes, WORDS_PER_MINUTE, siteName,
   };
 })();

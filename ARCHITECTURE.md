@@ -320,7 +320,49 @@ two steps running. It answers `expected` and `ready`. Its time runs from
 the last slot filled (`maxMs`, 150 s at most), as a 154-picture chapter
 took 48 s on a slowed phone at one screen a step (36 s at two; faster
 steps leave the reader behind). A chapter that came up short is drawn
-once more, then fails with Try again (never kept half done). The picture
+once more, then fails with Try again (never kept half done). Each draw
+is a try on the card ("Letting the page draw itself, try 2": a chapter
+can be drawn four times, twice a save and saved twice).
+Trap (2026-11): with the phone locked, a chapter sat on that stage for
+good, or came back "Only 3 of 159 pictures loaded". Two causes. First,
+DownloadService's wake lock is a 10-minute lease renewed only when the
+app tells the notification something, and a chapter drawing for minutes
+changed nothing on it, so the lease lapsed and Android put the whole app
+to sleep (the log said "drawn in 636 s of 160 s, the app's timers were
+held up"); while anything saves, Downloads now tells it again every
+minute (`tellNative`, app-downloads.js). And with the app merely put
+away a save still paused: the foreground service holds up the app's own
+process, but the page's JavaScript runs in WebView's renderer, another
+process, whose priority is waived once no WebView is on screen, so
+Android treats it as a cached app and freezes it; Chromium also slows a
+hidden page's timers to once a second, then once a minute. While the
+service runs, DownloadsPlugin asks for the renderer to stay important when
+not shown (`setRendererPriorityPolicy(IMPORTANT, false)`, PageRender's
+pages too) and, with the app away, tells the WebView its window is shown
+(`dispatchWindowVisibilityChanged(VISIBLE)`, as cordova-plugin-background-mode
+does). Trap: the page must not take that for the person coming back (the
+app lock, sync, an update waiting to install). The native "away"
+{ on: true } comes first; platform.js then keeps `document.hidden` true and
+holds back any visibilitychange that doesn't change what the page was last
+told, and only "away" { on: false } (the app really back) tells it it is
+shown. How the timers ran while away is noted in the log ("away 412 s:
+timers ran 41 of 41 times"). Second, a hidden page with the
+screen off is never drawn, so the reader never scrolls a picture into
+its slots. But the reader holds every panel's address from the start, in
+each slot's React props (`__reactFiber…` → `page`: the address on a
+stand-in host and the reader's own host beside it, `kkplayer.wtf`, which
+it shows as `https://wyr.kkplayer.wtf/hi/…`), so `COMIX_MARK`, run by
+PageRender's `mark` before every count, writes it on the slot as
+`data-wp-src`; a marked slot counts as ready and `panels` reads it. A
+chapter is whole as soon as its slots are made, screen or not. A draw
+that came back slow (a minute or more), short or not at all is noted in
+the device's log (`renderNote`: its time against its limit, where far
+past it means the app's timers were held up, the slots filled, the
+reloads, and why PageRender took the page), and PageRender logs every
+step under the tag `WaypageRender` (`adb logcat -s WaypageRender`), with
+a warning when the page gives no HTML 10 s after it is taken. A hidden
+page whose renderer dies is answered as failed (`onRenderProcessGone`)
+instead of taking the app with it. The picture
 hosts (kkplayer.wtf) gave no trouble: 411 panels, 4 and 16 at a time, no
 Referer, all 200, and addresses still good after 15 minutes.
 The same read gives the page's own tags (`pageTags`: a site rule's

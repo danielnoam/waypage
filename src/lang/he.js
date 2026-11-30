@@ -1165,6 +1165,7 @@ Keel.i18n.strings("he", {
   "Letter spacing": "ריווח אותיות",
   "Letters": "אותיות",
   "Letting the page draw itself": "נותן לדף לצייר את עצמו",
+  "Letting the page draw itself, try {n}": "נותן לדף לצייר את עצמו, ניסיון {n}",
   "Library": "ספרייה",
   "Library and feeds": "ספרייה ופידים",
   "Library folds out": "הספרייה נפתחת",
