@@ -650,7 +650,8 @@ public class SpeechService extends Service {
 
     // Speech has no clock until it's spoken, so the place and the length are
     // the text's at a steady pace (about 15 characters a second at 1x), set
-    // right again at each piece.
+    // right again at each piece. The reader's time left while Narrate reads
+    // (app-reader.js NARRATE_CPS) counts the same way.
     private static final float CHARS_PER_SECOND = 15f;
     private long msFor(long chars) {
         float rate = job == null ? 1f : Math.max(0.25f, job.rate);

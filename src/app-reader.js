@@ -879,7 +879,7 @@ function toggleBar() {
 function readerFoot(at) {
   const p = state.open;
   if (!p) return;
-  const left = at >= 0.995 ? t("End") : partLeft(p, at) || t("{n} min left", { n: clipLeft(p, at) });
+  const left = narrateLeft(p) || (at >= 0.995 ? t("End") : partLeft(p, at) || t("{n} min left", { n: clipLeft(p, at) }));
   paintTicks();
   const pg = C.reader.pageInfo();
   $("readLeft").textContent = Math.round(Math.min(1, Math.max(0, at)) * 100) + "%";
@@ -2705,7 +2705,7 @@ function aloudControls() {
     "aria-valuetext": rateText(rate),
     oninput: (e) => { const v = Number(e.target.value); shown.textContent = rateText(v); e.target.setAttribute("aria-valuetext", rateText(v)); },
     // Applied when the thumb is let go: a phone's voice restarts its sentence on each change.
-    onchange: (e) => { const v = Number(e.target.value); store(RATE_KEY, v); if (aloud.state !== "stopped") speech.rate(v); } });
+    onchange: (e) => { const v = Number(e.target.value); store(RATE_KEY, v); if (aloud.state !== "stopped") speech.rate(v); if (aloudHere()) readerFoot(C.reader.position()); } });
   speed.value = rate;
   // Pauses (Daniel 2026-11-29): how long Kokoro and Piper stop after a
   // sentence and a paragraph. Only for Waypage's own engine: a phone's
@@ -3691,6 +3691,25 @@ function partLeft(p, at) {
   const next = parts.find((x) => x.at > at + 0.001);
   const mins = Math.max(1, Math.ceil(clipMinutes(p) * Math.max(0, (next ? next.at : 1) - at)));
   return isBook(p) ? t("{n} min left in chapter", { n: mins }) : t("{n} min left in section", { n: mins });
+}
+// While Narrate reads the open clip, the time left is the voice's, on
+// the same footing as the phone's player, the car and the earbuds
+// (SpeechService.msFor): the characters still to say at 15 a second at
+// 1x, over the speed. Reading pace (often twice as fast) is for reading.
+const NARRATE_CPS = 15;
+function narrateLeft(p) {
+  if (!aloudHere() || aloud.state === "ended" || aloud.index < 0 || !aloud.items.length) return "";
+  let end = aloud.items.length;
+  const chapter = leftIn(p) === "part" && C.reader.parts().filter((x) => x.level === 2).length >= 2;
+  if (chapter) {
+    const b = aloud.map[aloud.index];
+    const next = C.reader.partBlocks().find((x) => x > b);
+    if (next != null) { end = aloud.map.findIndex((x) => x >= next); if (end < 0) end = aloud.items.length; }
+  }
+  let chars = 0;
+  for (let i = aloud.index; i < end; i++) chars += aloud.items[i].length;
+  const mins = Math.max(1, Math.ceil(chars / (NARRATE_CPS * Math.max(0.25, Number(load(RATE_KEY, 1)) || 1)) / 60));
+  return !chapter ? t("{n} min left", { n: mins }) : isBook(p) ? t("{n} min left in chapter", { n: mins }) : t("{n} min left in section", { n: mins });
 }
 // Settings › Reading › Layout "Time left in" (1.48.4; a button on the
 // skim bar before). One choice for books and clips alike.
