@@ -2748,6 +2748,28 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("Page view's ⋯ › Background for new pages changes a note's paper; the pages there keep theirs", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => { const m = await C.notes.create("blank"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && state.open.note && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.evaluate(() => { C.files.addSheet(); openPageView(); });
+      await q.click(".pv-more");
+      await q.click('.pv-menu .row:has-text("Background for new pages")');
+      assert.strictEqual(await q.evaluate(() => document.querySelector('.pv-bar .pv-choice[aria-pressed="true"]').textContent), "Blank note");
+      await q.click('.pv-bar .pv-choice:has-text("Lines note")');
+      await until(q, () => state.open.note.paper === "lines");
+      const after = await q.evaluate(async () => ({ one: C.ink.backKind(1), two: C.ink.backKind(2), saved: (await C.store.readIndex()).find((x) => x.id === state.open.id).note.paper, bar: document.querySelector(".pv-bar").hidden }));
+      assert.deepStrictEqual(after, { one: "blank", two: "", saved: "lines", bar: true });
+      // Back to Blank: the first page's own paper is the note's again.
+      await q.click(".pv-more");
+      await q.click('.pv-menu .row:has-text("Background for new pages")');
+      await q.click('.pv-bar .pv-choice:has-text("Blank note")');
+      await until(q, () => state.open.note.paper === "blank");
+      assert.strictEqual(await q.evaluate(() => C.ink.backKind(1)), "");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("the settings sheet has a Draw tab with the shapes switch, for a note and for a PDF", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });

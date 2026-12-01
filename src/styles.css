@@ -3557,6 +3557,7 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .pv-ask { margin: 0 0 var(--s-2); font-weight: 600; }
 .pv-choices { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pv-choice { min-height: 44px; padding: 0 var(--s-4); border: 1px solid var(--line); border-radius: var(--r-full); background: var(--bg); color: var(--ink); font: inherit; }
+.pv-choice[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pv-choice.quiet { border-color: transparent; color: var(--muted); }
 #readingSheet[data-kind="pageview"][hidden], .reader #readingSheet[data-kind="pageview"][hidden] { display: none; }
 

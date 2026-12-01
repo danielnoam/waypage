@@ -75,11 +75,23 @@ function pageViewSheet() {
       el("button", { class: "icon-btn pv-more", type: "button", "aria-label": t("More"), "aria-expanded": String(menuOpen), title: t("More"), onclick: () => { menuOpen = !menuOpen; paint(); } }, pvIcon("more")));
     if (menuOpen) {
       head.append(el("div", { class: "pv-menu group", role: "menu" },
-        menuRow(t("Select all"), () => { menuOpen = false; for (let n = 1; n <= count(); n++) sel.add(n); paint(); }),
+        menuRow(t("Select all"), () => { menuOpen = false; mode = ""; for (let n = 1; n <= count(); n++) sel.add(n); paint(); }),
+        menuRow(t("Background for new pages"), () => { menuOpen = false; sel.clear(); mode = "default"; paint(); }),
         pvBoard && pvBoard.list.length ? menuRow(t("Paste at the end"), () => { menuOpen = false; paint(); pvPaste(count()); }) : null));
     }
   }
   function paintBar() {
+    if (mode === "default" && !sel.size) {
+      bar.hidden = false;
+      const now = (p.note && p.note.paper) || "blank";
+      fill(bar, el("p", { class: "pv-ask" }, t("Background for new pages")),
+        el("p", { class: "meta" }, t("The pages you have keep theirs.")),
+        el("div", { class: "pv-choices" },
+          ...PV_PAPERS.map(([k, label]) => el("button", { class: "pv-choice", type: "button", "aria-pressed": String(k === now), onclick: () => { mode = ""; paintBar(); pvDefault(k); } }, label)),
+          el("button", { class: "pv-choice quiet", type: "button", onclick: () => { mode = ""; paintBar(); } }, t("Cancel"))));
+      return;
+    }
+    if (mode === "default") mode = "";
     bar.hidden = sel.size === 0;
     if (!sel.size) { fill(bar); return; }
     if (mode === "save") {
@@ -285,6 +297,31 @@ function pageViewSheet() {
       await C.notes.arrange(p.id, h.data, order);
       return true;
     });
+  }
+  // The paper new pages take. The pages already there keep how they look:
+  // one on the old paper is given it as its own, one whose own paper is
+  // the new one no longer needs it.
+  async function pvDefault(kind) {
+    const h = held(), old = (p.note && p.note.paper) || "blank";
+    if (kind === old) return;
+    const ok = await change(async () => {
+      let pic = null;
+      for (const n of all()) {
+        if (h.handle.sheets[n - 1].bg === "pdf") continue;
+        const own = C.ink.backKind(n);
+        // The empty page at the end is the next new page, so it takes the new paper.
+        if (!own && n === count() && !C.ink.strokes(n).length) continue;
+        if (!own) {
+          if (!pic) pic = await pvToUrl(await C.notes.paper(old, 1000), "image/jpeg");
+          C.ink.setBack(n, old, pic, C.notes.H / C.notes.W);
+        } else if (own === kind) C.ink.setBack(n, "");
+      }
+      C.ink.backsDone();
+      p.note = { ...p.note, paper: kind };
+      await C.store.writeIndex(state.pages);
+      return true;
+    });
+    if (ok) toast(t("New pages: {paper}", { paper: PV_PAPERS.find((x) => x[0] === kind)[1] }));
   }
   async function pvExport(type, share) {
     const h = held(), ns = [...sel].sort((a, b) => a - b);
