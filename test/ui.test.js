@@ -1069,6 +1069,23 @@ function zipOf(files) {
         startAloud();
       });
       await until(q, () => window.plays.length === 1 && document.getElementById("readerView").classList.contains("aloud"));
+      // While it narrates, the time left is the voice's, as the phone's
+      // player and the car count it: 15 characters a second over the speed.
+      const voiced = await q.evaluate(() => {
+        const was = aloud.items;
+        aloud.items = was.map((x) => x.repeat(40));
+        store(RATE_KEY, 0.5);
+        setAloud("playing", aloud.index);
+        const next = Waypage.reader.partBlocks().find((x) => x > aloud.map[aloud.index]);
+        let chars = 0;
+        for (let i = aloud.index; i < aloud.items.length && !(next != null && aloud.map[i] >= next); i++) chars += aloud.items[i].length;
+        const want = Math.max(1, Math.ceil(chars / 7.5 / 60));
+        store(RATE_KEY, 1);
+        aloud.items = was;
+        return { want, shown: document.getElementById("readSection").innerText };
+      });
+      assert.ok(voiced.want > 1, "too short to tell: " + voiced.want);
+      assert.match(voiced.shown, new RegExp("\\b" + voiced.want + " min left in section"), JSON.stringify(voiced));
       if (await q.locator("#skimBar").isHidden()) await q.locator("#readSection").click();
       await q.locator("#skimBar:not([hidden])").waitFor();
       const t2 = await q.locator("#skimTrack").boundingBox();
