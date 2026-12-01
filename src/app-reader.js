@@ -3698,7 +3698,7 @@ function partLeft(p, at) {
 // 1x, over the speed. Reading pace (often twice as fast) is for reading.
 const NARRATE_CPS = 15;
 function narrateLeft(p) {
-  if (!aloudHere() || aloud.state === "ended" || aloud.index < 0 || !aloud.items.length) return "";
+  if (!aloudHere() || aloud.state === "ended" || !(aloud.index >= 0 && aloud.index < (aloud.items || []).length)) return "";
   let end = aloud.items.length;
   const chapter = leftIn(p) === "part" && C.reader.parts().filter((x) => x.level === 2).length >= 2;
   if (chapter) {
@@ -3707,7 +3707,7 @@ function narrateLeft(p) {
     if (next != null) { end = aloud.map.findIndex((x) => x >= next); if (end < 0) end = aloud.items.length; }
   }
   let chars = 0;
-  for (let i = aloud.index; i < end; i++) chars += aloud.items[i].length;
+  for (let i = aloud.index; i < end; i++) chars += String(aloud.items[i] || "").length;
   const mins = Math.max(1, Math.ceil(chars / (NARRATE_CPS * Math.max(0.25, Number(load(RATE_KEY, 1)) || 1)) / 60));
   return !chapter ? t("{n} min left", { n: mins }) : isBook(p) ? t("{n} min left in chapter", { n: mins }) : t("{n} min left in section", { n: mins });
 }
