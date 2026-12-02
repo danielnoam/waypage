@@ -82,7 +82,7 @@ src/listen.js       audiobooks' pure parts: chapters from M4B and MP3 tags, tran
 src/zim.js          Kiwix packs (.zim): the header, entries by path, the title index, clusters stored, xz (its own LZMA2 decoder) or Zstandard (src/vendor/fzstd.mjs); loaded by files.js the first time a pack is opened
 src/pdf.js          PDFs through pdf.js in a locked-down frame
 src/ink.js          drawing over a clip's blocks or a PDF's pages: strokes, layers, undo, what a copy of the PDF is given
-src/app-sheets.js   Page view of a note: its sheets in one column, select, copy, paste, delete, share, save as, background, background for new pages
+src/app-sheets.js   Page view of a note: its sheets in one column, select, copy, paste, move, delete, share, save as, background, background for new pages
 src/notes.js        notes: sheets of paper you draw on, opened through the PDF pages pipeline with a stand-in document; any clip laid out as a PDF to make one
 src/recover.js      Settings › Report a problem › Recover: finds highlights and drawings an update left behind (scan) and puts them back (fix); no page code
 src/pptx.js         PowerPoint decks redrawn on a canvas and written as a PDF (1.49.0)

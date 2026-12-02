@@ -85,7 +85,7 @@ Each section below shows the computer (left) and the phone (right).
 - Notes show in their own part of the library, above Files, and Show › All notes (there once you have a note) lists them alone. Aa on a note has only Layout (All notes or This note, margins, brightness slider, theme, Dark note) and Auto-scroll, which goes on to the next note.
 - Hide tools tucks a note's Draw bar into one small round button with your pen and colour; drag it to a side, tap it to bring the bar back.
 - ⋯ › Try your pen shows what a pen sends and runs the pen test; ⋯ › Save as PDF makes a PDF of the sheets with what is on them.
-- ⋯ › Page view shows every page of a note in one column: pick pages to copy, paste into this note or another, delete, share, save as PDF or pictures, or give a Blank, Lines or Squares background.
+- ⋯ › Page view shows every page of a note in one column: pick pages to copy, paste into this note or another, move, delete, share, save as PDF or pictures, or give a Blank, Lines or Squares background.
 - Page view's ⋯ › Background for new pages changes the paper a note grows on; the pages already there keep theirs.
 - Settings › GitHub sync › What this device syncs has Notes: each note goes up whole (sheets, strokes, typed text, pictures and the PDF it was made from, up to 50 MB) and comes down on your other devices; what two devices drew is merged stroke by stroke. A bigger note says Not synced, too big. Notes go into backups too, with their own switch in Google Drive's What goes in.
 
