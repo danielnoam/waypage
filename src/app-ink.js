@@ -311,6 +311,7 @@ function inkBuild() {
     if (act === "back") { C.ink.back(); return; }
     if (act === "edittext") { const t = C.ink.selectedText(); if (t) inkText(t); return; }
     if (act === "editnote") { const n = C.ink.selectedNote(); if (n) inkNote(n.id); return; }
+    if (act === "editmark") { const n = C.ink.selectedMark(); if (n) inkMark(n.id); return; }
     inkPopClose();
     if (act === "tool") C.ink.setting({ tool: arg });
     else if (act === "color") C.ink.setting({ color: arg });
@@ -503,7 +504,7 @@ function inkPaint() {
       el("span", { class: "ink-dot", "data-c": mine ? "" : c, "data-t": hl ? "h" : "p", ...(mine ? { style: "background:" + c } : {}) }));
   });
   const act = (label, icon, a, on) => el("button", { type: "button", "aria-label": label, title: label, "data-act": a, ...(on ? {} : { disabled: "" }) }, inkIcon(icon));
-  const editRow = s.tool === "select" ? [...(C.ink.selectedText() ? [act(t("Edit text"), "text", "edittext", true)] : []), ...(C.ink.selectedNote() ? [act(t("Edit note"), "note", "editnote", true)] : []), act(t("Cut"), "cut", "cut", s.selected), act(t("Copy"), "copy", "copy", s.selected), act(t("Paste"), "paste", "paste", s.canPaste), act(t("Delete"), "trash", "delete", s.selected), act(t("Move to top"), "front", "front", s.selected), act(t("Move to bottom"), "back", "back", s.selected)] : [];
+  const editRow = s.tool === "select" ? [...(C.ink.selectedText() ? [act(t("Edit text"), "text", "edittext", true)] : []), ...(C.ink.selectedNote() ? [act(t("Edit note"), "note", "editnote", true)] : []), ...(C.ink.selectedMark() ? [act(C.ink.selectedMark().text ? t("Note and more") : t("Add a note"), "note", "editmark", true)] : []), act(t("Cut"), "cut", "cut", s.selected), act(t("Copy"), "copy", "copy", s.selected), act(t("Paste"), "paste", "paste", s.canPaste), act(t("Delete"), "trash", "delete", s.selected), act(t("Move to top"), "front", "front", s.selected), act(t("Move to bottom"), "back", "back", s.selected)] : [];
   const sizeBtn = s.tool === "eraser" || s.tool === "select" ? null : el("button", { type: "button", "aria-label": t("Size {n} of 5", { n: s.size + 1 }), title: t("Size"), "aria-haspopup": "menu", "aria-expanded": String(!!inkPop && inkPop.kind === "size"), "data-act": "size" },
     el("span", { class: "ink-size", style: "width:" + INK_DOTS[s.size] + "px;height:" + INK_DOTS[s.size] + "px" }));
   const styleBtn = s.tool !== "pen" ? null : el("button", { type: "button", "aria-label": t("Pen style: {inkStyleName}", { inkStyleName: inkStyleName(s.style) }), title: t("Pen style"), "aria-haspopup": "menu", "aria-expanded": String(!!inkPop && inkPop.kind === "style"), "data-act": "style" },
@@ -528,12 +529,13 @@ C.ink.onSaved = (id) => {
   // (`noted`), so Highlights lists them and their tags without opening the file.
   const keepNoted = () => {
     if (C.ink.blocks || state.open !== p) return;
-    const list = C.ink.notes().slice(0, 500).map((x) => ({ id: x.id, n: x.n, text: x.text.slice(0, 4000), c: x.c, ...(x.tags.length ? { tags: x.tags } : {}) }));
+    // Drawn highlights with a comment (2026-12) too, marked `h`.
+    const list = [...C.ink.notes(), ...C.ink.marked().map((x) => ({ ...x, h: 1 }))].slice(0, 500).map((x) => ({ id: x.id, n: x.n, text: x.text.slice(0, 4000), c: x.c, ...(x.h ? { h: 1 } : {}), ...(x.tags.length ? { tags: x.tags } : {}) }));
     if (list.length) p.noted = list; else delete p.noted;
   };
   if (p.note) { p.editedAt = Date.now(); keepNoted(); if (C.ink.strokes(1).length || p.thumb) noteCoverSoon(p, 2000); }
   else if (!C.ink.blocks && C.ink.state && state.open === p) {
-    const d = C.ink.drawn().map((x) => [x.page, new Set(C.ink.strokes(x.page).filter((s) => s.t !== "n").map((s) => s.id)).size]);
+    const d = C.ink.drawn().map((x) => [x.page, new Set(C.ink.strokes(x.page).filter((s) => s.t !== "n" && !C.ink.isMarked(s)).map((s) => s.id)).size]).filter((x) => x[1]);
     if (d.length) p.drawn = d; else delete p.drawn;
     keepNoted();
     p.inkAt = Date.now();
@@ -830,33 +832,43 @@ function inkAddNote() {
 let inkNoteId = null;
 function inkNote(id) { inkNoteId = id; openMenu("inkNote"); }
 C.ink.onNote = (id) => inkNote(id);
+// A drawn highlight's comment (2026-12): the same sheet, for a highlighter stroke.
+let inkMarkId = null;
+function inkMark(id) { inkMarkId = id; openMenu("inkMark"); }
+C.ink.onMark = (id) => inkMark(id);
 C.ink.noteLabel = (x) => (x ? t("Note: {text}", { text: x }) : t("Note"));
 // What a note holds, laid out like a highlight's sheet: colour, comment, tags.
-function inkNoteSheet() {
-  const id = inkNoteId;
+// mark: a drawn highlight's (2026-12), which stays a drawing when its comment is emptied.
+function inkNoteSheet(mark) {
+  const id = mark ? inkMarkId : inkNoteId;
+  const of = mark ? C.ink.markOf : C.ink.noteOf, edit = mark ? C.ink.editMark : C.ink.editNote;
   const box = el("div", { class: "mark-one" });
   let timer = 0, area = null;
   const keep = () => {
     clearTimeout(timer);
     if (!area) return;
-    const n = C.ink.noteOf(id), v = area.value.slice(0, 4000);
-    if (n && n.text !== v) C.ink.editNote(id, { text: v });
+    const n = of(id), v = area.value.slice(0, 4000);
+    if (n && n.text !== v) edit(id, { text: v });
   };
   const draw = () => {
-    const n = C.ink.noteOf(id);
+    const n = of(id);
     if (!n) { back(); return; }
-    area = el("textarea", { class: "mark-note-field", rows: "4", placeholder: t("Write a comment"), "aria-label": t("Note"), maxlength: "4000", dir: "auto" });
+    area = el("textarea", { class: "mark-note-field", rows: "4", placeholder: mark ? t("Add a note") : t("Write a comment"), "aria-label": t("Note"), maxlength: "4000", dir: "auto" });
     area.value = n.text;
     area.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(keep, 800); });
     area.addEventListener("blur", keep);
     const m = { tags: n.tags };
     fill(box,
-      el("div", { class: "menu-head" }, el("p", { class: "menu-title" }, t("Note"))),
+      el("div", { class: "menu-head" }, el("p", { class: "menu-title" }, mark ? t("Highlight") : t("Note"))),
       el("div", { class: "mark-colors", role: "radiogroup", "aria-label": t("Colour") },
         ...MARK_COLORS.map((c) => el("button", { class: "mark-swatch", type: "button", role: "radio", "aria-checked": String(n.c === c),
-          "aria-label": markName(c), title: markName(c), onclick: () => { keep(); store(MARK_COLOR_KEY, c); C.ink.editNote(id, { c }); draw(); } }, swatchDot(c)))),
+          "aria-label": markName(c), title: markName(c), onclick: () => { keep(); store(MARK_COLOR_KEY, c); edit(id, { c }); draw(); } }, swatchDot(c)))),
       area,
-      markTagsEditor(null, m, draw, (tags) => { keep(); C.ink.editNote(id, { tags }); }),
+      markTagsEditor(null, m, draw, (tags) => { keep(); edit(id, { tags }); }),
+      mark ? el("div", { class: "group" },
+        menuRow(t("Copy"), () => { keep(); const x = of(id); if (x) copyText(x.text, t("Copied")); }),
+        menuRow(t("Remove highlight"), () => { clearTimeout(timer); area = null; back().then(() => C.ink.removeMark(id)); }, "warn"),
+        menuRow(t("Done"), () => { keep(); back(); }, "accent")) :
       el("div", { class: "group" },
         menuRow(t("Copy"), () => { keep(); const x = C.ink.noteOf(id); if (x) copyText(x.text, t("Copied")); }),
         menuRow(t("Delete note"), () => { clearTimeout(timer); area = null; back().then(() => C.ink.removeNote(id)); }, "warn"),
@@ -875,12 +887,10 @@ function inkNoteSheet() {
 // from the summary an outside file's entry keeps of its pages (`drawn`).
 function inkGroups(p) {
   if (!p || p.note) return [];
-  // Comment bubbles aren't drawings: they have rows of their own (inkNotes).
-  const strokesOf = (list) => (list || []).filter((s) => s && s.t !== "n");
-  if (state.open === p && inkReady()) {
-    if (C.ink.blocks) return C.ink.drawn().map((d) => ({ n: d.page, page: false, strokes: strokesOf(C.ink.strokes(d.page)) }));
-    return C.ink.drawn().map((d) => ({ n: d.page, page: true, strokes: strokesOf(C.ink.strokes(d.page)) }));
-  }
+  // Comment bubbles aren't drawings: they have rows of their own (inkNotes),
+  // and so do drawn highlights with a comment (2026-12).
+  const strokesOf = (list) => (list || []).filter((s) => s && s.t !== "n" && !C.ink.isMarked(s));
+  if (state.open === p && inkReady()) return C.ink.drawn().map((d) => ({ n: d.page, page: !C.ink.blocks, strokes: strokesOf(C.ink.strokes(d.page)) })).filter((g) => g.strokes.length);
   if (p.ink && typeof p.ink === "object") {
     return Object.keys(p.ink).map(Number).filter((n) => Array.isArray(p.ink[n]) && strokesOf(p.ink[n]).length).sort((a, b) => a - b)
       .map((n) => ({ n, page: false, strokes: strokesOf(p.ink[n]) }));
@@ -893,15 +903,26 @@ const inkTotal = (p) => inkGroups(p).reduce((a, g) => a + inkGroupCount(g), 0);
 // A clip's comment bubbles (2026-11), listed among its highlights as what they
 // say: [{ id, n, page, text, c, tags }], from the open clip, the entry's
 // drawings by block, or the summary a file's entry keeps (`noted`).
+// Drawn highlights with a comment (2026-12) are in it too, with `h` and,
+// where they're at hand, their strokes for a picture.
 function inkNotes(p) {
   if (!p) return [];
-  const one = (x, n, page) => { const c = MARK_COLORS.includes(x.c) ? x.c : "yellow"; return { id: x.id, n: Number(n), page, text: String(x.text || ""), c, color: c, tags: Array.isArray(x.tags) ? x.tags : [] }; };
-  if (state.open === p && inkReady()) return C.ink.notes().map((x) => one(x, x.n, !C.ink.blocks));
-  const out = [];
-  if (p.ink && typeof p.ink === "object") for (const [n, list] of Object.entries(p.ink)) for (const x of Array.isArray(list) ? list : []) if (x && x.t === "n") out.push(one(x, n, false));
-  if (Array.isArray(p.noted)) for (const x of p.noted) if (x && x.id) out.push(one(x, x.n, true));
+  const one = (x, n, page, h, strokes) => { const c = MARK_COLORS.includes(x.c) ? x.c : "yellow"; return { id: x.id, n: Number(n), page, text: String(x.text || ""), c, color: c, tags: Array.isArray(x.tags) ? x.tags : [], ...(h ? { h: true, strokes: strokes || null } : {}) }; };
+  if (state.open === p && inkReady()) return [...C.ink.notes().map((x) => one(x, x.n, !C.ink.blocks)), ...C.ink.marked().map((x) => one(x, x.n, !C.ink.blocks, true, x.strokes))].sort((a, b) => a.n - b.n);
+  const out = [], seen = new Set();
+  if (p.ink && typeof p.ink === "object") for (const [n, list] of Object.entries(p.ink)) for (const x of Array.isArray(list) ? list : []) {
+    if (x && x.t === "n") out.push(one(x, n, false));
+    else if (x && C.ink.isMarked(x) && !seen.has(x.id)) { seen.add(x.id); out.push(one(x, n, false, true, [x])); }
+  }
+  if (Array.isArray(p.noted)) for (const x of p.noted) if (x && x.id) out.push(one(x, x.n, true, !!x.h));
   return out.sort((a, b) => a.n - b.n);
 }
+// Drawn highlights with a comment (2026-12): whether a clip has any, cheaply,
+// and how many. They count as its highlights.
+const hasDrawnMarks = (p) => !!p && !p.note && !!((Array.isArray(p.noted) && p.noted.some((x) => x && x.h))
+  || (p.ink && typeof p.ink === "object" && Object.values(p.ink).some((l) => Array.isArray(l) && l.some((s) => s && C.ink.isMarked(s))))
+  || (state.open === p && inkReady() && C.ink.marked().length));
+const drawnMarkCount = (p) => (hasDrawnMarks(p) ? inkNotes(p).filter((x) => x.h).length : 0);
 // Every bubble of a clip as a holder of tags and a colour (2026-11), so a tag
 // or colour can be renamed or taken off across Highlights. cb({ tags, color,
 // setTags(list), setColor(c), key }). Open, the clip's own bubbles are edited
@@ -912,28 +933,44 @@ function eachNoteHolder(p, cb) {
   if (state.open === p && inkReady()) {
     for (const nt of C.ink.notes()) cb({ tags: nt.tags, color: nt.c, key: p.id + "|" + nt.id,
       setTags: (to) => C.ink.editNote(nt.id, { tags: to }), setColor: (c) => C.ink.editNote(nt.id, { c }) });
+    for (const m of C.ink.marked()) cb({ tags: m.tags, color: MARK_COLORS.includes(m.c) ? m.c : "yellow", key: p.id + "|" + m.id,
+      setTags: (to) => C.ink.editMark(m.id, { tags: to }), setColor: (c) => C.ink.editMark(m.id, { c }) });
     return;
   }
   const hold = (x) => ({ tags: Array.isArray(x.tags) ? x.tags : [], color: MARK_COLORS.includes(x.c) ? x.c : "yellow", key: p.id + "|" + x.id,
     setTags: (to) => { if (to.length) x.tags = to; else delete x.tags; }, setColor: (c) => { x.c = c; } });
-  if (p.ink && typeof p.ink === "object") for (const list of Object.values(p.ink)) for (const x of Array.isArray(list) ? list : []) if (x && x.t === "n") cb(hold(x));
+  // A drawn highlight's copies (one per block it reaches) change together, under one key.
+  const copies = new Map();
+  if (p.ink && typeof p.ink === "object") for (const list of Object.values(p.ink)) for (const x of Array.isArray(list) ? list : []) {
+    if (x && x.t === "n") cb(hold(x));
+    else if (x && C.ink.isMarked(x)) { if (!copies.has(x.id)) copies.set(x.id, []); copies.get(x.id).push(x); }
+  }
+  for (const all of copies.values()) {
+    const h = hold(all[0]);
+    cb({ ...h, setTags: (to) => { for (const x of all) { if (to.length) x.tags = to; else delete x.tags; } }, setColor: (c) => { for (const x of all) x.c = c; } });
+  }
   if (Array.isArray(p.noted)) for (const x of p.noted) if (x && x.id) cb(hold(x));
 }
 // A file's bubbles take what its entry's summary says once it opens, so a tag
 // or colour changed from Highlights reaches the file itself.
 function noteSummaryApply(p) {
   if (C.ink.blocks || !Array.isArray(p.noted) || state.open !== p) return;
-  for (const nt of C.ink.notes()) {
-    const s = p.noted.find((x) => x && x.id === nt.id);
-    if (!s) continue;
-    const tags = Array.isArray(s.tags) ? s.tags : [];
-    if (JSON.stringify(tags) !== JSON.stringify(nt.tags)) C.ink.editNote(nt.id, { tags });
-    if (MARK_COLORS.includes(s.c) && s.c !== nt.c) C.ink.editNote(nt.id, { c: s.c });
-  }
+  const take = (list, edit) => {
+    for (const nt of list) {
+      const s = p.noted.find((x) => x && x.id === nt.id);
+      if (!s) continue;
+      const tags = Array.isArray(s.tags) ? s.tags : [];
+      if (JSON.stringify(tags) !== JSON.stringify(nt.tags)) edit(nt.id, { tags });
+      if (MARK_COLORS.includes(s.c) && s.c !== nt.c) edit(nt.id, { c: s.c });
+    }
+  };
+  take(C.ink.notes(), C.ink.editNote);
+  take(C.ink.marked(), C.ink.editMark);
 }
 // A bubble's row, laid out as a highlight's: the comment in its colour, its tags,
 // and the pencil to its sheet.
 function noteRow(p, nt, onGo, onEdit, title) {
+  if (nt.h) return inkMarkRow(p, nt, onGo, onEdit, title);
   const words = nt.text.trim();
   return el("li", { class: "mark-item note-item" },
     el("button", { class: "row mark-row", type: "button", "aria-label": words ? (title ? t("Note: {text}, in {title}", { text: words.slice(0, 120), title }) : t("Note: {text}", { text: words.slice(0, 120) })) : t("Note"), onclick: onGo },
@@ -941,14 +978,27 @@ function noteRow(p, nt, onGo, onEdit, title) {
       markTagsLine(nt)),
     onEdit ? el("button", { class: "icon-btn mark-edit", type: "button", "aria-label": t("Edit note"), title: t("Edit note"), onclick: onEdit }, svgIcon("rename", 18)) : null);
 }
-// To a bubble: there in the clip, with its sheet open.
+// A drawn highlight's row (2026-12), laid out as a highlight's: a picture of
+// the stroke, its comment, its tags, and the pencil to its sheet.
+function inkMarkRow(p, m, onGo, onEdit, title) {
+  const words = m.text.trim();
+  const label = words ? t("Drawn highlight: {text}", { text: words.slice(0, 120) }) : t("Drawn highlight");
+  return el("li", { class: "mark-item ink-item" },
+    el("button", { class: "row mark-row ink-row", type: "button", "aria-label": title ? t("{slice}, in {title}", { slice: label, title }) : label, onclick: onGo },
+      m.strokes ? inkThumb(m.strokes) : el("span", { class: "ink-thumb ink-thumb-page", "aria-hidden": "true" }),
+      el("span", { class: "ink-row-text" },
+        words ? el("span", { class: "mark-note", dir: "auto" }, words) : el("span", { class: "row-label" }, t("Drawn highlight")),
+        markTagsLine(m))),
+    onEdit ? el("button", { class: "icon-btn mark-edit", type: "button", "aria-label": t("Note and more"), title: t("Note and more"), onclick: onEdit }, svgIcon("rename", 18)) : null);
+}
+// To a bubble or a drawn highlight: there in the clip, with its sheet open.
 async function inkNoteGo(p, nt) {
   await inkGoTo(p, nt);
   const t0 = Date.now();
   const open = () => {
     if (state.open !== p || Date.now() - t0 > 5000) return;
-    if (!inkReady() || !C.ink.noteOf(nt.id)) { setTimeout(open, 150); return; }
-    inkNote(nt.id);
+    if (!inkReady() || !(nt.h ? C.ink.markOf(nt.id) : C.ink.noteOf(nt.id))) { setTimeout(open, 150); return; }
+    if (nt.h) inkMark(nt.id); else inkNote(nt.id);
   };
   setTimeout(open, 250);
 }
@@ -999,9 +1049,9 @@ async function inkGoTo(p, g) {
 }
 // Drawings on one row taken away.
 async function inkRemoveGroup(p, g) {
-  if (state.open === p && inkReady()) { C.ink.clearPage(g.n); await C.ink.flush(); return; }
+  if (state.open === p && inkReady()) { C.ink.clearPage(g.n, true); await C.ink.flush(); return; }
   if (p.ink && p.ink[g.n]) {
-    const notes = p.ink[g.n].filter((s) => s && s.t === "n");
+    const notes = p.ink[g.n].filter((s) => s && (s.t === "n" || C.ink.isMarked(s)));
     if (notes.length) p.ink[g.n] = notes; else delete p.ink[g.n];
     if (!Object.keys(p.ink).length) delete p.ink;
     p.inkAt = Date.now();

@@ -2972,5 +2972,8 @@ Keel.i18n.strings("he", {
   "Gets the newest Waypage. Sync goes on once it's installed.": "מוריד את Waypage החדשה ביותר. הסנכרון ימשיך אחרי ההתקנה.",
   "Reloads Waypage with its newest version.": "טוען מחדש את Waypage בגרסה החדשה ביותר.",
   "Sync anyway": "לסנכרן בכל זאת",
+  "Highlight": "הדגשה",
+  "Drawn highlight": "הדגשה מצוירת",
+  "Drawn highlight: {text}": "הדגשה מצוירת: {text}",
   "Until Waypage is closed. Changes from your newer devices may be lost.": "עד ש־Waypage נסגרת. שינויים מהמכשירים החדשים יותר עלולים ללכת לאיבוד.",
 });

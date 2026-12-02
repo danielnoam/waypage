@@ -300,7 +300,7 @@
   let sel = null;           // the selection: { n, ids }
   let board = null;         // Copy and Cut: { items, n, k, imgs }
   let picker = null;        // the eyedropper waits: the next tap on a page goes to it
-  let onChange = null, onPen = null, onProbe = null, onDraw = null, onStroke = null, onSaved = null, onNote = null;
+  let onChange = null, onPen = null, onProbe = null, onDraw = null, onStroke = null, onSaved = null, onNote = null, onMark = null;
   let noteLabel = (x) => "Note" + (x ? ": " + x : "");
   // Something changed since the last write: a note then counts as edited (sync).
   let dirty = false;
@@ -342,6 +342,12 @@
     const out = { id: String(s.id || "").slice(0, 40) || freshId(), t: s.t, c: s.c, w, p: s.p.map((v, i) => (i % 3 === 2 ? Math.min(1, Math.max(0, v)) : v)) };
     // How a pen wrote; a stroke from before styles, or one that names none we know, is a ballpoint's.
     if (s.t === "p" && STYLES.includes(s.y) && s.y !== "ball") out.y = s.y;
+    // A highlighter stroke's comment and tags (2026-12), as a highlight's note.
+    if (s.t === "h") {
+      if (typeof s.text === "string" && s.text.trim()) out.text = s.text.replace(/\r/g, "").slice(0, MAX_TEXT);
+      const tags = cleanNoteTags(s.tags);
+      if (tags.length) out.tags = tags;
+    }
     return out;
   }
   async function load(meta) {
@@ -638,6 +644,11 @@
     if (s.t === "h") path.setAttribute("stroke-width", String(s.w));
     path.setAttribute("d", pathOf(s));
     path.dataset.id = s.id;
+    // A highlighter stroke with a comment (2026-12) takes a tap while reading, as a highlight does.
+    if (s.t === "h" && (s.text || (s.tags && s.tags.length))) {
+      path.classList.add("noted");
+      path.addEventListener("click", (e) => { if (on || !onMark) return; e.stopPropagation(); onMark(s.id); });
+    }
     return path;
   }
   // ---- A comment bubble held and moved (2026-11) ----
@@ -1636,6 +1647,54 @@
     const t = items.length && items.every((g) => g.s.id === items[0].s.id) && items[0].s.t === "n" ? items[0].s : null;
     return t ? noteOf(t.id) : null;
   }
+  // ---- A drawn highlight's comment (2026-12) ----
+  // A highlighter stroke can carry a comment and tags, like a highlight's note.
+  const isMarked = (s) => s.t === "h" && !!(s.text || (s.tags && s.tags.length));
+  // A highlighter stroke's comment, colour or tags changed, on every copy, as one step to undo.
+  function editMark(id, o) {
+    const all = copiesOf([id]).filter((g) => g.s.t === "h");
+    if (!all.length || !clip) return false;
+    const ns = [...new Set(all.map((g) => g.n))], before = snap(ns);
+    for (const g of all) {
+      if (typeof o.text === "string") { const v = o.text.replace(/\r/g, "").slice(0, MAX_TEXT); if (v.trim()) g.s.text = v; else delete g.s.text; }
+      if (o.c && okColor("highlighter", o.c)) g.s.c = o.c;
+      if (o.tags) { const tags = cleanNoteTags(o.tags); if (tags.length) g.s.tags = tags; else delete g.s.tags; }
+    }
+    undos.push({ k: "pages", before, after: snap(ns) });
+    redos = [];
+    repaintAll(ns);
+    selDrawAll();
+    save();
+    changed();
+    return true;
+  }
+  // A highlighter stroke taken off, every copy, as one step to undo.
+  function removeMark(id) {
+    const all = copiesOf([id]).filter((g) => g.s.t === "h");
+    if (!all.length || !clip) return false;
+    selSet(all[0].n, [all[0].s]);
+    selDelete();
+    return true;
+  }
+  // One highlighter stroke by id: { id, n, text, c, tags }, or null.
+  function markOf(id) {
+    const g = copiesOf([id]).find((x) => x.s.t === "h");
+    return g ? { id: g.s.id, n: g.n, text: g.s.text || "", c: g.s.c, tags: (g.s.tags || []).slice() } : null;
+  }
+  // The one highlighter stroke that is taken, or null.
+  function selectedMark() {
+    const items = sel ? selItems() : [];
+    const t = items.length && items.every((g) => g.s.id === items[0].s.id) && items[0].s.t === "h" ? items[0].s : null;
+    return t ? markOf(t.id) : null;
+  }
+  // Every highlighter stroke with a comment on the open clip, once each, on its
+  // first page: [{ id, n, text, c, tags, strokes }] (strokes: its copy there).
+  function marked() {
+    const out = new Map();
+    const ks = Object.keys(clip ? clip.pages : {}).map(Number).sort((a, b) => a - b);
+    for (const n of ks) for (const s of clip.pages[n]) if (isMarked(s) && !out.has(s.id)) out.set(s.id, { id: s.id, n, text: s.text || "", c: s.c, tags: (s.tags || []).slice(), strokes: [s] });
+    return [...out.values()];
+  }
   // Every note on the open clip: [{ id, n, text, c, tags }].
   function notes() {
     const out = [];
@@ -1722,12 +1781,13 @@
   }
   const undo = () => step(undos, redos, true);
   const redo = () => step(redos, undos, false);
-  function clearPage(n) {
-    const all = strokes(n), list = drawings(all);
-    if (!list.length) return;
-    undos.push({ k: "del", items: all.map((s, i) => ({ n, s, i })).filter((g) => !isBack(g.s) && !isNote(g.s)).reverse() });
+  // keepMarked: drawn highlights with a comment stay (they have rows of their own in Highlights).
+  function clearPage(n, keepMarked) {
+    const all = strokes(n), stays = (s) => isBack(s) || isNote(s) || (keepMarked && isMarked(s));
+    if (!all.some((s) => !stays(s))) return;
+    undos.push({ k: "del", items: all.map((s, i) => ({ n, s, i })).filter((g) => !stays(g.s)).reverse() });
     redos = [];
-    const keep = all.filter((s) => isBack(s) || isNote(s));
+    const keep = all.filter(stays);
     if (keep.length) clip.pages[n] = keep; else delete clip.pages[n];
     paint(n);
     save();
@@ -1877,7 +1937,7 @@
   }
 
   C.ink = {
-    PEN, HIGHLIGHT, SIZES, STYLES, penPath, linePath, rgbOf, imageUrl: (f) => imgs.get(f) || "", TEXT_SIZES, TEXT_LINE, TEXT_FONT, textSize, addText, editText, selectedText, addNote, editNote, removeNote, noteOf, selectedNote, notes, NOTE_COLORS, hits, clean, inside, within, boxOf, isHex, hexRgb, rgbHex, hsvRgb, rgbHsv,
+    PEN, HIGHLIGHT, SIZES, STYLES, penPath, linePath, rgbOf, imageUrl: (f) => imgs.get(f) || "", TEXT_SIZES, TEXT_LINE, TEXT_FONT, textSize, addText, editText, selectedText, addNote, editNote, removeNote, noteOf, selectedNote, notes, NOTE_COLORS, editMark, removeMark, markOf, selectedMark, marked, isMarked, hits, clean, inside, within, boxOf, isHex, hexRgb, rgbHex, hsvRgb, rgbHsv,
     cut: selCut, copy: selCopy, paste: selPaste, del: selDelete, front: () => reorder(true), back: () => reorder(false), convertItem, clampInto, placeOn, addImage, viewPage, pick, colorAt, clearSelection: selClear,
     get blocks() { return blocks; },
     load, unload, flush, strokesFrom, setOn, setting, state, undo, redo, clearPage, clearAll, forPdf, count, drawn, strokes, shown,
@@ -1888,6 +1948,7 @@
     set onStroke(f) { onStroke = f; },
     set onSaved(f) { onSaved = f; },
     set onNote(f) { onNote = f; },
+    set onMark(f) { onMark = f; },
     set noteLabel(f) { noteLabel = f; },
     set blockStore(f) { blockStore = f; },
     snapshot, restore, backKind, sheetCopy, arrange, unarrange, setBack, setPicture, relayer, backsDone, isBack,

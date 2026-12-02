@@ -163,7 +163,7 @@ function shown(p) {
   if (f === "unread") return unread(p);
   if (f === "finished") return !!p.finished;
   if (f === "favourites") return !!p.fav;
-  if (f === "highlights") return !!(p.marks && p.marks.length);
+  if (f === "highlights") return !!(p.marks && p.marks.length) || hasDrawnMarks(p);
   if (f === "notes") return !!p.note;
   if (f.startsWith("#")) return (p.tags || []).some((t) => sameTag(t, f.slice(1)));
   return true;

@@ -746,10 +746,15 @@
   // hold a drawing, so it says where one is, in the clip's order.
   // `notes`: comment bubbles (2026-11), each as a quote marked 💬 with its tags;
   // by default the clip's own, by block or from its summary (`noted`).
+  // A drawn highlight with a comment (2026-12) goes with them, marked `h`, once.
+  const drawnMark = (s) => !!s && s.t === "h" && !!(s.text || (s.tags && s.tags.length));
   const notesOf = (p) => {
-    const out = [];
-    if (p.ink && typeof p.ink === "object") for (const [k, l] of Object.entries(p.ink)) for (const s of Array.isArray(l) ? l : []) if (s && s.t === "n") out.push({ n: Number(k), page: false, text: s.text, tags: s.tags || [] });
-    if (Array.isArray(p.noted)) for (const s of p.noted) if (s) out.push({ n: s.n, page: true, text: s.text, tags: s.tags || [] });
+    const out = [], seen = new Set();
+    if (p.ink && typeof p.ink === "object") for (const [k, l] of Object.entries(p.ink)) for (const s of Array.isArray(l) ? l : []) {
+      if (s && s.t === "n") out.push({ n: Number(k), page: false, text: s.text, tags: s.tags || [] });
+      else if (drawnMark(s) && !seen.has(s.id)) { seen.add(s.id); out.push({ n: Number(k), page: false, text: s.text || "", tags: s.tags || [], h: true }); }
+    }
+    if (Array.isArray(p.noted)) for (const s of p.noted) if (s) out.push({ n: s.n, page: true, text: s.text, tags: s.tags || [], h: !!s.h });
     return out;
   };
   function marksBody(p, notes) {
@@ -757,8 +762,8 @@
       text: "> " + mdEscape(m.text) + (m.note ? "\n\n" + m.note.split("\n").map((l) => l.trim()).join("\n") : "")
       + (m.tags && m.tags.length ? "\n\n" + m.tags.map((x) => "#" + mdEscape(x.replace(/\s+/g, "-"))).join(" ") : "") }));
     for (const nt of notes || notesOf(p)) if (String(nt.text || "").trim() || (nt.tags || []).length) rows.push({ at: nt.page ? nt.n + 0.25 : nt.n - 0.75,
-      text: "> 💬 " + mdEscape(String(nt.text || "").trim()).split("\n").join("\n> ") + ((nt.tags || []).length ? "\n\n" + nt.tags.map((x) => "#" + mdEscape(x.replace(/\s+/g, "-"))).join(" ") : "") });
-    if (!p.note && p.ink && typeof p.ink === "object") for (const k of Object.keys(p.ink)) if (Array.isArray(p.ink[k]) && p.ink[k].some((s) => s && s.t !== "n")) rows.push({ at: Number(k) - 0.5, text: "_Drawing, paragraph " + k + "_" });
+      text: "> " + (nt.h ? "🖍 " : "💬 ") + mdEscape(String(nt.text || "").trim()).split("\n").join("\n> ") + ((nt.tags || []).length ? "\n\n" + nt.tags.map((x) => "#" + mdEscape(x.replace(/\s+/g, "-"))).join(" ") : "") });
+    if (!p.note && p.ink && typeof p.ink === "object") for (const k of Object.keys(p.ink)) if (Array.isArray(p.ink[k]) && p.ink[k].some((s) => s && s.t !== "n" && !drawnMark(s))) rows.push({ at: Number(k) - 0.5, text: "_Drawing, paragraph " + k + "_" });
     if (!p.note && Array.isArray(p.drawn)) for (const d of p.drawn) if (Array.isArray(d)) rows.push({ at: d[0] + 0.5, text: "_Drawing, page " + d[0] + "_" });
     return rows.sort((a, b) => a.at - b.at).map((r) => r.text).join("\n\n");
   }

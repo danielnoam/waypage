@@ -1834,10 +1834,10 @@ function pageSheet(p, where) {
       ...(inReader && !p.preview && typeof listenAlongRows === "function" ? listenAlongRows(p) || [] : []),
       ...(inReader && p.zim ? packRows(p) : []),
       el("h3", { class: "overline" }, p.link ? t("This file") : t("This clip")),
-      p.preview || inReader || !(p.marks || []).length ? null : el("div", { class: "group" },
+      p.preview || inReader || !((p.marks || []).length || hasDrawnMarks(p)) ? null : el("div", { class: "group" },
         el("button", { class: "row", type: "button", onclick: () => { markFocus = null; marking = true; draw(); } },
           el("span", { class: "row-label" }, t("Highlights")),
-          el("span", { class: "row-value" }, String((p.marks || []).length)))),
+          el("span", { class: "row-value" }, String((p.marks || []).length + drawnMarkCount(p))))),
       // Only the start of a paywalled article (1.8.0): sign in for the rest.
       p.cut && !p.file && !p.preview && C.platform.signIn.available ? el("div", { class: "group" },
         el("button", { class: "row", type: "button", onclick: () => back().then(() => signInFor(p)) },
@@ -2240,6 +2240,7 @@ const MENUS = {
   newNote: { label: t("New note"), build: () => newNoteSheet() },
   noteText: { label: t("Text"), build: () => noteTextSheet() },
   inkNote: { label: t("Note"), build: () => inkNoteSheet() },
+  inkMark: { label: t("Highlight"), build: () => inkNoteSheet(true) },
   noteParts: { label: t("Make a note"), build: () => notePartsSheet() },
   statsGone: { label: t("Deleted"), build: () => statsGoneSheet(state.menu.page) },
 };
@@ -2870,8 +2871,8 @@ async function saveOpml(btn) {
 }
 
 async function saveHighlights(btn) {
-  const clips = state.pages.filter((p) => (p.marks || []).length)
-    .map((p) => ({ p, last: Math.max(...p.marks.map((m) => m.at || 0)) })).sort((a, b) => b.last - a.last);
+  const clips = state.pages.filter((p) => (p.marks || []).length || hasDrawnMarks(p))
+    .map((p) => ({ p, last: Math.max(p.inkAt || 0, ...(p.marks || []).map((m) => m.at || 0)) })).sort((a, b) => b.last - a.last);
   if (!clips.length) { toast(t("No highlights yet.")); return; }
   const name = "Waypage " + t("highlights") + " " + new Date().toISOString().slice(0, 10) + ".md";
   const text = clips.map((c) => C.backup.marksMarkdown(c.p)).join("\n");

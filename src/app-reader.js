@@ -1990,13 +1990,15 @@ function marksView(p, back) {
     }
     rows.sort((a, b) => a.at - b.at);
     const drawings = groups.reduce((a, g) => a + inkGroupCount(g), 0);
-    const title = [list.length || (!drawings && !notes.length) ? tn(list.length, "1 highlight", "{n} highlights") : null, notes.length ? noteWord(notes.length) : null, drawings ? inkWord(drawings) : null].filter(Boolean).join(" · ");
+    // A drawn highlight with a comment (2026-12) counts as a highlight, not a note.
+    const marked = notes.filter((nt) => nt.h).length, bubbles = notes.length - marked, hl = list.length + marked;
+    const title = [hl || (!drawings && !bubbles) ? tn(hl, "1 highlight", "{n} highlights") : null, bubbles ? noteWord(bubbles) : null, drawings ? inkWord(drawings) : null].filter(Boolean).join(" · ");
     const canDraw = inReader && inkReady();
     return el("div", { class: "marks-list" },
       el("div", { class: "export-top" },
         back ? el("button", { class: "btn-quiet export-back", type: "button", onclick: () => back() }, t("Back")) : null,
         el("p", { class: "menu-title" }, title),
-        list.length ? el("button", { class: "btn-quiet marks-copy", type: "button", onclick: () => copyText(C.backup.marksMarkdown({ ...p, marks: list }), t("Highlights copied")) }, t("Copy all")) : null),
+        hl ? el("button", { class: "btn-quiet marks-copy", type: "button", onclick: () => copyText(C.backup.marksMarkdown({ ...p, marks: list }), t("Highlights copied")) }, t("Copy all")) : null),
       // A note has its pen in the reader bar already.
       canDraw && !p.note ? el("button", { class: "row ink-start", type: "button", onclick: inkStart },
         inkIcon("pen"), el("span", { class: "row-label" }, p.file ? t("Draw on this file") : t("Draw on this clip"))) : null,

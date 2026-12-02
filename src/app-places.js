@@ -31,7 +31,7 @@ const marksMatch = (p, m, q) => colorOk(m) && tagMatches(m)
 // finds them by the clip's title, and a colour picked shows highlights alone.
 const hasDrawings = (p) => !p.note && !!((p.ink && Object.keys(p.ink).length) || (p.drawn && p.drawn.length));
 // Comment bubbles (2026-11) go through the same colour, tag and word filters as highlights.
-const hasNotes = (p) => !!((p.noted && p.noted.length) || (p.ink && Object.values(p.ink).some((l) => Array.isArray(l) && l.some((s) => s && s.t === "n"))) || (state.open === p && inkReady() && C.ink.notes().length));
+const hasNotes = (p) => !!((p.noted && p.noted.length) || (p.ink && Object.values(p.ink).some((l) => Array.isArray(l) && l.some((s) => s && s.t === "n"))) || (state.open === p && inkReady() && C.ink.notes().length)) || hasDrawnMarks(p);
 function marksShown() {
   const q = marksQuery.trim().toLowerCase();
   return state.pages.filter((p) => (p.marks || []).length || hasDrawings(p) || hasNotes(p))
@@ -174,14 +174,17 @@ function renderHighlights() {
         return el("button", { class: "chip" + (on ? " on" : ""), type: "button", "data-tag": x, "aria-pressed": String(on), dir: "auto", onclick: () => pickTag(x) }, "#" + x); })),
     matchBtn) : null);
   const clips = marksShown();
-  const shown = clips.reduce((n, c) => n + c.list.length, 0), shownNotes = clips.reduce((n, c) => n + c.notes.length, 0);
+  // A drawn highlight with a comment (2026-12) counts as a highlight, not a note.
+  const shownDrawn = clips.reduce((n, c) => n + c.notes.filter((x) => x.h).length, 0);
+  const shown = clips.reduce((n, c) => n + c.list.length, 0) + shownDrawn, shownNotes = clips.reduce((n, c) => n + c.notes.length, 0) - shownDrawn;
+  const drawnMarks = everyNote.filter((x) => x.h).length, allMarks = total + drawnMarks, bubbles = everyNote.length - drawnMarks;
   if (marksQuery !== marksList) { marksList = marksQuery; marksUpTo = MARKS_FIRST; }
   const more = clips.length > marksUpTo;
   marksHead.hidden = !total && !drawings && !everyNote.length;
   const hl = (n) => tn(n, "1 highlight", "{n} highlights");
   marksHead.querySelector(".hl-count").textContent = marksQuery.trim() || marksColors.length || marksTags.length
     ? t("{hl} found", { hl: [shown || !shownNotes ? hl(shown) : null, shownNotes ? noteWord(shownNotes) : null].filter(Boolean).join(" · ") }) + (marksTags.length && (marksTags.length > 1 || marksHow === "none") ? " · " + MATCH_WORDS[marksHow].count.replace("{n}", marksTags.length) : "") + (marksColors.length && (marksColors.length > 1 || marksColorHow === "none") ? " · " + COLOR_MATCH[marksColorHow].count.replace("{n}", marksColors.length) : "")
-    : t("{what} in {clips}", { what: [total || (!drawings && !everyNote.length) ? hl(total) : null, everyNote.length ? noteWord(everyNote.length) : null, drawings ? inkWord(drawings) : null].filter(Boolean).join(" · "), clips: countLine(clips.length) });
+    : t("{what} in {clips}", { what: [allMarks || (!drawings && !bubbles) ? hl(allMarks) : null, bubbles ? noteWord(bubbles) : null, drawings ? inkWord(drawings) : null].filter(Boolean).join(" · "), clips: countLine(clips.length) });
   marksHead.querySelector(".hl-copy").hidden = !shown && !shownNotes;
   const nodes = clips.slice(0, marksUpTo).map(({ p, list, ink, notes }) => {
     const rows = list.map((m) => ({ at: m.page ? m.page : m.block || 0, row: el("li", { class: "mark-item", "data-mark": p.id + "|" + m.id },
