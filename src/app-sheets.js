@@ -17,6 +17,7 @@ const PV_ICONS = {
   more: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
 };
 const pvIcon = (name, size) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -52,6 +53,7 @@ function pageViewSheet() {
   const p = state.open;
   const held = () => C.files.noteHeld();
   const sel = new Set();
+  const undos = [];
   let thumbs = new Map(), seen = null, mode = "", menuOpen = false, busy = false;
   const box = el("div", { class: "pageview" });
   const head = el("div", { class: "pv-head" });
@@ -73,6 +75,7 @@ function pageViewSheet() {
         : el("button", { class: "icon-btn pv-x", type: "button", "aria-label": t("Close"), title: t("Close"), onclick: closeView }, pvIcon("back")),
       el("h2", { class: "pv-count", "aria-live": "polite" },
         ...(picking ? [t("{n} selected", { n: sel.size })] : [el("strong", {}, String(at)), el("span", { class: "pv-of" }, "/" + count())])),
+      el("button", { class: "icon-btn pv-undo", type: "button", "aria-label": t("Undo"), title: t("Undo"), disabled: undos.length ? null : "", onclick: pvUndo }, pvIcon("undo")),
       el("button", { class: "icon-btn pv-more", type: "button", "aria-label": t("More"), "aria-expanded": String(menuOpen), title: t("More"), onclick: () => { menuOpen = !menuOpen; if (mode === "move") mode = ""; paint(); } }, pvIcon("more")));
     if (menuOpen) {
       head.append(el("div", { class: "pv-menu group", role: "menu" },
@@ -232,12 +235,14 @@ function pageViewSheet() {
 
   // ---- Changing the note ----
   // Both files change together, then the open reader's slots are made again.
-  async function change(work, keepAt) {
+  async function change(work, keepAt, undo) {
     if (busy) return false;
     busy = true;
     try {
       await C.ink.flush();
+      const snap = undo ? null : { ink: C.ink.sheetsNow(), sheets: held().data.sheets.map((s) => ({ ...s })) };
       const out = await work();
+      if (snap && out) undos.push(snap);
       await C.ink.flush();
       C.files.resheet();
       if (typeof fitRail === "function") fitRail();
@@ -291,17 +296,12 @@ function pageViewSheet() {
   }
   async function pvDelete() {
     const h = held(), gone = [...sel].sort((a, b) => a - b);
-    const sheets = h.data.sheets.map((s) => ({ ...s }));
     const order = all().filter((n) => !sel.has(n)).map((n) => ({ from: n }));
-    let token = null;
-    const ok = await change(async () => { token = C.ink.arrange(order); await C.notes.arrange(p.id, h.data, order); return true; });
+    const ok = await change(async () => { C.ink.arrange(order); await C.notes.arrange(p.id, h.data, order); return true; });
     if (!ok) return;
     sel.clear();
     paint();
-    toast(tn(gone.length, "Deleted 1 page", "Deleted {n} pages"), t("Undo"), async () => {
-      if (state.open !== p || !held()) return;
-      await change(async () => { C.ink.unarrange(token); h.data.sheets.splice(0, h.data.sheets.length, ...sheets); await C.notes.keep(p.id, h.data); return true; });
-    });
+    toast(tn(gone.length, "Deleted 1 page", "Deleted {n} pages"));
   }
   // The selected pages, in their order, put after page `after` (0: first).
   async function pvMove(after) {
@@ -310,9 +310,8 @@ function pageViewSheet() {
     const nums = [...rest.slice(0, i), ...ns, ...rest.slice(i)];
     mode = "";
     if (nums.every((n, k) => n === k + 1)) { paint(); return; }
-    const sheets = h.data.sheets.map((s) => ({ ...s })), was = at;
-    let token = null;
-    const ok = await change(async () => { token = C.ink.arrange(nums.map((n) => ({ from: n }))); await C.notes.arrange(p.id, h.data, nums.map((n) => ({ from: n }))); return true; });
+    const was = at;
+    const ok = await change(async () => { C.ink.arrange(nums.map((n) => ({ from: n }))); await C.notes.arrange(p.id, h.data, nums.map((n) => ({ from: n }))); return true; });
     if (!ok) return;
     at = nums.indexOf(was) + 1 || at;
     sel.clear();
@@ -320,10 +319,14 @@ function pageViewSheet() {
     paint();
     const li = list.children[i];
     if (li) li.scrollIntoView({ block: "center" });
-    toast(tn(ns.length, "Moved 1 page", "Moved {n} pages"), t("Undo"), async () => {
-      if (state.open !== p || !held()) return;
-      await change(async () => { C.ink.unarrange(token); h.data.sheets.splice(0, h.data.sheets.length, ...sheets); await C.notes.keep(p.id, h.data); return true; });
-    });
+    toast(tn(ns.length, "Moved 1 page", "Moved {n} pages"));
+  }
+  // The last change to the note taken back (Move, Paste, Delete, Background).
+  async function pvUndo() {
+    const snap = undos[undos.length - 1], h = held();
+    if (!snap || !h || busy) return;
+    const ok = await change(async () => { C.ink.unarrange(snap.ink); h.data.sheets.splice(0, h.data.sheets.length, ...snap.sheets); await C.notes.keep(p.id, h.data); return true; }, true, true);
+    if (ok) { undos.pop(); sel.clear(); paint(); }
   }
   async function pvPaper(kind) {
     const h = held(), ns = [...sel];

@@ -2814,7 +2814,7 @@ function zipOf(files) {
       await q.context().close();
     });
 
-    await test("Page view's Move puts the selected pages after another, their drawings with them, and Undo puts them back", async () => {
+    await test("Page view's Move puts the selected pages after another, their drawings with them, and its Undo button puts them back", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => { const m = await C.notes.create("blank"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
       await until(q, () => state.open && state.open.note && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
@@ -2835,12 +2835,15 @@ function zipOf(files) {
       await until(q, () => C.ink.backKind(3) === "lines");
       assert.deepStrictEqual(await kinds(), ["squares", "-", "lines"]);
       assert.deepStrictEqual(await q.evaluate(() => ({ sel: [...document.querySelectorAll(".pv-item.on .pv-sheet")].map((b) => b.dataset.n), spots: document.querySelectorAll(".pv-spot").length })), { sel: ["3"], spots: 0 });
-      // Undo, from the toast.
-      await q.click('#toast .toast-act');
+      // Undo, from Page view's own button (the toast only says it was moved).
+      assert.strictEqual(await q.locator("#toast .toast-act").count(), 0, "the toast has no Undo");
+      await q.click(".pv-undo");
       await until(q, () => C.ink.backKind(1) === "lines");
       assert.deepStrictEqual(await kinds(), ["lines", "squares", "-"]);
-      // To the start.
-      await q.evaluate(() => { document.querySelector(".pv-x").click(); });
+      assert.strictEqual(await q.evaluate(() => document.querySelector(".pv-undo").disabled), true, "nothing left to undo");
+      // A note shows the Page view button in its bar.
+      assert.strictEqual(await q.evaluate(() => document.getElementById("readerPages").hidden), false);
+      // To the start (Undo left nothing selected).
       await select(3);
       await q.click('.pv-tool:has-text("Move")');
       await q.click('.pv-bar .pv-choice:has-text("To the start")');

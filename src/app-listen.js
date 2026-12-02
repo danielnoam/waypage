@@ -652,7 +652,7 @@ function paintListen() {
   if (here && isAudiobook(open)) $("readerAloud").hidden = true;
   // No words on the page yet: nothing to highlight, draw on or translate.
   if (audioWordless(open)) {
-    for (const id of ["readerMarks", "readerTranslate", "readerInk"]) $(id).hidden = true;
+    for (const id of ["readerMarks", "readerTranslate", "readerInk", "readerPages"]) $(id).hidden = true;
     coverIn(open);
   }
   const show = !!here;

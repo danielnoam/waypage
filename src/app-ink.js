@@ -61,6 +61,7 @@ function penNativeSet(patch) {
 async function inkSync(p) {
   const ok = !!p && !p.preview && C.files.drawable(p);
   $("readerInk").hidden = !(ok && p.note);
+  $("readerPages").hidden = !(ok && p.note);
   if (!ok) { inkClose(); return; }
   if (inkClipId === p.id) return;
   inkClose();
@@ -547,6 +548,7 @@ C.ink.onPen = () => {
   toast(state.open && state.open.note ? t("Draw on this note with your pen?") : t("Draw here with your pen?"), t("Draw"), () => inkSet(true));
 };
 $("readerInk").addEventListener("click", () => inkSet(!C.ink.on));
+$("readerPages").addEventListener("click", () => openPageView());
 // A note grows as you write: a stroke on its last sheet adds one.
 C.ink.onStroke = (n) => { if (n === C.files.noteSheets()) C.files.addSheet(); };
 // What the phone says of the pen: near, the eraser end, a button held.

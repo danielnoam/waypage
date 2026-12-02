@@ -265,6 +265,10 @@ atest("sheets are moved, copied and dropped with their strokes, and back again",
   assert.notStrictEqual(I.strokes(3)[0].id, "a", "a copy has its own id");
   assert.ok(I.strokes(3)[0].p.length === 9);
   I.unarrange(token);
+  const now = I.sheetsNow();
+  assert.deepStrictEqual(Object.keys(now.pages), ["1", "2"], "sheetsNow is what unarrange takes");
+  I.arrange([]);
+  I.unarrange(now);
   assert.deepStrictEqual(I.strokes(1).map((s) => s.id), ["a"]);
   assert.deepStrictEqual(I.strokes(2).map((s) => s.id), ["bgp-lines-q1", "b"]);
   // Clearing a page leaves its paper.
