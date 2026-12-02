@@ -667,7 +667,7 @@
     const img = printed()[n - 1];
     if (!img || !frame) return;
     const w = frame.contentWindow;
-    if (picsPaged()) { goPage(pageOf(img)); return; }
+    if (picsPaged()) { goPage(pageOf(img), true); return; }
     w.scrollTo(w.scrollX, img.getBoundingClientRect().top + w.scrollY - (topSpace ? topSpace() : 0) - 8);
   }
 
@@ -2005,8 +2005,7 @@
     const to = Math.max(0, Math.min(pages() - 1, n));
     lock = to;
     const x = to * width() * (rtl() ? -1 : 1);
-    if (turning) w.cancelAnimationFrame(turning.raf);
-    turning = null;
+    endTurn();
     if (now || C.motion.reduced()) { w.scrollTo(x, 0); return; }
     const k = matchMedia("(min-width: 1024px) and (pointer: fine)").matches ? 1000 : 800, c = 2 * Math.sqrt(k);
     let at = w.scrollX, speed = v * 1000, last = w.performance.now();
@@ -2016,12 +2015,29 @@
       let dt = Math.min(0.05, (t - last) / 1000);
       last = t;
       for (; dt > 0; dt -= 1 / 240) { const h = Math.min(dt, 1 / 240); speed += (-k * (at - x) - c * speed) * h; at += speed * h; }
-      if (Math.abs(at - x) < 2 && Math.abs(speed) < 60) { w.scrollTo(x, 0); turning = null; return; }
+      if (Math.abs(at - x) < 2 && Math.abs(speed) < 60) { w.scrollTo(x, 0); endTurn(); return; }
       w.scrollTo(at, 0);
       me.raf = w.requestAnimationFrame(step);
     };
     me.raf = w.requestAnimationFrame(step);
+    // A frame that isn't painted (a sheet over it) may never run the spring:
+    // the turn must still end, on its page, or `turning` sticks and page()
+    // counts from a page that was never reached.
+    me.dog = setTimeout(() => { if (turning === me) { w.cancelAnimationFrame(me.raf); turning = null; w.scrollTo(x, 0); } }, 1000);
     turning = me;
+  }
+  function endTurn() {
+    if (!turning) return;
+    clearTimeout(turning.dog);
+    frame.contentWindow.cancelAnimationFrame(turning.raf);
+    turning = null;
+  }
+  // Whatever moved Pages off a page boundary (a stray scroll, a cut-off turn)
+  // is put back on the nearest page.
+  function realign() {
+    if (!isPaged() || turning || pagedDrag || pz.s > 1 || !frame) return;
+    const sx = Math.abs(frame.contentWindow.scrollX), at = Math.round(sx / width());
+    if (Math.abs(sx - at * width()) > 1) goPage(at, true);
   }
   function turn(d, now) {
     if (!isPaged()) return false;
@@ -2689,7 +2705,7 @@
         if (Math.abs(dx) < 10) return;
         start.on = true;
         pagedDrag = true;
-        if (turning) { w().cancelAnimationFrame(turning.raf); turning = null; }
+        endTurn();
       }
       const fwd = (dx < 0) !== rtl(), next = start.n + (fwd ? 1 : -1);
       const past = next < 0 || next >= pages();
@@ -2961,6 +2977,7 @@
           scrollTimer = setTimeout(() => {
             scrollTimer = null;
             swapNearImages();
+            realign();
             scrollEnded();
             // The scroll that put the page back where it was isn't a move.
             if (tell && performance.now() - restoredAt > 400) tell();

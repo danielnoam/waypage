@@ -2646,6 +2646,50 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("a note in Pages: a sheet tapped in Page view is shown whole, a cut-off turn still ends, a stray scroll goes back on a page", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.waitForTimeout(800);
+      // Six sheets, added as Page view's Paste adds them.
+      await q.evaluate(async () => {
+        const h = C.files.noteHeld(), order = [{ from: 1 }, ...Array.from({ length: 5 }, () => ({ sheet: { bg: "paper" }, strokes: [], images: {} }))];
+        await C.ink.flush(); C.ink.arrange(order); await C.notes.arrange(state.open.id, h.data, order); await C.ink.flush(); C.files.resheet();
+      });
+      await until(q, () => C.reader.frameDoc.querySelectorAll(".co-comic > img").length === 6);
+      await q.evaluate(() => setNoteLook({ layout: "pages" }));
+      await until(q, () => C.reader.paged && C.reader.pageInfo() && C.reader.pageInfo().pages === 6);
+      const off = () => q.evaluate(() => { const w = C.reader.frameWin, wd = C.reader.frameDoc.documentElement.getBoundingClientRect().width; return { page: C.reader.pageInfo().page, x: Math.abs(w.scrollX) / wd }; });
+      // A sheet chosen in Page view is a jump: there at once, not half-way through a turn.
+      await q.evaluate(() => openPageView());
+      await q.locator('#readingSheet[data-kind="pageview"]:not([hidden]) .pv-sheet[data-n="4"]').click();
+      await until(q, () => !state.sheet);
+      let o = await off();
+      assert.strictEqual(o.page, 4);
+      assert.ok(Math.abs(o.x - 3) < 0.01, "on sheet 4's screen: " + o.x);
+      // A turn whose frames never come (a frame not painted) still ends on its page.
+      await q.evaluate(() => { const w = C.reader.frameWin; w.__raf = w.requestAnimationFrame; w.requestAnimationFrame = () => 0; C.reader.turn(1); });
+      await q.waitForTimeout(1500);
+      await q.evaluate(() => { const w = C.reader.frameWin; w.requestAnimationFrame = w.__raf; });
+      o = await off();
+      assert.strictEqual(o.page, 5);
+      assert.ok(Math.abs(o.x - 4) < 0.01, "the turn ended on page 5: " + o.x);
+      // Moved half a page by anything else, it goes back on a page.
+      await q.evaluate(() => { const w = C.reader.frameWin; w.scrollTo(w.scrollX - w.innerWidth * 0.4, 0); });
+      await q.waitForTimeout(500);
+      o = await off();
+      assert.ok(Math.abs(o.x - Math.round(o.x)) < 0.01, "back on a page: " + o.x);
+      assert.strictEqual(o.page, Math.round(o.x) + 1);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
     await test("in Scroll, a selection dragged to the bottom edge scrolls the page along with it", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
