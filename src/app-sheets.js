@@ -12,6 +12,7 @@ const PV_ICONS = {
   trash: '<path d="M4 7h16"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
   save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>',
+  move: '<path d="M8 4v16M4.5 7.5L8 4l3.5 3.5M16 20V4M12.5 16.5L16 20l3.5-3.5"/>',
   paper: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   more: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -72,16 +73,36 @@ function pageViewSheet() {
         : el("button", { class: "icon-btn pv-x", type: "button", "aria-label": t("Close"), title: t("Close"), onclick: closeView }, pvIcon("back")),
       el("h2", { class: "pv-count", "aria-live": "polite" },
         ...(picking ? [t("{n} selected", { n: sel.size })] : [el("strong", {}, String(at)), el("span", { class: "pv-of" }, "/" + count())])),
-      el("button", { class: "icon-btn pv-more", type: "button", "aria-label": t("More"), "aria-expanded": String(menuOpen), title: t("More"), onclick: () => { menuOpen = !menuOpen; paint(); } }, pvIcon("more")));
+      el("button", { class: "icon-btn pv-more", type: "button", "aria-label": t("More"), "aria-expanded": String(menuOpen), title: t("More"), onclick: () => { menuOpen = !menuOpen; if (mode === "move") mode = ""; paint(); } }, pvIcon("more")));
     if (menuOpen) {
       head.append(el("div", { class: "pv-menu group", role: "menu" },
-        menuRow(t("Select all"), () => { menuOpen = false; for (let n = 1; n <= count(); n++) sel.add(n); paint(); }),
+        menuRow(t("Select all"), () => { menuOpen = false; mode = ""; for (let n = 1; n <= count(); n++) sel.add(n); paint(); }),
+        menuRow(t("Background for new pages"), () => { menuOpen = false; sel.clear(); mode = "default"; paint(); }),
         pvBoard && pvBoard.list.length ? menuRow(t("Paste at the end"), () => { menuOpen = false; paint(); pvPaste(count()); }) : null));
     }
   }
   function paintBar() {
+    if (mode === "default" && !sel.size) {
+      bar.hidden = false;
+      const now = (p.note && p.note.paper) || "blank";
+      fill(bar, el("p", { class: "pv-ask" }, t("Background for new pages")),
+        el("p", { class: "meta" }, t("The pages you have keep theirs.")),
+        el("div", { class: "pv-choices" },
+          ...PV_PAPERS.map(([k, label]) => el("button", { class: "pv-choice", type: "button", "aria-pressed": String(k === now), onclick: () => { mode = ""; paintBar(); pvDefault(k); } }, label)),
+          el("button", { class: "pv-choice quiet", type: "button", onclick: () => { mode = ""; paintBar(); } }, t("Cancel"))));
+      return;
+    }
+    if (mode === "default") mode = "";
     bar.hidden = sel.size === 0;
-    if (!sel.size) { fill(bar); return; }
+    if (!sel.size) { if (mode === "move") { mode = ""; paintMarks(); } fill(bar); return; }
+    if (mode === "move") {
+      fill(bar, el("p", { class: "pv-ask" }, tn(sel.size, "Move 1 page", "Move {n} pages")),
+        el("p", { class: "meta" }, t("Tap Move here under a page to put them after it.")),
+        el("div", { class: "pv-choices" },
+          el("button", { class: "pv-choice", type: "button", onclick: () => pvMove(0) }, t("To the start")),
+          el("button", { class: "pv-choice quiet", type: "button", onclick: () => { mode = ""; paint(); } }, t("Cancel"))));
+      return;
+    }
     if (mode === "save") {
       fill(bar, el("p", { class: "pv-ask" }, t("Save as")),
         el("div", { class: "pv-choices" },
@@ -110,6 +131,7 @@ function pageViewSheet() {
       tool("trash", t("Delete"), pvDelete),
       tool("share", t("Share"), () => pvExport("pdf", true)),
       tool("save", t("Save as"), () => { mode = "save"; paintBar(); }),
+      tool("move", t("Move"), () => { mode = "move"; paint(); }, sel.size === count()),
       tool("paper", t("Background"), () => { mode = "paper"; paintBar(); })));
   }
   function paintList() {
@@ -132,10 +154,16 @@ function pageViewSheet() {
   }
   const paint = () => { paintHead(); paintBar(); paintMarks(); };
   function paintMarks() {
+    const moving = mode === "move" && sel.size > 0;
+    list.classList.toggle("moving", moving);
     for (const li of list.children) {
       const n = Number(li.firstChild.dataset.n), on = sel.has(n);
       li.classList.toggle("on", on);
       li.firstChild.setAttribute("aria-pressed", String(on));
+      // While moving: a place to put the selected pages, after each of the others.
+      const spot = li.querySelector(".pv-spot");
+      if (moving && !on && !spot) li.append(el("button", { class: "pv-spot", type: "button", "aria-label": t("Move here, after page {n}", { n }), onclick: () => pvMove(n) }, t("Move here")));
+      else if ((!moving || on) && spot) spot.remove();
     }
   }
   function pvThumb(n) {
@@ -190,6 +218,7 @@ function pageViewSheet() {
     if (!b) return;
     if (held_) { held_ = false; e.preventDefault(); return; }
     const n = Number(b.dataset.n);
+    if (mode === "move") return;
     if (!sel.size) { goTo(n); return; }
     if (sel.has(n)) sel.delete(n); else sel.add(n);
     paint();
@@ -274,6 +303,28 @@ function pageViewSheet() {
       await change(async () => { C.ink.unarrange(token); h.data.sheets.splice(0, h.data.sheets.length, ...sheets); await C.notes.keep(p.id, h.data); return true; });
     });
   }
+  // The selected pages, in their order, put after page `after` (0: first).
+  async function pvMove(after) {
+    const h = held(), ns = [...sel].sort((a, b) => a - b);
+    const rest = all().filter((n) => !sel.has(n)), i = rest.filter((n) => n <= after).length;
+    const nums = [...rest.slice(0, i), ...ns, ...rest.slice(i)];
+    mode = "";
+    if (nums.every((n, k) => n === k + 1)) { paint(); return; }
+    const sheets = h.data.sheets.map((s) => ({ ...s })), was = at;
+    let token = null;
+    const ok = await change(async () => { token = C.ink.arrange(nums.map((n) => ({ from: n }))); await C.notes.arrange(p.id, h.data, nums.map((n) => ({ from: n }))); return true; });
+    if (!ok) return;
+    at = nums.indexOf(was) + 1 || at;
+    sel.clear();
+    for (let k = 0; k < ns.length; k++) sel.add(i + 1 + k);
+    paint();
+    const li = list.children[i];
+    if (li) li.scrollIntoView({ block: "center" });
+    toast(tn(ns.length, "Moved 1 page", "Moved {n} pages"), t("Undo"), async () => {
+      if (state.open !== p || !held()) return;
+      await change(async () => { C.ink.unarrange(token); h.data.sheets.splice(0, h.data.sheets.length, ...sheets); await C.notes.keep(p.id, h.data); return true; });
+    });
+  }
   async function pvPaper(kind) {
     const h = held(), ns = [...sel];
     const own = (p.note && p.note.paper) || "blank";
@@ -285,6 +336,31 @@ function pageViewSheet() {
       await C.notes.arrange(p.id, h.data, order);
       return true;
     });
+  }
+  // The paper new pages take. The pages already there keep how they look:
+  // one on the old paper is given it as its own, one whose own paper is
+  // the new one no longer needs it.
+  async function pvDefault(kind) {
+    const h = held(), old = (p.note && p.note.paper) || "blank";
+    if (kind === old) return;
+    const ok = await change(async () => {
+      let pic = null;
+      for (const n of all()) {
+        if (h.handle.sheets[n - 1].bg === "pdf") continue;
+        const own = C.ink.backKind(n);
+        // The empty page at the end is the next new page, so it takes the new paper.
+        if (!own && n === count() && !C.ink.strokes(n).length) continue;
+        if (!own) {
+          if (!pic) pic = await pvToUrl(await C.notes.paper(old, 1000), "image/jpeg");
+          C.ink.setBack(n, old, pic, C.notes.H / C.notes.W);
+        } else if (own === kind) C.ink.setBack(n, "");
+      }
+      C.ink.backsDone();
+      p.note = { ...p.note, paper: kind };
+      await C.store.writeIndex(state.pages);
+      return true;
+    });
+    if (ok) toast(t("New pages: {paper}", { paper: PV_PAPERS.find((x) => x[0] === kind)[1] }));
   }
   async function pvExport(type, share) {
     const h = held(), ns = [...sel].sort((a, b) => a - b);
