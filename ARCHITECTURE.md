@@ -1371,6 +1371,11 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- A card's whole-card `.card-open` button takes every tap: whatever comes
+  after it in the card gets `pointer-events: none` (styles.css). A button
+  added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a
+  test that taps it for real (Playwright click, not `el.click()`): Narrate on
+  Continue reading only opened the clip for a week.
 - Narrate's reading place with the page off screen (clip closed, phone locked)
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's

@@ -1692,7 +1692,7 @@ span.update-text { cursor: default; }
 .check-new .chips { flex-wrap: nowrap; justify-content: space-between; }
 .tile .progress { margin-top: auto; }
 .card-open ~ *, .tile .card-open ~ * { pointer-events: none; }
-.card-open ~ .card-body .card-retry { pointer-events: auto; }
+.card-open ~ .card-body .card-retry, .card-open ~ .card-narrate { pointer-events: auto; }
 .card, .tile, .chapter { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 /* Picking several: a circle on each card, filled once picked. */

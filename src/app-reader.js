@@ -2467,11 +2467,19 @@ const narratable = (p) => !!speech.available && !isAudiobook(p) && !p.comic && !
 const narratingNow = (p) => aloudOn() && aloud.key === p.id;
 // A finished clip (a collection read through, read again) is narrated
 // from its start.
+// A big book still filling in waits for the whole of it first, as the
+// reader's own Narrate does: its place moves while chapters come in.
 async function narrateFrom(p) {
   const again = !!p.finished;
   await openPage(p.id);
-  if (state.open !== p || narratingNow(p)) return;
-  voicedSound(p) ? voicedPlay() : startAloud(again ? 0 : undefined);
+  const here = () => state.open && state.open.id === p.id;
+  if (!here() || narratingNow(p)) return;
+  if (C.reader.filling) {
+    toast(t("Opening the rest of the book…"));
+    await C.reader.whole();
+    if (!here() || narratingNow(p)) return;
+  }
+  voicedSound(state.open) ? voicedPlay() : startAloud(again ? 0 : undefined);
 }
 // The speaker beside a collection's Continue (2026-11, Daniel's pick):
 // one blue button in two, like Save and its list.
