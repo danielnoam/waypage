@@ -873,6 +873,17 @@ In Highlights a bubble is a row like a highlight's: its comment (in Instrument
 Sans, after a small note icon, not a quote) on its colour, its tags under it,
 and the pencil to its sheet.
 
+**Drawn highlight (2026-12).** A highlighter stroke takes a note too. With
+Select, a taken highlighter stroke adds Add a note (Note and more once it has
+one) to the second row, with the note icon. Its sheet is titled Highlight and
+laid out as a highlight's: Colour swatches, the note (placeholder "Add a
+note"), Tags, then Copy, Remove highlight (warn) and Done. Emptying the note
+keeps the stroke. With Draw off, a tap on a stroke that has a note opens the
+sheet; strokes without one still let taps through. In Highlights it leaves
+its paragraph's drawing row and gets a row of its own: the stroke's picture,
+the note beside it, its tags, and the pencil. It counts as a highlight, and
+Markdown writes it as a quote marked 🖍.
+
 Select's second row also has Move to top (arrow up) and Move to bottom
 (arrow down) after Delete, dim until something is taken. A line drawn
 across two pages, or an item dragged from one to the next, shows over both

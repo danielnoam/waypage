@@ -34,6 +34,29 @@ test("bubbles are no drawings: Markdown writes one as its comment with its tags"
   assert.ok(!md.includes("_Drawing"), "a bubble alone isn't a drawing: " + md);
 });
 
+test("a highlighter stroke keeps a comment and clean tags; a pen stroke doesn't, and an empty comment goes", () => {
+  const h = I.clean({ id: "h1", t: "h", c: "green", w: 0.02, p: [0.1, 0.2, 0.5, 0.4, 0.2, 0.5], text: "Key date", tags: [" exam ", "Exam"] });
+  assert.strictEqual(h.text, "Key date");
+  assert.deepStrictEqual(h.tags, ["exam"]);
+  assert.ok(I.isMarked(h), "a commented highlighter stroke is a drawn highlight");
+  const bare = I.clean({ id: "h2", t: "h", c: "green", w: 0.02, p: [0.1, 0.2, 0.5, 0.4, 0.2, 0.5], text: "  ", tags: [] });
+  assert.ok(!("text" in bare) && !("tags" in bare) && !I.isMarked(bare), "an old stroke stays as it was");
+  const pen = I.clean({ id: "p1", t: "p", c: "ink", w: 0.004, p: [0.1, 0.2, 0.5, 0.4, 0.2, 0.5], text: "no", tags: ["x"] });
+  assert.ok(!("text" in pen) && !("tags" in pen) && !I.isMarked(pen));
+});
+
+test("Markdown writes a drawn highlight as its comment with its tags, once, and not as a drawing", () => {
+  global.window.Waypage.ink = I;
+  require("../src/backup.js");
+  const s = { id: "h", t: "h", c: "pink", w: 0.02, p: [0.1, 0.2, 0.5, 0.4, 0.2, 0.5], text: "Why here?", tags: ["question"] };
+  const md = window.Waypage.backup.marksMarkdown({ title: "T", file: { name: "t.txt" }, ink: { 2: [s], 3: [{ ...s }] } });
+  assert.strictEqual(md.split("> 🖍 Why here?").length, 2, "a stroke over two blocks is written once: " + md);
+  assert.ok(md.includes("#question"), md);
+  assert.ok(!md.includes("_Drawing"), "it isn't a drawing: " + md);
+  const both = window.Waypage.backup.marksMarkdown({ title: "T", file: { name: "t.txt" }, ink: { 2: [s, { id: "q", t: "h", c: "pink", w: 0.02, p: [0, 0, 0.5, 0.1, 0.1, 0.5] }] } });
+  assert.ok(both.includes("_Drawing, paragraph 2_"), "a stroke with no comment is still a drawing: " + both);
+});
+
 test("a pen stroke is a closed outline that stays round its points, wider where it is pressed harder", () => {
   const w = 0.004;
   const d = I.penPath([0.1, 0.5, 0.1, 0.3, 0.5, 0.1, 0.5, 0.5, 1, 0.7, 0.5, 1], w);
