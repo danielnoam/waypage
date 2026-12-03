@@ -5993,6 +5993,33 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Narrate lights words between line breaks under the words, not over the line above", async () => {
+      const q = await page(browser, 390);
+      await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");
+      await q.press("#saveUrl", "Enter");
+      await until(q, () => state.pages.length >= 1);
+      await q.evaluate(() => openPage(state.pages[0].id));
+      await until(q, () => state.open && !document.getElementById("readerFrame").classList.contains("unready"));
+      const out = await q.evaluate(() => {
+        const R = window.Waypage.reader, d = R.frameDoc, w = R.frameWin;
+        const div = d.createElement("div");
+        div.innerHTML = "First run of words that wraps on a phone.<br>Second run, the one read, long enough to wrap over a few lines on a phone.<br>Third run.";
+        d.body.append(div);
+        delete d.body.dataset.coRuns;
+        R.readable();
+        const runs = [...d.querySelectorAll(".co-run")], texts = R.readable();
+        const i = texts.findIndex((t) => t.startsWith("Second run"));
+        R.light(i);
+        const el = runs.find((r) => r.textContent.startsWith("Second run"));
+        const lit = { painted: el.classList.contains("co-painted"), bg: w.getComputedStyle(el).backgroundColor, hl: w.CSS.highlights.has("co-lit") };
+        R.light(0);
+        return { lit, after: { hl: w.CSS.highlights.has("co-lit"), painted: d.querySelectorAll(".co-painted").length, block: !d.querySelector(".co-speaking").classList.contains("co-inline") } };
+      });
+      assert.deepStrictEqual(out, { lit: { painted: true, bg: "rgba(0, 0, 0, 0)", hl: true }, after: { hl: false, painted: 0, block: true } });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Pauses shows only for Kokoro and Piper, and moving it sets the native side's", async () => {
       const q = await page(browser, 390);
       await q.evaluate(() => {

@@ -270,6 +270,9 @@ html[data-co-pdf-dark] .co-ink .pen.c-green { fill: #5CCB8A; }
   border-radius: var(--r-sm);
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
+.co-speaking.co-inline { box-shadow: none; border-radius: 0; }
+.co-speaking.co-painted { background: none; }
+::highlight(co-lit) { background-color: var(--preview); }
 
 /* Narrate still making the block's sound (2026-11-29): a light streak
    over its words, line by line (reader.js streak). */
