@@ -1371,6 +1371,11 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- A card's whole-card `.card-open` button takes every tap: whatever comes
+  after it in the card gets `pointer-events: none` (styles.css). A button
+  added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a
+  test that taps it for real (Playwright click, not `el.click()`): Narrate on
+  Continue reading only opened the clip for a week.
 - A background on an inline element (Narrate's lit `.co-run`) is drawn line by
   line over the line above wherever the font is taller than the line height.
   Light inline blocks with a `::highlight` (`co-lit`), not a background.

@@ -6378,6 +6378,62 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Narrate on Continue reading starts in a big book still filling in (2026-12)", async () => {
+      const q = await page(browser, 390);
+      const files = [["mimetype", "application/epub+zip"], ["META-INF/container.xml", EPUB_FILES[1][1]]];
+      let man = "", spine = "";
+      for (let i = 0; i < 40; i++) {
+        let body = "<h1>Chapter " + (i + 1) + "</h1>";
+        for (let k = 0; body.length < 60000; k++) body += "<p>Words of chapter " + (i + 1) + ", paragraph " + k + ", long enough to wrap onto a few lines at phone width for the reader to lay out.</p>";
+        files.push(["OEBPS/c" + i + ".xhtml", '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><body>' + body + "</body></html>"]);
+        man += '<item id="c' + i + '" href="c' + i + '.xhtml" media-type="application/xhtml+xml"/>';
+        spine += '<itemref idref="c' + i + '"/>';
+      }
+      files.push(["OEBPS/book.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Long Road</dc:title></metadata><manifest>' + man + "</manifest><spine>" + spine + "</spine></package>"]);
+      const bytes = [...zipOf(files)];
+      const id = await q.evaluate(async (b) => {
+        const file = new File([new Uint8Array(b)], "long.epub", { type: "application/epub+zip" });
+        const meta = await window.Waypage.files.bring(file, "epub", { has: () => false });
+        await window.Waypage.store.writeIndex([meta, ...(await window.Waypage.store.readIndex())]);
+        return meta.id;
+      }, bytes);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate((id) => openPage(id), id);
+      await until(q, () => !document.getElementById("readerFrame").classList.contains("unready") && state.open && !window.Waypage.reader.filling);
+      await until(q, () => Object.keys(JSON.parse(localStorage.getItem("waypage.bookMaps") || "{}")).length === 1);
+      await q.waitForTimeout(500);
+      await q.frameLocator("#readerFrame").locator("#c30").evaluate((el) => { el.scrollIntoView(); el.ownerDocument.defaultView.scrollBy(0, 1500); });
+      await until(q, () => /^Chapter 31$/.test(window.Waypage.reader.section()) && state.pages.find((x) => x.file).spot === window.Waypage.reader.spot());
+      await q.evaluate(() => { state.pages.find((x) => x.file).readAt = Date.now(); history.back(); });
+      await until(q, () => !state.open && document.querySelector(".continue .card-narrate"));
+      await q.evaluate(() => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = (o) => { window.played = o; return Promise.resolve(); };
+        sp.stop = () => Promise.resolve();
+      });
+      const cdp = await q.context().newCDPSession(q);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+      await q.locator(".continue .card-narrate").click();
+      await until(q, () => state.open && !document.getElementById("readerFrame").classList.contains("unready"));
+      const early = await q.evaluate(() => window.Waypage.reader.filling);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await until(q, () => !!window.played, null, 20000);
+      // From where the reader's own Narrate would start, through the
+      // whole book, not just the chapters in when it was pressed.
+      const got = await q.evaluate(() => {
+        const R = window.Waypage.reader;
+        R.readable();
+        const items = window.played.items;
+        return { start: window.played.blocks[window.played.start], own: R.firstShown().index, last: /chapter 40,/.test(items[items.length - 1]), places: aloud.places.length, reading: aloud.state };
+      });
+      assert.ok(early, "the book wasn't still filling in");
+      assert.ok(got.start === got.own && got.last, JSON.stringify(got));
+      assert.ok(got.places > 0 && got.reading === "playing", JSON.stringify(got));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a Kindle book (MOBI) opens with its contents, link, picture and cover; a locked one says so (1.42.0)", async () => {
       const q = await page(browser, 390);
       const got = await q.evaluate(async ([b, locked]) => {
