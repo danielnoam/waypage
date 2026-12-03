@@ -172,7 +172,8 @@
   // the open PDF a note made from one draws its pages from.
   function handle(meta, data, base) {
     const sheets = data.sheets;
-    const kind = paperOf(meta.note && meta.note.paper);
+    // Read each time: Page view can change the paper new sheets take.
+    const kind = () => paperOf(meta.note && meta.note.paper);
     const h = {
       sheets,
       get count() { return sheets.length; },
@@ -189,7 +190,7 @@
       draw: (n, width) => {
         const s = sheets[n - 1];
         // A sheet given another paper of its own has it first on the sheet (ink.js backKind).
-        return s && s.bg === "pdf" && base ? base.draw(s.n, width) : paper((C.ink && C.ink.backKind(n)) || kind, width);
+        return s && s.bg === "pdf" && base ? base.draw(s.n, width) : paper((C.ink && C.ink.backKind(n)) || kind(), width);
       },
       text: async () => [],
       outline: async () => [],

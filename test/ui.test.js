@@ -2646,6 +2646,50 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("a note in Pages: a sheet tapped in Page view is shown whole, a cut-off turn still ends, a stray scroll goes back on a page", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.waitForTimeout(800);
+      // Six sheets, added as Page view's Paste adds them.
+      await q.evaluate(async () => {
+        const h = C.files.noteHeld(), order = [{ from: 1 }, ...Array.from({ length: 5 }, () => ({ sheet: { bg: "paper" }, strokes: [], images: {} }))];
+        await C.ink.flush(); C.ink.arrange(order); await C.notes.arrange(state.open.id, h.data, order); await C.ink.flush(); C.files.resheet();
+      });
+      await until(q, () => C.reader.frameDoc.querySelectorAll(".co-comic > img").length === 6);
+      await q.evaluate(() => setNoteLook({ layout: "pages" }));
+      await until(q, () => C.reader.paged && C.reader.pageInfo() && C.reader.pageInfo().pages === 6);
+      const off = () => q.evaluate(() => { const w = C.reader.frameWin, wd = C.reader.frameDoc.documentElement.getBoundingClientRect().width; return { page: C.reader.pageInfo().page, x: Math.abs(w.scrollX) / wd }; });
+      // A sheet chosen in Page view is a jump: there at once, not half-way through a turn.
+      await q.evaluate(() => openPageView());
+      await q.locator('#readingSheet[data-kind="pageview"]:not([hidden]) .pv-sheet[data-n="4"]').click();
+      await until(q, () => !state.sheet);
+      let o = await off();
+      assert.strictEqual(o.page, 4);
+      assert.ok(Math.abs(o.x - 3) < 0.01, "on sheet 4's screen: " + o.x);
+      // A turn whose frames never come (a frame not painted) still ends on its page.
+      await q.evaluate(() => { const w = C.reader.frameWin; w.__raf = w.requestAnimationFrame; w.requestAnimationFrame = () => 0; C.reader.turn(1); });
+      await q.waitForTimeout(1500);
+      await q.evaluate(() => { const w = C.reader.frameWin; w.requestAnimationFrame = w.__raf; });
+      o = await off();
+      assert.strictEqual(o.page, 5);
+      assert.ok(Math.abs(o.x - 4) < 0.01, "the turn ended on page 5: " + o.x);
+      // Moved half a page by anything else, it goes back on a page.
+      await q.evaluate(() => { const w = C.reader.frameWin; w.scrollTo(w.scrollX - w.innerWidth * 0.4, 0); });
+      await q.waitForTimeout(500);
+      o = await off();
+      assert.ok(Math.abs(o.x - Math.round(o.x)) < 0.01, "back on a page: " + o.x);
+      assert.strictEqual(o.page, Math.round(o.x) + 1);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
     await test("in Scroll, a selection dragged to the bottom edge scrolls the page along with it", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
@@ -2746,6 +2790,67 @@ function zipOf(files) {
       assert.ok(l.p.length > 13 * 3, "switched off, kept as drawn");
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await ctx.close();
+    });
+
+    await test("Page view's ⋯ › Background for new pages changes a note's paper; the pages there keep theirs", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => { const m = await C.notes.create("blank"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && state.open.note && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.evaluate(() => { C.files.addSheet(); openPageView(); });
+      await q.click(".pv-more");
+      await q.click('.pv-menu .row:has-text("Background for new pages")');
+      assert.strictEqual(await q.evaluate(() => document.querySelector('.pv-bar .pv-choice[aria-pressed="true"]').textContent), "Blank note");
+      await q.click('.pv-bar .pv-choice:has-text("Lines note")');
+      await until(q, () => state.open.note.paper === "lines");
+      const after = await q.evaluate(async () => ({ one: C.ink.backKind(1), two: C.ink.backKind(2), saved: (await C.store.readIndex()).find((x) => x.id === state.open.id).note.paper, bar: document.querySelector(".pv-bar").hidden }));
+      assert.deepStrictEqual(after, { one: "blank", two: "", saved: "lines", bar: true });
+      // Back to Blank: the first page's own paper is the note's again.
+      await q.click(".pv-more");
+      await q.click('.pv-menu .row:has-text("Background for new pages")');
+      await q.click('.pv-bar .pv-choice:has-text("Blank note")');
+      await until(q, () => state.open.note.paper === "blank");
+      assert.strictEqual(await q.evaluate(() => C.ink.backKind(1)), "");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Page view's Move puts the selected pages after another, their drawings with them, and its Undo button puts them back", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => { const m = await C.notes.create("blank"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && state.open.note && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      // Three pages, each told apart by a paper of its own.
+      const kinds = () => q.evaluate(() => [1, 2, 3].map((n) => C.ink.backKind(n) || "-"));
+      await q.evaluate(async () => {
+        C.files.addSheet(); C.files.addSheet();
+        const pic = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
+        C.ink.setBack(1, "lines", pic, 1.4); C.ink.setBack(2, "squares", pic, 1.4); C.ink.backsDone();
+        openPageView();
+      });
+      assert.deepStrictEqual(await kinds(), ["lines", "squares", "-"]);
+      const select = (n) => q.evaluate((n) => { const b = document.querySelector('.pv-sheet[data-n="' + n + '"]'); b.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }, n);
+      await select(1);
+      await q.click('.pv-tool:has-text("Move")');
+      assert.strictEqual(await q.locator(".pv-spot").count(), 2, "a spot under each page that isn't moving");
+      await q.click('.pv-item:nth-child(3) .pv-spot');
+      await until(q, () => C.ink.backKind(3) === "lines");
+      assert.deepStrictEqual(await kinds(), ["squares", "-", "lines"]);
+      assert.deepStrictEqual(await q.evaluate(() => ({ sel: [...document.querySelectorAll(".pv-item.on .pv-sheet")].map((b) => b.dataset.n), spots: document.querySelectorAll(".pv-spot").length })), { sel: ["3"], spots: 0 });
+      // Undo, from Page view's own button (the toast only says it was moved).
+      assert.strictEqual(await q.locator("#toast .toast-act").count(), 0, "the toast has no Undo");
+      await q.click(".pv-undo");
+      await until(q, () => C.ink.backKind(1) === "lines");
+      assert.deepStrictEqual(await kinds(), ["lines", "squares", "-"]);
+      assert.strictEqual(await q.evaluate(() => document.querySelector(".pv-undo").disabled), true, "nothing left to undo");
+      // A note shows the Page view button in its bar.
+      assert.strictEqual(await q.evaluate(() => document.getElementById("readerPages").hidden), false);
+      // To the start (Undo left nothing selected).
+      await select(3);
+      await q.click('.pv-tool:has-text("Move")');
+      await q.click('.pv-bar .pv-choice:has-text("To the start")');
+      await until(q, () => C.ink.backKind(2) === "lines");
+      assert.deepStrictEqual(await kinds(), ["-", "lines", "squares"]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
     });
 
     await test("the settings sheet has a Draw tab with the shapes switch, for a note and for a PDF", async () => {

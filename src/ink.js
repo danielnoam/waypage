@@ -1847,10 +1847,16 @@
   // `order`: one entry per sheet, in the new order, each { from: n } (the
   // sheet as it was) or { strokes, images } (a copy: new ids and pictures).
   // Resolves to what undo needs (unarrange).
-  function arrange(order) {
+  // The sheets as they are, with their pictures: what unarrange puts back.
+  function sheetsNow() {
     if (!clip) return null;
     const before = { pages: copyOf(clip.pages), images: {} };
     for (const list of Object.values(before.pages)) for (const f of pictureOf(list)) if (imgs.has(f)) before.images[f] = imgs.get(f);
+    return before;
+  }
+  function arrange(order) {
+    if (!clip) return null;
+    const before = sheetsNow();
     const old = clip.pages, pages = {};
     order.forEach((o, i) => {
       let list;
@@ -1951,7 +1957,7 @@
     set onMark(f) { onMark = f; },
     set noteLabel(f) { noteLabel = f; },
     set blockStore(f) { blockStore = f; },
-    snapshot, restore, backKind, sheetCopy, arrange, unarrange, setBack, setPicture, relayer, backsDone, isBack,
+    snapshot, restore, backKind, sheetCopy, sheetsNow, arrange, unarrange, setBack, setPicture, relayer, backsDone, isBack,
     fromPhone, eraseFrom, get nat() { return nat; },
     get on() { return on; },
     get lastStroke() { return lastStroke; },

@@ -3536,6 +3536,8 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .pv-count { flex: 1; margin: 0; font: 400 var(--fs-title, 1.5rem)/1.2 var(--sans); color: var(--ink); text-align: start; }
 .pv-count strong { font-weight: 700; }
 .pv-of { color: var(--muted); }
+/* Nothing to undo yet: greyed out, and it can't be pressed. */
+.pv-undo:disabled { opacity: .35; cursor: default; pointer-events: none; }
 .pv-menu { position: absolute; inset-inline-end: var(--s-3); top: 100%; min-width: 12rem; z-index: 3; box-shadow: 0 8px 24px var(--shadow); background: var(--surface); }
 .pv-list { list-style: none; margin: 0; padding: var(--s-2) var(--s-4) var(--s-5); display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--s-4); justify-items: center; }
 .pv-item { width: min(100%, 22rem); }
@@ -3552,11 +3554,14 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .pv-bar[hidden] { display: none; }
 .pv-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-1); }
 .pv-tools .tile-btn { min-width: 0; }
-@media (min-width: 560px) { .pv-tools { grid-template-columns: repeat(6, 1fr); } }
+@media (min-width: 560px) { .pv-tools { grid-template-columns: repeat(7, 1fr); } }
+.pv-list.moving .pv-item.on { opacity: .45; }
+.pv-spot { display: block; width: 100%; min-height: 44px; margin-top: var(--s-2); padding: 0 var(--s-3); border: 1.5px dashed var(--accent); border-radius: var(--r-full); background: var(--bg); color: var(--accent); font: 600 var(--fs-label)/1 var(--sans); }
 .pv-tools .tile-btn:disabled { opacity: .4; }
 .pv-ask { margin: 0 0 var(--s-2); font-weight: 600; }
 .pv-choices { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pv-choice { min-height: 44px; padding: 0 var(--s-4); border: 1px solid var(--line); border-radius: var(--r-full); background: var(--bg); color: var(--ink); font: inherit; }
+.pv-choice[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pv-choice.quiet { border-color: transparent; color: var(--muted); }
 #readingSheet[data-kind="pageview"][hidden], .reader #readingSheet[data-kind="pageview"][hidden] { display: none; }
 
