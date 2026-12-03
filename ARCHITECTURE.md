@@ -1371,6 +1371,9 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- A background on an inline element (Narrate's lit `.co-run`) is drawn line by
+  line over the line above wherever the font is taller than the line height.
+  Light inline blocks with a `::highlight` (`co-lit`), not a background.
 - Narrate's reading place with the page off screen (clip closed, phone locked)
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's
