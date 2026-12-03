@@ -2,6 +2,13 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.74.1] - 2026-12-03
+
+### Fixed
+- A library Waypage can't read when it opens (seen once right after an update) no longer shows as empty: it tries again, and if it still can't, it says so and changes nothing. Sync also stops before deleting a big share of your clips from every device, and asks: Get them back, or Delete them everywhere.
+- Narrate on the Continue reading card now starts narrating: a tap on it only opened the clip. In a big book still opening, it waits for the whole book and then reads on from your place, instead of stopping after a few chapters.
+- Narrate: on a book whose paragraphs are separated by line breaks, the background behind the paragraph being read no longer covers the bottom of the line above.
+
 ## [1.74.0] - 2026-12-03
 
 ### Added
