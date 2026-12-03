@@ -2,6 +2,19 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.74.0] - 2026-12-03
+
+### Added
+- Drawn highlights take a note: in Draw, Select a highlighter stroke and tap Add a note. It gets a colour, a note and tags like a highlight, its own row in Highlights, and opens with a tap while reading.
+- Page view's ⋯ menu has Background for new pages: pick Blank, Lines or Squares for the pages a note adds from now on. The pages already there keep theirs.
+- Page view can move pages: select them, tap Move, then Move here under a page (or To the start). Their drawings go with them, and Undo puts them back.
+- A note's top bar has a Page view button, and Page view has an Undo button that takes back the last Move, Paste, Delete or Background (the Moved and Deleted messages no longer carry Undo).
+
+### Fixed
+- While Narrate reads, the time left at the bottom of the reader now counts at the voice's pace and speed, the same way the phone's player, Bluetooth and Android Auto do. Before, it counted at your reading pace, so it could show half the time or less.
+- In a note shown as Pages, tapping a sheet in Page view now goes straight to it. Before, the page could stop half-way between two sheets, or later taps turned to the wrong sheet until you left the note and came back.
+- Narrate with Piper's UK English voice (Cori) no longer mumbles on a sentence of one or two words, like "The Premas." or "Yes." at the end of a paragraph.
+
 ## [1.73.1] - 2026-11-30
 
 ### Changed
