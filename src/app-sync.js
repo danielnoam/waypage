@@ -68,6 +68,32 @@ function syncOldSheet() {
         el("span", { class: "choice-text" }, el("span", { class: "choice-label warn" }, t("Sync anyway")),
           el("span", { class: "choice-note" }, t("Until Waypage is closed. Changes from your newer devices may be lost."))))));
 }
+// Many clips missing here that GitHub still has (2026-12, sync.js
+// guardMissing): sync stops and asks, once a run on its own.
+let syncMissing = null, syncMissingAsked = false;
+function askSyncMissing(e, quiet) {
+  syncMissing = e;
+  if (quiet && syncMissingAsked) return;
+  syncMissingAsked = true;
+  if (!state.menu) openMenu("syncMissing");
+}
+MENUS.syncMissing = { label: t("Sync"), build: () => syncMissingSheet() };
+function syncMissingSheet() {
+  const e = syncMissing || { ids: [] };
+  const n = e.ids.length;
+  const go = (fn) => async () => { await back(); fn(); };
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title" }, tn(n, "1 clip is missing here", "{n} clips are missing here")),
+      el("p", { class: "meta" }, t("Your synced library has them, but this device doesn't. Sync stopped so they aren't deleted from your other devices."))),
+    el("div", { class: "group" },
+      el("button", { class: "row", type: "button", onclick: go(() => { C.sync.restoreMissing(e.ids); syncMissingAsked = false; syncNow(false); }) },
+        el("span", { class: "choice-text" }, el("span", { class: "choice-label accent" }, t("Get them back")),
+          el("span", { class: "choice-note" }, t("Brings them back from your synced library.")))),
+      el("button", { class: "row", type: "button", onclick: go(() => { C.sync.dropMissing = n; syncMissingAsked = false; syncNow(false); }) },
+        el("span", { class: "choice-text" }, el("span", { class: "choice-label warn" }, t("Delete them everywhere")),
+          el("span", { class: "choice-note" }, t("Only if you deleted them on this device yourself."))))));
+}
 async function updateForSync() {
   if (!C.platform.native) {
     try {
@@ -152,6 +178,7 @@ async function syncNow(quiet = true) {
   } catch (e) {
     if (!joined) unsynced = unsynced || sending;
     if (e instanceof C.sync.TooOld) askSyncUpdate(e, quiet);
+    else if (e instanceof C.sync.Missing) askSyncMissing(e, quiet);
     else if (!quiet) toast(C.sync.last.error || t("Sync stopped. Try again."));
   }
   if (joined && unsynced) return syncNow(quiet);
