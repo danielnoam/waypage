@@ -151,20 +151,42 @@
   // On a phone the index is fetched from the library's own address
   // (1.28.3), as a card's preview is: read over the plugin bridge, three
   // thousand clips went through two more copies of the text on the way.
+  // A library.json that is there but can't be read (2026-12) is never
+  // taken for an empty library: read as [] after an update, sync took
+  // every clip for deleted here and began deleting them everywhere. Tried
+  // a few times; then `problem` says so, sync stops on it, and nothing
+  // writes library.json over the clips until Waypage opens again.
+  let unread = false;
+  const isMissing = (e) => /not exist|no such|not found|missing|ENOENT/i.test(String((e && e.message) || e));
   async function readIndex() {
     if (FS()) {
-      if (dataUrl) {
+      let why = null;
+      for (let tries = 0; tries < 3; tries++) {
+        if (tries) await new Promise((go) => setTimeout(go, 500 * tries));
+        if (dataUrl) {
+          try {
+            const res = await fetch(dataUrl + "library.json", { cache: "no-store" });
+            if (res.ok) {
+              const got = await res.json();
+              if (Array.isArray(got)) return got;
+            }
+          } catch (e) { /* the bridge below */ }
+        }
         try {
-          const res = await fetch(dataUrl + "library.json", { cache: "no-store" });
-          if (res.ok) {
-            const got = await res.json();
-            if (Array.isArray(got)) return got;
-          }
-        } catch (e) { /* the bridge below */ }
+          const got = JSON.parse(await (await B()).read("library.json"));
+          if (Array.isArray(got)) return got;
+          why = new Error("library.json isn't a list");
+        } catch (e) {
+          why = e;
+          // Not there at all: a new library (or a place `problem` already names).
+          if (isMissing(e) || problem) return [];
+        }
       }
-      try {
-        return JSON.parse(await (await B()).read("library.json"));
-      } catch (e) { return []; }
+      try { await (await B()).stat("library.json"); } catch (e) { if (isMissing(e)) return []; }
+      unread = true;
+      problem = t("Waypage couldn't read your library, so nothing was changed and sync is off. Close Waypage and open it again.");
+      console.error("library.json unreadable", why);
+      return [];
     }
     try {
       const text = await idbDo("readonly", (s) => s.get(IDB_INDEX));
@@ -190,6 +212,7 @@
     return next;
   }
   async function writeIndexText(text) {
+    if (unread) throw new Error(problem);
     if (FS()) {
       await (await B()).write("library.json", text, true);
       return;
@@ -781,6 +804,7 @@
   // onProgress(done, total). Resolves to the joined index.
   async function moveTo(next, onProgress) {
     await ready;
+    if (unread) throw new Error(problem);
     let open;
     const turn = gate.then(() => new Promise((done) => { open = done; }));
     const before = gate;

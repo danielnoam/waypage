@@ -513,6 +513,38 @@
     e.app = doc && typeof doc.app === "string" ? doc.app.slice(0, 20) : "";
     throw e;
   }
+  // ---- Many clips missing here (2026-12) ----
+  // A library read as empty (an unreadable library.json after an update,
+  // 1.74.0) looked to the merge like every clip deleted on this device, and
+  // the sync began deleting them from GitHub and so from every device. Now
+  // a sync where a big share of what this device last synced is missing
+  // here, and GitHub still has it, stops before anything goes up and asks:
+  // get them back from GitHub (`restore`: they leave the base, so the merge
+  // reads them as new there), or delete them everywhere (`dropMissing`,
+  // for the next run only).
+  class Missing extends SyncError {}
+  let dropOk = 0;
+  const tooManyMissing = (n, of) => n >= 100 || (n >= 10 && n * 4 >= of);
+  function guardMissing(baseDoc, before, waiting, remoteDoc, merged, ours) {
+    if (!baseDoc || !remoteDoc) return;
+    const base = (baseDoc.pages || []).filter(ours);
+    const here = new Set(before.map((p) => p.id)), there = new Set(remoteDoc.pages.map((p) => p.id));
+    const ids = base.map((p) => p.id).filter((id) => !here.has(id) && !waiting.includes(id) && there.has(id) && merged.deleted[id]);
+    if (!tooManyMissing(ids.length, base.length)) return;
+    if (dropOk && dropOk >= ids.length) { dropOk = 0; return; }
+    const e = new Missing(t("Sync stopped: {n} clips are missing on this device.", { n: ids.length }));
+    e.ids = ids;
+    e.here = here.size;
+    throw e;
+  }
+  function restoreMissing(ids) {
+    const gone = new Set(ids || []);
+    const b = load(BASE_KEY, null);
+    if (!b || !gone.size) return;
+    b.pages = (b.pages || []).filter((p) => !gone.has(p.id));
+    keep(BASE_KEY, b);
+  }
+
   function stamp(doc, raw) {
     const had = formatOf(raw);
     const out = { ...doc, format: Math.max(FORMAT, had) };
@@ -1498,6 +1530,8 @@
         remote ? { ...remote.data, pages: remote.data.pages.filter(ours) } : null, waiting, feedsHere, getSeen ? getSeen() : 0, Date.now(), sameUrl, urlKey);
       merged = got.merged;
       const remoteDoc = got.remoteDoc;
+      // Many clips gone here at once, that GitHub still has, stop it first.
+      if (!noClips) guardMissing(baseDoc, before, waiting, remoteDoc, merged, ours);
       const outside = outsideHere ? mergeOutside(baseDoc && baseDoc.outside, outsideHere, remoteDoc && remoteDoc.outside) : remoteDoc && remoteDoc.outside;
       if (outside && Object.keys(outside).length) merged.outside = outside;
       // What isn't synced here goes back in as GitHub has it.
@@ -2100,7 +2134,7 @@
     NOTE_MAX: NOTE_BASE_MAX,
     // A note whose PDF is over the cap stays on its device (2026-11).
     tooBig: (p) => !!(p && p.note && (p.noteBytes || 0) > NOTE_BASE_MAX),
-    FORMAT, TooOld, formatOf,
+    FORMAT, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
     // Sync anyway (2026-11): this run of the app syncs a library of that format.
     set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
     merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
