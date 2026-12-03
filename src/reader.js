@@ -1183,12 +1183,33 @@
     // afresh, so the one being read lights up and comes into view.
     if (!blocks.length && doc && i >= 0) readable();
     const was = lit;
-    if (lit) lit.classList.remove("co-speaking");
+    if (lit) lit.classList.remove("co-speaking", "co-inline", "co-painted");
+    litLines(null);
     lit = blocks[i] ? blocks[i].el : null;
     if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
+    if (frame.contentWindow.getComputedStyle(lit).display === "inline") {
+      lit.classList.add("co-inline");
+      if (litLines(lit)) lit.classList.add("co-painted");
+    }
     if (!stillHeld) follow();
+  }
+  // A block that's only words between line breaks (wrapLoose's .co-run,
+  // most of some books) is inline: its background, drawn line by line,
+  // covered the bottom of the line above wherever the font is taller than
+  // the line. A ::highlight is drawn under all the words instead.
+  function litLines(el) {
+    const w = frame && frame.contentWindow;
+    const hl = w && w.CSS && w.CSS.highlights && w.Highlight ? w.CSS.highlights : null;
+    if (!hl) return false;
+    if (!el) { hl.delete("co-lit"); return false; }
+    const r = el.ownerDocument.createRange();
+    r.selectNodeContents(el);
+    const h = new w.Highlight(r);
+    h.priority = -1;
+    hl.set("co-lit", h);
+    return true;
   }
   // In the small window outside the app the page is laid out at the
   // window's width, many times longer: following the voice there left
