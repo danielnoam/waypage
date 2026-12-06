@@ -384,9 +384,15 @@
       // Wikisource work's subpages): no guessing from the page's links.
       if (site.ownChapters) return { title: readTitle(doc), links: [], cover, page: url, siteTags, status };
     }
-    let links = widen(pickChapters(linkGroups(doc, at)), doc, at);
-    if (links.length) links = await laterPages(doc, at, links);
-    else if (!led) {
+    // Two modes, one after the other. This page: every chapter link on the
+    // link given. The page buttons: the list's other pages, by their links
+    // or, where they are buttons a script answers, drawn and clicked
+    // through in the hidden browser.
+    let links = chaptersOnPage(doc, at);
+    const archived = await archiveChapters(doc, at, opts);
+    if (archived.length > links.length) links = archived;
+    else links = await chaptersAcrossPages(doc, at, links, opts);
+    if (!links.length && !led) {
       const toc = contentsLink(doc, at);
       if (toc) {
         try {
@@ -461,9 +467,9 @@
     return null;
   }
 
-  // A chapter list split over pages (?page=2, /page/2/): each later page
-  // read in turn, up to TOC_PAGES, by its Next link in the page's
-  // pagination or rel="next". Newest-first lists keep reading order.
+  // A chapter list split over pages (?page=2, /page/2/): the address of
+  // its next page, from the Next link in the page's pagination or
+  // rel="next"; null when there's none. A list is read to TOC_PAGES at most.
   const TOC_PAGES = 40;
   const NEXT_TEXT = /^(?:next(?: page)?|more|older|›|»|>|→)\s*[›»>→]?$/i;
   function nextListPage(doc, at) {
@@ -485,21 +491,70 @@
     }
     return null;
   }
-  async function laterPages(doc, at, links) {
-    const seen = new Set([at.split("#")[0]]);
-    const urls = new Set(links.map((l) => l.url));
-    let pages = [links];
-    for (let next = nextListPage(doc, at); next && !seen.has(next) && seen.size < TOC_PAGES;) {
-      seen.add(next);
-      let res;
-      try { res = await get(next); } catch (e) { break; }
-      const d = parse(res.text, res.url || next);
-      const more = widen(pickChapters(linkGroups(d, res.url || next)), d, res.url || next).filter((l) => !urls.has(l.url));
-      if (!more.length) break;
-      more.forEach((l) => urls.add(l.url));
-      pages.push(more);
-      next = nextListPage(d, res.url || next);
+  // The NovelFull family (readnovelfull, novelbin, novelfull and their
+  // mirrors) serves a title page with its first 30 chapters or none, and its
+  // script swaps the chapter tab's #chapter-archive for the whole list from
+  // /ajax/chapter-archive?novelId=<the page's data-novel-id> (a number on
+  // readnovelfull, the slug on novelbin). Read here the same way. novelbin
+  // puts that list's rows in a <template> its script copies out, so
+  // templates are opened before the links are read. [] when the page isn't
+  // one of them or the answer has no chapters.
+  async function archiveChapters(doc, at, opts = {}) {
+    const holder = doc.querySelector("#chapter-archive, #list-chapter");
+    const idEl = doc.querySelector("[data-novel-id]");
+    const id = idEl && idEl.getAttribute("data-novel-id").trim();
+    if (!holder || !id) return [];
+    if (opts.onProgress) opts.onProgress({ text: t("Reading the whole chapter list"), share: null });
+    let res;
+    try { res = await get(new URL("/ajax/chapter-archive?novelId=" + encodeURIComponent(id), at).href); } catch (e) { return []; }
+    const d = parse(res.text, at);
+    for (const tpl of [...d.querySelectorAll("template")]) tpl.replaceWith(tpl.content);
+    return chaptersOnPage(d, at);
+  }
+
+  // Mode 1, this page: the chapter links on the page given.
+  function chaptersOnPage(doc, at) {
+    return widen(pickChapters(linkGroups(doc, at)), doc, at);
+  }
+
+  // The list's pager: `next`, the address of its next page when that is a
+  // link; `button`, true when it is a control with no address of its own
+  // (a <button>, href="#" or "javascript:"), which only the page's script
+  // answers; `total`, the highest page number it shows (no total: a pager
+  // shows a few numbers around the page on show). A pager must share a
+  // block with the chapters, short of the whole page, so a comments
+  // section's pager isn't taken for the list's.
+  const PAGER = '[class*="pag" i], [id*="pag" i], nav, [role=navigation]';
+  const controlText = (n) => n.textContent.replace(/\s+/g, " ").trim();
+  const isOff = (n) => n.disabled || n.getAttribute("aria-disabled") === "true" || /(^|\s)disabled(\s|$)/i.test(n.className || "") ||
+    !!(n.parentElement && n.parentElement.tagName === "LI" && /(^|\s)disabled(\s|$)/i.test(n.parentElement.className || ""));
+  function pagerOf(doc, at, links) {
+    const out = { next: nextListPage(doc, at), button: false, total: 0 };
+    const first = links && links[0] && links[0].a;
+    const near = (box) => {
+      if (!first) return true;
+      let up = box;
+      while (up && !up.contains(first)) up = up.parentElement;
+      return !!up && up !== doc.body && up !== doc.documentElement;
+    };
+    for (const box of doc.querySelectorAll("body " + PAGER.split(", ").join(", body "))) {
+      if (!near(box) || (first && box.contains(first))) continue;
+      for (const n of box.querySelectorAll("a, button, [role=button]")) {
+        const text = controlText(n);
+        if (/^\d{1,4}$/.test(text)) out.total = Math.max(out.total, Number(text));
+        if (isOff(n)) continue;
+        const href = (n.getAttribute("href") || "").trim();
+        const bare = n.tagName !== "A" || !href || href === "#" || /^javascript:/i.test(href);
+        if (!bare) continue;
+        if (NEXT_TEXT.test(text) || /next/i.test(n.getAttribute("aria-label") || "") || /^\d{1,4}$/.test(text)) out.button = true;
+      }
     }
+    return out;
+  }
+
+  // A page's list in the order the site reads it: pages whose first
+  // chapter numbers go down (newest first) are turned around.
+  function pageOrder(pages) {
     if (pages.length > 1) {
       const first = (list) => list.map((l) => chapterNumber(l.text, l.url)).find((n) => n != null);
       const a = first(pages[0]), b = first(pages[1]);
@@ -508,11 +563,167 @@
     return pages.flat();
   }
 
+  // Mode 2, the page buttons: the chapters of the list's other pages, read
+  // by their links where the pager has them, else drawn in the hidden
+  // browser and clicked through (Android; nothing more is read without it).
+  // A list the page's script builds (no chapter links in the page as
+  // fetched) is drawn too when it has a pager of buttons.
+  async function chaptersAcrossPages(doc, at, links, opts = {}) {
+    const pager = pagerOf(doc, at, links);
+    if (links.length && pager.next) return linkedPages(doc, at, links, pager, opts);
+    if (pager.button && C.platform.canRender) {
+      const drawn = await drawnPages(at, links, pager, opts);
+      if (drawn.length > links.length) return drawn;
+    }
+    return links;
+  }
+
+  const pageNote = (n, total, count) => total >= n
+    ? t("Reading the list's page {page} of about {pages}, {n} chapters", { page: n, pages: total, n: count })
+    : t("Reading the list's page {page}, {n} chapters", { page: n, n: count });
+  const pageShare = (n, total) => Math.min(0.95, total >= n ? n / total : 1 - 1 / (n + 1));
+
+  // The list over pages by their links (?page=2, /page/2/), each read in
+  // turn by its Next link, up to TOC_PAGES; Stop keeps what was read.
+  async function linkedPages(doc, at, links, pager, opts) {
+    const seen = new Set([at.split("#")[0]]);
+    const urls = new Set(links.map((l) => l.url));
+    const pages = [links];
+    let total = pager.total;
+    for (let next = pager.next; next && !seen.has(next) && seen.size < TOC_PAGES;) {
+      if (opts.signal && opts.signal.stopped) break;
+      seen.add(next);
+      if (opts.onProgress) opts.onProgress({ text: pageNote(seen.size, total, urls.size), share: pageShare(seen.size, total) });
+      let res;
+      try { res = await get(next); } catch (e) { break; }
+      if (opts.signal && opts.signal.stopped) break;
+      const d = parse(res.text, res.url || next);
+      const more = chaptersOnPage(d, res.url || next).filter((l) => !urls.has(l.url));
+      if (!more.length) break;
+      more.forEach((l) => urls.add(l.url));
+      pages.push(more);
+      total = Math.max(total, pagerOf(d, res.url || next, more).total);
+      next = nextListPage(d, res.url || next);
+    }
+    return pageOrder(pages);
+  }
+
+  // The selector of the block holding every one of `els` (an id where it
+  // has one, else its place under the body by tag), "" when that is the
+  // body itself.
+  function blockSelector(els) {
+    let box = els[0] && els[0].parentElement;
+    while (box && !els.every((a) => box.contains(a))) box = box.parentElement;
+    const parts = [];
+    for (let n = box; n && n.tagName !== "BODY" && n.tagName !== "HTML"; n = n.parentElement) {
+      if (n.id && /^[A-Za-z][\w-]*$/.test(n.id)) { parts.unshift("#" + n.id); return parts.join(" > "); }
+      let i = 1;
+      for (let s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === n.tagName) i++;
+      parts.unshift(n.tagName.toLowerCase() + ":nth-of-type(" + i + ")");
+    }
+    return parts.length ? "body > " + parts.join(" > ") : "";
+  }
+
+  // The list over pages of buttons, drawn in the hidden browser and
+  // clicked through by PAGER_WALK; each page's list is read as mode 1
+  // reads a page. Stop keeps what was read.
+  async function drawnPages(at, links, pager, opts) {
+    const signal = opts.signal;
+    const o = { list: blockSelector(links.map((l) => l.a).filter(Boolean)), pages: TOC_PAGES, settle: 8000, run: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+    const d = await C.platform.render(at, {
+      collect: "(" + PAGER_WALK.toString() + ")(" + JSON.stringify(o) + ")",
+      maxMs: 180000,
+      onProgress: opts.onProgress ? (e) => opts.onProgress({ text: e.done ? pageNote(e.n, e.n, e.count || 0) : pageNote((e.n || 0) + 1, pager.total, e.count || 0), share: pageShare((e.n || 0) + 1, pager.total) }) : null,
+      onId: signal ? (id) => { signal.current = id; } : null,
+    });
+    let got = null;
+    try { got = d && d.collected ? JSON.parse(d.collected) : null; } catch (e) { got = null; }
+    if (!got || !Array.isArray(got.pages)) return links;
+    const urls = new Set(), pages = [];
+    for (const html of got.pages) {
+      const page = parse("<!doctype html><html><body>" + String(html) + "</body></html>", at);
+      const more = chaptersOnPage(page, at).filter((l) => !urls.has(l.url));
+      if (!more.length) continue;
+      more.forEach((l) => urls.add(l.url));
+      pages.push(more);
+    }
+    return pageOrder(pages);
+  }
+
+  // Runs in the hidden browser, every 400 ms (PageRender `collect`): keeps
+  // the list's block (`list`, a selector; the body when it's "" or gone)
+  // each time it shows a new page of links, then clicks the pager's Next
+  // (a control worded Next, ›, »…, else the number after the page on
+  // show) by script. Done when there is no Next or it is turned off, when
+  // the list stays the same `settle` ms after a click, or after `pages`
+  // pages. What it kept is in sessionStorage too, so a click that loads a
+  // new address carries on. Pages go to window.__wpOut as { pages, done };
+  // the reply says { done, n (pages kept), count (links seen), wait }.
+  function PAGER_WALK(o) {
+    var K = "__wpP", S, now = Date.now();
+    try { S = JSON.parse(sessionStorage.getItem(K) || "null"); } catch (e) { S = null; }
+    if (S && S.run !== o.run) S = null;
+    S = S || (window.__wpP && window.__wpP.run === o.run ? window.__wpP : null) || { run: o.run, pages: [], sig: "", clicked: 0, count: 0, done: false };
+    window.__wpP = S;
+    var out = function (done) {
+      S.done = S.done || done;
+      try { sessionStorage.setItem(K, JSON.stringify(S)); } catch (e) { /* kept in the page only */ }
+      window.__wpOut = JSON.stringify({ pages: S.pages, done: S.done });
+      return JSON.stringify({ done: S.done, n: S.pages.length, count: S.count, wait: 0 });
+    };
+    if (S.done) return out(true);
+    var box = (o.list && document.querySelector(o.list)) || document.body;
+    var links = [].filter.call(box.querySelectorAll("a[href]"), function (a) { var c = a.closest("nav, header, footer, aside, [role=navigation]"); return !(c && c !== box && box.contains(c)) && !/^(#|javascript:)/i.test(a.getAttribute("href") || ""); });
+    var sig = links.map(function (a) { return a.href; }).join("\n");
+    if (!links.length) return out(false);
+    if (sig !== S.sig) {
+      S.sig = sig;
+      S.clicked = 0;
+      S.count += links.length;
+      var copy = box.cloneNode(true);
+      [].forEach.call(copy.querySelectorAll("script, style, noscript, template, svg, img, iframe"), function (n) { n.remove(); });
+      S.pages.push(box === document.body ? copy.innerHTML : copy.outerHTML);
+    } else if (S.clicked) {
+      return out(now - S.clicked > (o.settle || 8000));
+    }
+    if (S.pages.length >= (o.pages || 40)) return out(true);
+    var off = function (n) {
+      var p = n.parentElement;
+      return n.disabled || n.getAttribute("aria-disabled") === "true" || /(^|\s)disabled(\s|$)/i.test(n.className || "") || !!(p && p.tagName === "LI" && /(^|\s)disabled(\s|$)/i.test(p.className || ""));
+    };
+    var words = /^(?:next(?: page)?|more|older|›|»|>|→)\s*[›»>→]?$/i;
+    var controls = [];
+    [].forEach.call(document.querySelectorAll('[class*="pag" i], [id*="pag" i], nav, [role=navigation]'), function (p) {
+      if (p.contains(box) && p !== box) return;
+      [].forEach.call(p.querySelectorAll("a, button, [role=button]"), function (n) { if (controls.indexOf(n) < 0) controls.push(n); });
+    });
+    var text = function (n) { return n.textContent.replace(/\s+/g, " ").trim(); };
+    var next = controls.filter(function (n) { return words.test(text(n)) || /next/i.test(n.getAttribute("aria-label") || ""); })[0];
+    if (!next) {
+      var cur = controls.filter(function (n) {
+        var c = n.closest("li") || n;
+        return /^\d+$/.test(text(n)) && (n.getAttribute("aria-current") || /(^|\s)(active|current|selected|is-active)(\s|$)/i.test(n.className + " " + c.className) || n.disabled);
+      })[0];
+      var at = cur ? parseInt(text(cur), 10) : S.pages.length;
+      next = controls.filter(function (n) { return text(n) === String(at + 1); })[0];
+    }
+    if (!next || off(next)) return out(true);
+    S.clicked = now;
+    next.click();
+    return out(false);
+  }
+
   // A contents page whose chapters have names and no numbers: the
   // longest run of links alike in shape outside the site's menus: six
   // different addresses at least (not one page by its queries), all under
   // the same first folder of the site.
   function namedChapters(doc, at) {
+    // On a story's own page, two folders down or more (/novel-book/a-tale),
+    // its chapters sit under it or carry its name: a run of tag or genre
+    // links (/tag/academy) isn't its chapters.
+    const own = new URL(at).pathname.replace(/\/+$/, "");
+    const slug = own.split("/").length > 2 ? own.split("/").pop().replace(/\.html?$/i, "") : "";
+    const mine = (path) => !slug || path.startsWith(own.replace(/\.html?$/i, "") + "/") || path.split("/").includes(slug);
     let best = [];
     for (const g of linkGroups(doc, at)) {
       if (g.chrome === undefined || g.chrome || g.length < 6 || g.length <= best.length) continue;
@@ -520,7 +731,7 @@
       const links = g.filter((l) => !seen.has(l.url) && seen.add(l.url));
       const paths = links.map((l) => new URL(l.url).pathname);
       const firsts = new Set(paths.map((x) => x.split("/")[1] || ""));
-      if (new Set(paths).size >= 6 && firsts.size === 1 && !firsts.has("")) best = links;
+      if (new Set(paths).size >= 6 && firsts.size === 1 && !firsts.has("") && paths.every(mine)) best = links;
     }
     return best;
   }
@@ -1378,6 +1589,24 @@
           series: text(doc.querySelector(".chp_byline a, .wi_fic_title, div.fic_title")),
           byline: text(doc.querySelector(".auth_name_fic")),
         };
+      },
+    },
+    {
+      name: "NovelCodex",
+      host: /(^|\.)novelcodex\.org$/i,
+      // A novel's page (/novel/<slug>) is drawn by its script and holds no
+      // chapter links; the site's own list, /api/chapters/<slug>?v=2, is
+      // { start, nums, titles }, chapter n read at /novel/<slug>/read/n.
+      async contents(doc, url) {
+        const m = new URL(url).pathname.match(/^\/novel\/([^/]+)\/?$/);
+        if (!m) return null;
+        let data = null;
+        try { data = (await getJson(new URL("/api/chapters/" + m[1] + "?v=2", url).href)).data; } catch (e) { return null; }
+        const titles = data && Array.isArray(data.titles) ? data.titles : [];
+        const links = titles.map((_, i) => (Array.isArray(data.nums) ? data.nums[i] : (Number(data.start) || 1) + i))
+          .filter((n) => Number.isFinite(Number(n)))
+          .map((n) => new URL("/novel/" + m[1] + "/read/" + n, url).href);
+        return links.length ? { title: readTitle(doc), links: uniqueLinks(links) } : null;
       },
     },
     {
@@ -4042,7 +4271,7 @@
   C.save = {
     get compress() { return compress; }, set compress(v) { compress = v !== false; }, compressPictures,
     pageSource, preview, rebuild,
-    save, COMIX_WALK, COMIX_MARK, findArchived, unWayback, tidyMail, mailRule, formatDate, publishedAt, SaveError, ContentsPage, cutShort, findChapters, pageImage, siteIcon, keepCover, siteRule, removeHidden, scriptJson, chapterNumber, pickChapters, comicGroup, isPanel, retryMissing, saveFullImages, setPictures, findNext, creditLine, cleanSaved, savedPageHtml, newId, textDir, isNextText, isPrevText, plainText, replaceText,
+    save, COMIX_WALK, COMIX_MARK, PAGER_WALK, pagerOf, findArchived, unWayback, tidyMail, mailRule, formatDate, publishedAt, SaveError, ContentsPage, cutShort, findChapters, pageImage, siteIcon, keepCover, siteRule, removeHidden, scriptJson, chapterNumber, pickChapters, comicGroup, isPanel, retryMissing, saveFullImages, setPictures, findNext, creditLine, cleanSaved, savedPageHtml, newId, textDir, isNextText, isPrevText, plainText, replaceText,
     wikipediaPage, wikimediaThumb, parseSrcset, pickWidth, youtubeId, vimeoId, extOf, isTrackingPixel, readingMinutes, WORDS_PER_MINUTE, siteName,
   };
 })();

@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><title>A Serial</title></head><body>
+<header><a href="https://serial.example/">Home</a></header>
+<h1>A Serial</h1><p>A blurb about the story.</p>
+<div class="toc">
+<ul id="chapters"><li><a href="https://serial.example/story/chapter-1">Chapter 1: Part 1</a></li><li><a href="https://serial.example/story/chapter-2">Chapter 2: Part 2</a></li><li><a href="https://serial.example/story/chapter-3">Chapter 3: Part 3</a></li><li><a href="https://serial.example/story/chapter-4">Chapter 4: Part 4</a></li><li><a href="https://serial.example/story/chapter-5">Chapter 5: Part 5</a></li><li><a href="https://serial.example/story/chapter-6">Chapter 6: Part 6</a></li><li><a href="https://serial.example/story/chapter-7">Chapter 7: Part 7</a></li><li><a href="https://serial.example/story/chapter-8">Chapter 8: Part 8</a></li><li><a href="https://serial.example/story/chapter-9">Chapter 9: Part 9</a></li><li><a href="https://serial.example/story/chapter-10">Chapter 10: Part 10</a></li></ul>
+<div class="pagination"><button class="prev" disabled>‹</button><button class="num active">1</button><button class="num">2</button><button class="num">3</button><button class="next" aria-label="Next page">›</button></div>
+</div>
+<section class="comments"><a href="https://serial.example/u/1">Ann</a></section>
+<script>
+// The site's own pager: no addresses, the list swapped in a moment after a click.
+var P = [[1,2,3,4,5,6,7,8,9,10],[11,12,13,14,15,16,17,18,19,20],[21,22,23,24,25]], at = 0;
+function li(n) { return '<li><a href="https://serial.example/story/chapter-' + n + '">Chapter ' + n + ': Part ' + n + '</a></li>'; }
+function show(k) {
+  at = k;
+  document.getElementById("chapters").innerHTML = P[k].map(li).join("");
+  document.querySelectorAll(".num").forEach(function (b, i) { b.classList.toggle("active", i === k); });
+  document.querySelector(".next").disabled = k === P.length - 1;
+  document.querySelector(".prev").disabled = k === 0;
+}
+document.querySelector(".next").onclick = function () { setTimeout(function () { show(at + 1); }, 15); };
+document.querySelectorAll(".num").forEach(function (b, i) { b.onclick = function () { setTimeout(function () { show(i); }, 15); }; });
+</script>
+</body></html>
