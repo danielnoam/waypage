@@ -1086,7 +1086,6 @@
   // chapters) is left out of the list, and a saved one that comes back
   // empty says it's locked.
   const WW_API = "https://api2.wuxiaworld.com/wuxiaworld.api.v2.";
-  const WW_FREE = 50; // chapters free when the novel doesn't say how many
   function pbVar(n) { const b = []; while (n >= 128) { b.push((n % 128) | 128); n = Math.floor(n / 128); } b.push(n); return b; }
   function pbStr(field, s) { const v = [...new TextEncoder().encode(s)]; return [...pbVar(field * 8 + 2), ...pbVar(v.length), ...v]; }
   function pbMsg(field, bytes) { return [...pbVar(field * 8 + 2), ...pbVar(bytes.length), ...bytes]; }
