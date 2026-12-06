@@ -2862,7 +2862,7 @@ function zipOf(files) {
         const part = box.querySelector('.rc-part[data-part="draw"]'), sw = part && part.querySelector("input.switch");
         return { has: !!part, on: sw && sw.checked, tabs: [...box.querySelectorAll(".sheet-tabs [role=radio], .sheet-tabs input, .sheet-tabs button")].length };
       });
-      assert.ok(tab.has && tab.on === true && tab.tabs >= 3, JSON.stringify(tab));
+      assert.ok(tab.has && tab.on === true && tab.tabs >= 2, JSON.stringify(tab)); // Layout and Draw: a note's Auto-scroll tab is off by default (2026-12)
       await q.evaluate(() => { const sw = readerSettings().querySelector('.rc-part[data-part="draw"] input.switch'); sw.checked = false; sw.dispatchEvent(new Event("change")); });
       assert.strictEqual(await q.evaluate(() => C.ink.state().shapes), false);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
