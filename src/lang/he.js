@@ -2086,6 +2086,8 @@ Keel.i18n.strings("he", {
   "Suspended": "מושעה",
   "Suspended. Browse the deck to bring it back.": "הושעה. אפשר להחזיר אותו מעיון בחפיסה.",
   "Swipe between clips": "החלקה בין קטעים",
+  "Auto-scroll button": "כפתור גלילה אוטומטית",
+  "In the bar, with its own settings in Aa": "בסרגל, עם הגדרות משלו ב-Aa",
   "Switch this PDF to Show as text, in ⋯, to narrate it.": "כדי להקריא את ה-PDF הזה, מעבירים אותו ל״הצגה כטקסט״, ב-⋯.",
   "Sync": "סנכרון",
   "sync devices token": "sync devices token סנכרון מכשירים אסימון",
