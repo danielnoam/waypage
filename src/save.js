@@ -384,7 +384,9 @@
     // or, where they are buttons a script answers, drawn and clicked
     // through in the hidden browser.
     let links = chaptersOnPage(doc, at);
-    links = await chaptersAcrossPages(doc, at, links, opts);
+    const archived = await archiveChapters(doc, at, opts);
+    if (archived.length > links.length) links = archived;
+    else links = await chaptersAcrossPages(doc, at, links, opts);
     if (!links.length && !led) {
       const toc = contentsLink(doc, at);
       if (toc) {
@@ -484,6 +486,27 @@
     }
     return null;
   }
+  // The NovelFull family (readnovelfull, novelbin, novelfull and their
+  // mirrors) serves a title page with its first 30 chapters or none, and its
+  // script swaps the chapter tab's #chapter-archive for the whole list from
+  // /ajax/chapter-archive?novelId=<the page's data-novel-id> (a number on
+  // readnovelfull, the slug on novelbin). Read here the same way. novelbin
+  // puts that list's rows in a <template> its script copies out, so
+  // templates are opened before the links are read. [] when the page isn't
+  // one of them or the answer has no chapters.
+  async function archiveChapters(doc, at, opts = {}) {
+    const holder = doc.querySelector("#chapter-archive, #list-chapter");
+    const idEl = doc.querySelector("[data-novel-id]");
+    const id = idEl && idEl.getAttribute("data-novel-id").trim();
+    if (!holder || !id) return [];
+    if (opts.onProgress) opts.onProgress({ text: t("Reading the whole chapter list"), share: null });
+    let res;
+    try { res = await get(new URL("/ajax/chapter-archive?novelId=" + encodeURIComponent(id), at).href); } catch (e) { return []; }
+    const d = parse(res.text, at);
+    for (const tpl of [...d.querySelectorAll("template")]) tpl.replaceWith(tpl.content);
+    return chaptersOnPage(d, at);
+  }
+
   // Mode 1, this page: the chapter links on the page given.
   function chaptersOnPage(doc, at) {
     return widen(pickChapters(linkGroups(doc, at)), doc, at);
@@ -690,6 +713,12 @@
   // different addresses at least (not one page by its queries), all under
   // the same first folder of the site.
   function namedChapters(doc, at) {
+    // On a story's own page, two folders down or more (/novel-book/a-tale),
+    // its chapters sit under it or carry its name: a run of tag or genre
+    // links (/tag/academy) isn't its chapters.
+    const own = new URL(at).pathname.replace(/\/+$/, "");
+    const slug = own.split("/").length > 2 ? own.split("/").pop().replace(/\.html?$/i, "") : "";
+    const mine = (path) => !slug || path.startsWith(own.replace(/\.html?$/i, "") + "/") || path.split("/").includes(slug);
     let best = [];
     for (const g of linkGroups(doc, at)) {
       if (g.chrome === undefined || g.chrome || g.length < 6 || g.length <= best.length) continue;
@@ -697,7 +726,7 @@
       const links = g.filter((l) => !seen.has(l.url) && seen.add(l.url));
       const paths = links.map((l) => new URL(l.url).pathname);
       const firsts = new Set(paths.map((x) => x.split("/")[1] || ""));
-      if (new Set(paths).size >= 6 && firsts.size === 1 && !firsts.has("")) best = links;
+      if (new Set(paths).size >= 6 && firsts.size === 1 && !firsts.has("") && paths.every(mine)) best = links;
     }
     return best;
   }
@@ -1401,6 +1430,24 @@
           series: text(doc.querySelector(".chp_byline a, .wi_fic_title, div.fic_title")),
           byline: text(doc.querySelector(".auth_name_fic")),
         };
+      },
+    },
+    {
+      name: "NovelCodex",
+      host: /(^|\.)novelcodex\.org$/i,
+      // A novel's page (/novel/<slug>) is drawn by its script and holds no
+      // chapter links; the site's own list, /api/chapters/<slug>?v=2, is
+      // { start, nums, titles }, chapter n read at /novel/<slug>/read/n.
+      async contents(doc, url) {
+        const m = new URL(url).pathname.match(/^\/novel\/([^/]+)\/?$/);
+        if (!m) return null;
+        let data = null;
+        try { data = (await getJson(new URL("/api/chapters/" + m[1] + "?v=2", url).href)).data; } catch (e) { return null; }
+        const titles = data && Array.isArray(data.titles) ? data.titles : [];
+        const links = titles.map((_, i) => (Array.isArray(data.nums) ? data.nums[i] : (Number(data.start) || 1) + i))
+          .filter((n) => Number.isFinite(Number(n)))
+          .map((n) => new URL("/novel/" + m[1] + "/read/" + n, url).href);
+        return links.length ? { title: readTitle(doc), links: uniqueLinks(links) } : null;
       },
     },
     {

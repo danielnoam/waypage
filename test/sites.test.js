@@ -478,6 +478,50 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
       assert.strictEqual(asked.length, 3, "each page once");
     });
 
+    // The NovelFull family: the title page holds the first 30 chapters
+    // (readnovelfull) or none (novelbin, a <template> its script copies
+    // out), and the whole list comes from /ajax/chapter-archive.
+    // Saved from the sites (2026-12), the lists cut to 40 and the last 3.
+    const NOVEL = "mmorpg-rebirth-as-an-alchemist";
+    await test("Find chapters: readnovelfull's whole list from its chapter archive, not the page's first 30", async () => {
+      const { got, asked } = await inPage(browser, [
+        ["https://readnovelfull.com/ajax/chapter-archive", "novelfull-archive.html"],
+        ["https://readnovelfull.com/" + NOVEL, "novelfull-title.html"],
+      ], (u) => Waypage.save.findChapters(u), "https://readnovelfull.com/" + NOVEL + ".html");
+      assert.strictEqual(got.links.length, 43);
+      assert.strictEqual(got.links[0], "https://readnovelfull.com/" + NOVEL + "/chapter-1-ren.html");
+      assert.strictEqual(got.links[42], "https://readnovelfull.com/" + NOVEL + "/chapter-913-escape-zone-a.html");
+      assert.ok(asked.includes("https://readnovelfull.com/ajax/chapter-archive?novelId=1701"), asked.join(" "));
+    });
+
+    await test("Find chapters: novelbin's list from its chapter archive, its rows inside a template", async () => {
+      const { got, asked } = await inPage(browser, [
+        ["https://novelbin.me/ajax/chapter-archive", "novelbin-archive.html"],
+        ["https://novelbin.me/novel-book/", "novelbin-title.html"],
+      ], (u) => Waypage.save.findChapters(u), "https://novelbin.me/novel-book/" + NOVEL);
+      assert.strictEqual(got.links.length, 43);
+      assert.strictEqual(got.links[0], "https://novelbin.me/novel-book/" + NOVEL + "/chapter-1");
+      assert.strictEqual(got.links[42], "https://novelbin.me/novel-book/" + NOVEL + "/chapter-913-escape-zone-a");
+      assert.ok(asked.includes("https://novelbin.me/ajax/chapter-archive?novelId=" + NOVEL), asked.join(" "));
+    });
+
+    await test("Find chapters: a story's page whose list didn't come gives no chapters, not its tag links", async () => {
+      const { got } = await inPage(browser, [
+        ["https://novelbin.me/ajax/chapter-archive", null],
+        ["https://novelbin.me/novel-book/", "novelbin-title.html"],
+      ], (u) => Waypage.save.findChapters(u), "https://novelbin.me/novel-book/" + NOVEL);
+      assert.deepStrictEqual(got.links, []);
+    });
+
+    await test("Find chapters: NovelCodex's chapters from the site's own list", async () => {
+      const { got } = await inPage(browser, [
+        ["https://novelcodex.org/api/chapters/" + NOVEL, "novelcodex-chapters.json"],
+        ["https://novelcodex.org/novel/", "novelcodex-novel.html"],
+      ], (u) => Waypage.save.findChapters(u), "https://novelcodex.org/novel/" + NOVEL);
+      assert.deepStrictEqual(got.links, Array.from({ length: 40 }, (_, i) => "https://novelcodex.org/novel/" + NOVEL + "/read/" + (i + 1)));
+      assert.strictEqual(got.title, "MMORPG: Rebirth as an Alchemist");
+    });
+
     await test("Website sync: reading a list's page links says which page it is on", async () => {
       const { got } = await inPage(browser, [
         ["https://novels.example/a-tale.html?page=2", "toc-paged-2.html"],

@@ -3,3 +3,6 @@
 
 ### Changed
 - Find chapters says which page of a list it's reading when the list goes over several pages.
+
+### Fixed
+- Find chapters finds every chapter on readnovelfull, novelbin and their mirrors, not just the first 30 or the story's tags, and on NovelCodex, where it found none.

@@ -236,10 +236,22 @@ id so a WebView's sessionStorage never carries one walk into the next.
 Both say "Reading the list's page 3 of about 12" (the pager's highest
 number, no total) and Stop keeps the pages read. Without the hidden
 browser (iOS, the web copy) a pager of buttons isn't walked: the first
-page and any linked pages are what is found. Then a chapter's own link
-led on to its "Table of contents" link; and a list of named, unnumbered
-chapters taken when six or more links of one shape share the site's
-first folder.
+page and any linked pages are what is found. The NovelFull family
+(readnovelfull, novelbin, novelfull and their mirrors) is read before
+the page buttons (`archiveChapters`): its title page holds the first 30
+chapters or none, and its script swaps `#chapter-archive` for the whole
+list from `/ajax/chapter-archive?novelId=` (the page's `data-novel-id`);
+that answer is taken when it has more chapters than the page. Trap:
+novelbin keeps its rows in a `<template>` its script copies out, which
+DOMParser leaves out of `querySelectorAll`, so templates are opened
+first. Then a chapter's own link led on to its "Table of contents" link;
+and a list of named, unnumbered chapters taken when six or more links of
+one shape share the site's first folder and, on a story's own page two
+folders down or more, sit under it or carry its name (novelbin's
+`/tag/…` links were taken for chapters). NovelCodex has a rule: its
+novel page is drawn by script, and its chapters come from
+`/api/chapters/<slug>?v=2` (`{ start, nums, titles }`, chapter n at
+`/novel/<slug>/read/n`).
 A site rule's `list` may answer `{ links, page, title }`: `page` is the
 address the list is read from next time. comix.to (`comixList`) uses it:
 a title's chapters are posted by several scan groups, so one group's are
