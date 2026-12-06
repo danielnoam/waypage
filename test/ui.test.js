@@ -2862,7 +2862,7 @@ function zipOf(files) {
         const part = box.querySelector('.rc-part[data-part="draw"]'), sw = part && part.querySelector("input.switch");
         return { has: !!part, on: sw && sw.checked, tabs: [...box.querySelectorAll(".sheet-tabs [role=radio], .sheet-tabs input, .sheet-tabs button")].length };
       });
-      assert.ok(tab.has && tab.on === true && tab.tabs >= 3, JSON.stringify(tab));
+      assert.ok(tab.has && tab.on === true && tab.tabs >= 2, JSON.stringify(tab)); // Layout and Draw: a note's Auto-scroll tab is off by default (2026-12)
       await q.evaluate(() => { const sw = readerSettings().querySelector('.rc-part[data-part="draw"] input.switch'); sw.checked = false; sw.dispatchEvent(new Event("change")); });
       assert.strictEqual(await q.evaluate(() => C.ink.state().shapes), false);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
@@ -5477,6 +5477,20 @@ c("bk1", { at: 0.01 })]);
       await ctx.close();
     });
 
+    await test("Auto-scroll button: a switch in Layout, on for a comic and off for a clip; its tab in Aa follows it (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const base = { id: "c1", url: "https://example.com/c", title: "Clip", savedAt: Date.now(), words: 20, minutes: 1 };
+        await window.Waypage.store.writeIndex([{ ...base }, { ...base, id: "c2", title: "Comic", comic: true }]);
+      });
+      assert.deepStrictEqual(await q.evaluate(() => [scrollButtonOn({ id: "x" }), scrollButtonOn({ comic: true }), scrollButtonOn({ note: {} })]), [false, true, false]);
+      await q.evaluate(() => store("waypage.scrollButton", { clip: true }));
+      assert.deepStrictEqual(await q.evaluate(() => [scrollButtonOn({ id: "x" }), scrollButtonOn({ comic: true })]), [true, true], "per kind");
+      await q.evaluate(() => store("waypage.scrollButton", { comic: false }));
+      assert.strictEqual(await q.evaluate(() => scrollButtonOn({ comic: true })), false);
+      await q.context().close();
+    });
+
     await test("a PDF shown as its printed pages has Auto-scroll, not a Narrate that reads just its title; as text, Narrate", async () => {
       const q = await page(browser, 390);
       const bytes = [...pdfBytes()];
@@ -5493,6 +5507,8 @@ c("bk1", { at: 0.01 })]);
       await q.reload();
       await q.waitForSelector("#saveUrl");
       await q.evaluate(([b, f]) => { eval(f)(b); speech.available = true; }, [bytes, String(bring)]);
+      // Auto-scroll is off for a PDF until its switch in Layout is on (2026-12).
+      await q.evaluate(() => store("waypage.scrollButton", { pdf: true }));
       await q.evaluate((i) => openPage(i), id);
       await until(q, () => !document.getElementById("readerView").classList.contains("waiting") && state.open);
       await until(q, () => !document.getElementById("readerScroll").hidden);
@@ -7288,9 +7304,14 @@ c("bk1", { at: 0.01 })]);
       await q.mouse.move(fb.x + box[0] + 160, fb.y + box[1] + 160, { steps: 8 });
       await q.mouse.up();
       await until(q, () => C.files.noteSheets() === 2 && (C.reader.frameDoc || document).querySelectorAll(".co-comic > img").length === 2);
-      // Its Aa sheet: Layout and Auto-scroll, in the note's words.
+      // Its Aa sheet: Layout and Draw; Auto-scroll is off for a note until its switch in Layout is on (2026-12).
       await q.click("#readerAa");
-      assert.deepStrictEqual(await q.locator(".sheet-tabs label, .sheet-tabs button").allTextContents(), ["Layout", "Auto-scroll", "Draw"]);
+      const tabs = () => q.locator(".sheet-tabs label, .sheet-tabs button").allTextContents();
+      assert.deepStrictEqual(await tabs(), ["Layout", "Draw"]);
+      assert.strictEqual(await q.locator("#readerScroll").isHidden(), true);
+      await q.locator("#readingSheet .switch-row", { hasText: "Auto-scroll button" }).click();
+      assert.deepStrictEqual(await tabs(), ["Layout", "Auto-scroll", "Draw"], "its tab comes with the switch");
+      assert.strictEqual(await q.locator("#readerScroll").isHidden(), false);
       await q.locator(".sheet-tabs", { hasText: "Auto-scroll" }).getByText("Auto-scroll").click();
       assert.ok(await q.getByText("Go on to the next note").isVisible(), "the note's own wording");
       // Show as Pages: a sheet at a time, and the pen still draws on it (2026-11).
