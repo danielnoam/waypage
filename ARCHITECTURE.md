@@ -299,6 +299,22 @@ address and every chapter answer 404. The rule's `moved` (called by
 the new id; a chapter keeps its old id there, which the site sends on to
 the chapter's new one. Website sync then keeps the new address as the
 collection's source.
+Wuxiaworld (`wwList`, `wwBuild`, `apiOnly`): a novel's page holds neither
+its chapter list nor its text; both come from `api2.wuxiaworld.com`
+(`wuxiaworld.api.v2.Novels/GetNovel`, `Chapters/GetChapterList`,
+`Chapters/GetChapter`), gRPC-web. The rule sends the text form
+(`application/grpc-web-text`: base64 of the framed protobuf) through
+`platform.request`, so no binary fetch is needed, and reads only the few
+fields it uses with a small protobuf reader (`pbFields`). The field
+numbers come from the schema other readers publish (LNReader,
+lightnovel-crawler), not from the live site: check them first when the
+site changes. Nobody is signed in, so a chapter marked locked, not free,
+or past the novel's free count is left out of the list, and a saved one
+that comes back with no text says it's locked (`hard`, so `fromAnyPage`
+doesn't try the page instead). Apps only: a browser can't call the API
+(no CORS) and the fetch proxy passes GET alone. Trap: a list read from an
+API gives `status`, `tags` and `cover` in its answer, which `findChapters`
+prefers over the page's.
 A comix.to chapter is a comic by its address (`comic`): drawn and scrolled
 in the hidden browser, whose reader puts in `.rpage-page__img` as it
 scrolls and keeps them, and read by the rule's `panels`. Trap: its picture
