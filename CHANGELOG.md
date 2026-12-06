@@ -2,6 +2,20 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.75.0] - 2026-12-06
+
+### Added
+- Layout has an Auto-scroll button switch. It is on for comics and off for clips, notes and PDFs, set for each kind. While it is on, the reader's bar has the button (beside Narrate on a clip) and Aa has an Auto-scroll tab; switched off, both go.
+- Find chapters reads a story's chapter list to its end when the list's page buttons are run by the site's script, not links: the Android app draws the page out of sight and clicks through it, up to 40 pages. iOS and the web copy read the first page and any pages that have links, as before.
+- A series' Put in a collection sheet has a New collection… row: type a name, Add, and the series is in the new collection. A collection with only series in it opens on them, and can be renamed or removed.
+- Wuxiaworld novels: paste a novel's link to list its free chapters oldest first, save them and follow them with Website sync. A chapter keeps the translator's thoughts as a quote. Locked chapters (Karma, VIP, advance) are left out. Android and iOS only; not built for the web copy.
+
+### Changed
+- Find chapters says which page of a list it's reading when the list goes over several pages.
+
+### Fixed
+- Find chapters finds every chapter on readnovelfull, novelbin and their mirrors, not just the first 30 or the story's tags, and on NovelCodex, where it found none.
+
 ## [1.74.1] - 2026-12-03
 
 ### Fixed
