@@ -190,13 +190,15 @@ function tagChips(list, redraw) {
 // of the time a page landing cost in a big library. The check is a pass
 // over the pages (the same objects, in the same folders, at the same
 // places), so a change made anywhere is seen at the next ask.
-let folderCache = { list: [], f: [], at: [], no: [], by: new Map(), names: [] };
+let folderCache = { list: [], f: [], at: [], no: [], fin: [], by: new Map(), names: [], hostOnly: new Map() };
+// The collection a series' clip says it sits in, lower-cased, or "".
+const hostMark = (p) => (p.folder && p.folderSeries && p.folderIn ? String(p.folderIn).toLocaleLowerCase() : "");
 function folderIndex() {
   const pages = state.pages, c = folderCache;
   let same = c.list.length === pages.length;
   for (let i = 0; same && i < pages.length; i++) {
     const p = pages[i];
-    same = c.list[i] === p && c.f[i] === p.folder && c.at[i] === (p.folderAt || p.savedAt || 0) && c.no[i] === p.folderNo;
+    same = c.list[i] === p && c.f[i] === p.folder && c.at[i] === (p.folderAt || p.savedAt || 0) && c.no[i] === p.folderNo && c.fin[i] === hostMark(p);
   }
   if (same) return c;
   const by = new Map(), names = [];
@@ -208,7 +210,14 @@ function folderIndex() {
     g.push(p);
   }
   for (const [k, g] of by) { numberFolder(g, k); g.sort(byNumber); }
-  folderCache = { list: pages.slice(), f: pages.map((p) => p.folder), at: pages.map((p) => p.folderAt || p.savedAt || 0), no: pages.map((p) => p.folderNo), by, names };
+  // A collection made from a series' menu holds only series (2026-12): no
+  // clip of its own, so it exists through the `folderIn` they carry.
+  const hostOnly = new Map();
+  for (const p of pages) {
+    const h = hostMark(p);
+    if (h && !by.has(h) && !hostOnly.has(h) && h !== p.folder.toLocaleLowerCase()) hostOnly.set(h, p.folderIn);
+  }
+  folderCache = { list: pages.slice(), f: pages.map((p) => p.folder), at: pages.map((p) => p.folderAt || p.savedAt || 0), no: pages.map((p) => p.folderNo), fin: pages.map(hostMark), by, names, hostOnly };
   return folderCache;
 }
 
@@ -288,6 +297,14 @@ function folderPages(name) {
 }
 
 const allFolders = () => folderIndex().names.slice();
+// Collections holding only series, with no clip of their own: they are
+// not in allFolders (nothing else expects a collection without clips).
+const hostOnlyFolders = () => [...folderIndex().hostOnly.values()];
+const isHostOnly = (name) => !!name && folderIndex().hostOnly.has(String(name).toLocaleLowerCase());
+// The name as it is written, for a collection with clips or without.
+const folderCanon = (name) => (folderPages(name)[0] || {}).folder || folderIndex().hostOnly.get(String(name).toLocaleLowerCase()) || "";
+// What a tile counts: a collection's own clips, or its series' clips.
+const shelfPages = (name) => (isHostOnly(name) ? seriesInside(name).flatMap(folderPages) : folderPages(name));
 
 // A favourite collection (0.30.9): a mark on its clips, so it goes
 // wherever they go, through a rename, a backup and sync, like a clip's.
@@ -337,7 +354,7 @@ function seriesInfo() {
     if (list.some((p) => !p.folderSeries || (p.folderIn || "") !== (host || ""))) heal = true;
   }
   const hostOf = new Map();
-  for (const [k, h] of into) if (idx.by.has(h) && !marked.has(h) && h !== k) hostOf.set(k, idx.by.get(h)[0].folder);
+  for (const [k, h] of into) if ((idx.by.has(h) || idx.hostOnly.has(h)) && !marked.has(h) && h !== k) hostOf.set(k, idx.by.has(h) ? idx.by.get(h)[0].folder : idx.hostOnly.get(h));
   seriesMemo = { marked, hostOf };
   queueMicrotask(() => { seriesMemo = null; });
   if (heal) setTimeout(healSeries);
@@ -541,7 +558,7 @@ function holdsLine(list) {
 }
 
 function folderTile(name) {
-  const list = folderPages(name);
+  const list = shelfPages(name);
   const done = list.filter((p) => p.finished).length;
   const withThumb = list.find((p) => thumbUrl(p));
   const cover = coverUrl(list);
@@ -607,12 +624,12 @@ const foldersStrip = (names) => el("div", { class: "folder-strip wide", role: "l
 
 function openFolder(name, fromHistory) {
   if (state.folder && sameTag(state.folder, name)) return;
-  if (!folderPages(name).length) return;
+  if (!folderPages(name).length && !isHostOnly(name)) return;
   // A series opened from its collection (2026-11) takes the screen in
   // place; Back comes back to the collection.
   const shown = !!state.folder;
   if (shown) closeFolderMenu(true);
-  state.folder = folderPages(name)[0].folder;
+  state.folder = folderCanon(name);
   folderMode = "";
   renderFolder();
   if (!fromHistory) history.pushState({ view: "folder", folder: state.folder }, "");
@@ -676,6 +693,7 @@ function paintFolderBar() {
   $("folderTools").hidden = !!bar;
   const fav = !!state.folder && folderFav(state.folder);
   $("folderFav").setAttribute("aria-pressed", fav ? "true" : "false");
+  $("folderFav").hidden = isHostOnly(state.folder);
   $("folderCancel").hidden = !(bar && bar.cancel);
   $("folderDone").hidden = !bar;
   if (bar) $("folderDone").textContent = bar.done;
@@ -883,6 +901,12 @@ function renderFolder() {
   // list was drawn again saved 5.52.
   const sel = had && a.matches(".chapter-no, .book-title-input") ? [a.selectionStart, a.selectionEnd] : null;
   const list = folderPages(state.folder);
+  if (!list.length && isHostOnly(state.folder)) {
+    folderMode = "";
+    paintFolderBar();
+    $("folderBody").replaceChildren(el("h1", { class: "book-title", dir: "auto" }, state.folder), ...insideStrip(state.folder));
+    return;
+  }
   if (!list.length) {
     folderMode = "";
     paintFolderBar();
@@ -1222,7 +1246,7 @@ function sortPick(list) {
 function openFolderMenu() {
   if ($("folderPop")) { closeFolderMenu(); return; }
   const list = folderPages(state.folder);
-  if (!list.length) return;
+  if (!list.length && !isHostOnly(state.folder)) return;
   const item = (icon, label, onclick, opts = {}) => {
     const b = el("button", { class: "pop-item" + (opts.warn ? " warn" : ""), type: "button", role: "menuitem", tabindex: "-1",
       onclick: () => { closeFolderMenu(true); onclick(); } },
@@ -1233,7 +1257,13 @@ function openFolderMenu() {
     return b;
   };
   const sep = () => el("div", { class: "pop-sep", role: "separator" });
+  // A collection with only series in it has no clips for the rest: it can
+  // be renamed, or removed (its series stay, in your Series).
   const pop = el("div", { class: "pop-menu", id: "folderPop", role: "menu", "aria-label": t("Collection") },
+    ...(!list.length ? [
+      item("tag", t("Rename"), () => { const typed = prompt(t("Name the collection"), state.folder); if (typed != null) renameFolder(typed); }),
+      sep(),
+      item("remove", t("Remove"), () => removeFolder(false), { warn: true })] : [
     folderLook(state.folder) === "covers"
       ? item("chapters", t("Show as a list"), () => setFolderLook(state.folder, "list"))
       : item("grid", t("Show as a grid"), () => setFolderLook(state.folder, "covers")),
@@ -1248,7 +1278,7 @@ function openFolderMenu() {
     item("send", t("Export"), () => setFolderMode("export")),
     typeof makeAudiobook === "function" && canVoice() && list.some(voiceable) ? item("listen", t("Save the narration"), () => makeAudiobook({ folder: state.folder })) : null,
     sep(),
-    item("remove", t("Remove"), () => openMenu("remove"), { warn: true }));
+    item("remove", t("Remove"), () => openMenu("remove"), { warn: true })]));
   const more = $("folderMore"), at = more.getBoundingClientRect();
   pop.style.top = at.bottom + 4 + "px";
   if (document.dir === "rtl") pop.style.left = Math.max(8, at.left) + "px";
@@ -1664,15 +1694,50 @@ function seriesHostSheet() {
   };
   const row = (host, label) => el("button", { class: "sheet-row" + (sameTag(host, now) ? " accent" : ""), type: "button", "aria-pressed": sameTag(host, now) ? "true" : "false",
     dir: "auto", onclick: () => put(host) }, label);
-  const hosts = plainFolders().sort((a, b) => a.localeCompare(b));
-  return el("div", { class: "page-controls" },
-    el("div", { class: "menu-head" },
-      el("p", { class: "menu-title", dir: "auto" }, t("Put “{name}” in a collection", { name })),
-      el("p", { class: "meta" }, t("It shows there and in your Series."))),
-    row("", t("None")),
-    ...hosts.map((h) => row(h, h)),
-    hosts.length ? null : el("p", { class: "meta" }, t("No collections yet.")),
-    el("button", { class: "btn-text menu-cancel", type: "button", onclick: () => history.back() }, t("Cancel")));
+  const hosts = plainFolders().concat(hostOnlyFolders()).sort((a, b) => a.localeCompare(b));
+  // "New collection…" (2026-12): a name typed here makes the collection and
+  // puts the series in it; a name that is already a collection's takes it
+  // there, and a series' name can't hold a series.
+  let adding = false;
+  const box = el("div", { class: "page-controls" });
+  const draw = () => {
+    let field = null;
+    if (adding) {
+      const input = el("input", { class: "tag-input", type: "text", placeholder: t("New collection"), "aria-label": t("New collection"),
+        maxlength: String(NAME_MAX), enterkeyhint: "done", autocapitalize: "sentences", dir: "auto" });
+      const go = el("button", { class: "btn-primary", type: "button", disabled: true }, t("Add"));
+      const note = el("p", { class: "meta", role: "status" });
+      const check = () => {
+        const v = cleanName(input.value);
+        const clash = v && allFolders().concat(hostOnlyFolders()).find((n) => sameTag(n, v));
+        const bad = !!clash && isSeriesFolder(clash);
+        go.disabled = !v || bad;
+        note.textContent = bad ? t("A series can't hold another series.") : "";
+      };
+      const add = () => {
+        check();
+        if (go.disabled) return;
+        const v = cleanName(input.value);
+        put(allFolders().concat(hostOnlyFolders()).find((n) => sameTag(n, v)) || v);
+      };
+      input.addEventListener("input", check);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+      go.addEventListener("click", add);
+      field = el("div", { class: "host-new" }, input, go, note);
+      setTimeout(() => input.focus());
+    }
+    fill(box,
+      el("div", { class: "menu-head" },
+        el("p", { class: "menu-title", dir: "auto" }, t("Put “{name}” in a collection", { name })),
+        el("p", { class: "meta" }, t("It shows there and in your Series."))),
+      row("", t("None")),
+      ...hosts.map((h) => row(h, h)),
+      hosts.length ? null : el("p", { class: "meta" }, t("No collections yet.")),
+      field || el("button", { class: "sheet-row", type: "button", onclick: () => { adding = true; draw(); } }, t("New collection…")),
+      el("button", { class: "btn-text menu-cancel", type: "button", onclick: () => history.back() }, t("Cancel")));
+  };
+  draw();
+  return box;
 }
 
 function removeSheet() {
@@ -2183,7 +2248,7 @@ const back = (n = 1) => new Promise((resolve) => {
 });
 
 // How far back a change that empties the open folder has to go.
-const andFolder = (n) => n + (state.folder && !folderPages(state.folder).length ? 1 : 0);
+const andFolder = (n) => n + (state.folder && !folderPages(state.folder).length && !isHostOnly(state.folder) ? 1 : 0);
 
 async function readPicked() {
   const list = picked();

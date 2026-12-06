@@ -3593,3 +3593,9 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .picking-marks .mark-item .mark-edit { display: none; }
 .hl-colors .hl-tags-row { margin-top: 0; }
 .mark-item, .hl-tags .chip, .hl-colors .chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* "New collection…" in a series' Put in a collection sheet: the name
+   and its Add button on one line, a note under them. */
+.host-new { display: flex; flex-wrap: wrap; gap: var(--s-2, 8px); align-items: center; }
+.host-new .tag-input { flex: 1 1 12rem; min-width: 0; }
+.host-new .meta { flex-basis: 100%; margin: 0; }

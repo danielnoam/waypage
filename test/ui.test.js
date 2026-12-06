@@ -2101,6 +2101,29 @@ function zipOf(files) {
       await q.locator("#folderPop .pop-item", { hasText: "Put in a collection" }).click();
       await q.locator(".sheet-row", { hasText: "Weekend" }).click();
       await until(q, () => seriesHost("Saga") === "Weekend" && !state.menu && state.folder === "Saga");
+      // New collection… (2026-12): a name typed in the sheet makes the
+      // collection and puts the series in it. A series' name is refused.
+      await q.click("#folderMore");
+      await q.locator("#folderPop .pop-item", { hasText: "Put in a collection" }).click();
+      await q.locator(".sheet-row", { hasText: "New collection…" }).click();
+      await q.fill(".host-new .tag-input", "Shelf");
+      assert.strictEqual(await q.locator(".host-new .btn-primary").isDisabled(), false);
+      await q.fill(".host-new .tag-input", "Saga");
+      assert.strictEqual(await q.locator(".host-new .btn-primary").isDisabled(), true);
+      await q.fill(".host-new .tag-input", "Fresh");
+      await q.click(".host-new .btn-primary");
+      await until(q, () => seriesHost("Saga") === "Fresh" && !state.menu && state.folder === "Saga" && isHostOnly("Fresh") && !allFolders().includes("Fresh"));
+      await until(q, () => !!document.querySelector('[data-key="folders"] .tile[data-name="Fresh"]'));
+      // It opens on its series, and is renamed and removed without clips.
+      await q.evaluate(() => openFolder("Fresh"));
+      await until(q, () => state.folder === "Fresh");
+      await q.locator('#folderBody .tile[data-name="Saga"]').waitFor();
+      await q.evaluate(() => renameFolder("Fresher"));
+      assert.strictEqual(await q.evaluate(() => seriesHost("Saga")), "Fresher");
+      await q.evaluate(() => removeFolder(false));
+      await until(q, () => !seriesHost("Saga") && !isHostOnly("Fresher") && isSeriesFolder("Saga"));
+      await q.evaluate(() => { markSeries("Saga", true, "Weekend"); });
+      await until(q, () => seriesHost("Saga") === "Weekend");
       // Renaming the collection keeps the series in it; removing it lets go.
       await q.evaluate(() => openFolder("Weekend"));
       await until(q, () => state.folder === "Weekend");
