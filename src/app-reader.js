@@ -477,7 +477,7 @@ function show(p, html) {
     // player show again when its clip is the one open.
     setAloud(aloud.state, aloud.index);
     // Auto-scroll went on from the chapter before (1.49.0).
-    if (glide.carry && Date.now() - glide.carry < 15000 && state.open === p && pictureBook()) startGlide();
+    if (glide.carry && Date.now() - glide.carry < 15000 && state.open === p && scrollButtonOn(p)) startGlide();
     glide.carry = 0;
     if (aloudAuto === "here") { aloudAuto = false; C.reader.placed().then(() => { if (state.open === p) startAloud(); }); }
     else if (aloudAuto) { aloudAuto = false; startAloud(0); }
@@ -1305,10 +1305,38 @@ function narrateOrScroll(p) {
   const noMarks = !!p.zim || (pics && !C.files.printed(p) && !C.files.drawable(p));
   $("readerMarks").hidden = noMarks;
   if (noMarks && state.sheet === "marks") closeSheet(true);
-  // A comic in Pages turns rather than scrolls.
-  const turned = !!p.comic && pagesOn(p);
-  if (turned && glide.on) stopGlide();
-  $("readerScroll").hidden = !pics || turned;
+  // Pages turn rather than scroll.
+  const shown = scrollButtonOn(p) && !pagesOn(p);
+  if (!shown && glide.on) stopGlide();
+  $("readerScroll").hidden = !shown;
+}
+// Whether the Auto-scroll button (and its tab in Aa) is on: one switch in
+// Layout for each kind, on for comics and off for clips, notes and PDFs.
+const SCROLL_BTN_KEY = "waypage.scrollButton";
+const SCROLL_BTN_DEFAULT = { comic: true, clip: false, note: false, pdf: false };
+function scrollKind(p) {
+  // A scan with no words of its own is a comic here too.
+  return p.note ? "note" : p.comic || wordless ? "comic" : C.files.printed(p) ? "pdf" : "clip";
+}
+function scrollButtonOn(p) {
+  if (!p) return false;
+  const k = scrollKind(p), mine = load(SCROLL_BTN_KEY, null);
+  return mine && typeof mine[k] === "boolean" ? mine[k] : SCROLL_BTN_DEFAULT[k];
+}
+function setScrollButton(on) {
+  const p = state.open;
+  if (!p) return;
+  store(SCROLL_BTN_KEY, { ...(load(SCROLL_BTN_KEY, null) || {}), [scrollKind(p)]: on });
+  narrateOrScroll(p);
+  // Its tab comes or goes with the switch; the sheet is built again in place.
+  if (state.sheet === "reading") $("readingBody").replaceChildren(SHEETS.reading.build());
+}
+function scrollButtonSwitch() {
+  return el("label", { class: "rc-row switch-row" },
+    el("span", { class: "choice-text" }, el("span", { class: "rc-label" }, t("Auto-scroll button")),
+      el("span", { class: "choice-note" }, t("In the bar, with its own settings in Aa"))),
+    el("input", { class: "switch", type: "checkbox", role: "switch", "data-pref": "scrollButton", checked: scrollButtonOn(state.open),
+      onchange: (e) => setScrollButton(e.target.checked) }));
 }
 const scrollRate = () => clamp(Number(load(SCROLL_RATE_KEY, 1)) || 1, RATE_MIN, RATE_MAX);
 function paintGlide() {
@@ -1318,7 +1346,9 @@ function paintGlide() {
   b.title = t("{label} (S)", { label: label });
 }
 function startGlide() {
-  if (!pictureBook()) return;
+  if (!state.open || !scrollButtonOn(state.open) || pagesOn(state.open)) return;
+  // Narrate moves the page too: one at a time.
+  if (aloudOn() && aloudHere()) stopAloud();
   glide.on = true;
   paintGlide();
   keepAwake();
@@ -2885,6 +2915,7 @@ function readingControls(withTheme) {
       note(t("A two-page spread on one screen: in halves, or whole"))) : null,
     volumeSwitch(),
     swipeSwitch(),
+    withTheme ? scrollButtonSwitch() : null,
     comic ? null : row(t("Margins"), seg(id + "-margins", t("Margins"), [
       { value: "narrow", label: t("Narrow") }, { value: "normal", label: t("Normal") }, { value: "wide", label: t("Wide") },
     ], r.margins, (v) => set({ margins: v }))),
@@ -3000,21 +3031,32 @@ function readerSettings() {
   if (state.open && state.open.note) return noteSettings();
   const box = readingControls(true);
   const parts = [...box.querySelectorAll(".rc-part")];
-  // A comic gets Auto-scroll with its three settings in Narrate's place (1.49.0).
+  // A comic has no Narrate; Auto-scroll has a tab of its own while its
+  // button is on (1.49.0; the switch is in Layout, 2026-12).
   const comic = pictureBook();
   // An audiobook gets its own listening settings there instead.
   const audio = state.open && state.open.audio && typeof listenSheetPart === "function";
-  if (audio || comic || speech.available) {
-    const a = audio ? listenSheetPart() : comic ? scrollControls() : aloudControls();
+  if (audio || (!comic && speech.available)) {
+    const a = audio ? listenSheetPart() : aloudControls();
     a.classList.add("rc-part");
     a.dataset.part = "aloud";
-    if (!audio) a.prepend(el("h2", { class: "overline" }, comic ? t("Auto-scroll") : t("Narrate")));
+    if (!audio) a.prepend(el("h2", { class: "overline" }, t("Narrate")));
+    box.append(a);
+    parts.push(a);
+  }
+  if (scrollButtonOn(state.open)) {
+    const a = scrollControls();
+    a.classList.add("rc-part");
+    a.dataset.part = "scroll";
+    a.prepend(el("h2", { class: "overline" }, t("Auto-scroll")));
     box.append(a);
     parts.push(a);
   }
   if (state.open && C.files.drawable(state.open)) { const d = drawPart(); box.append(d); parts.push(d); }
-  const names = { layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : comic ? "Auto-scroll" : t("Narrate"), draw: t("Draw") };
+  const names = { layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "text");
+  // A comic's Auto-scroll tab was "aloud" before it had a part of its own.
+  if (tab === "aloud" && comic) tab = "scroll";
   if (!parts.some((x) => x.dataset.part === tab)) tab = "text";
   const show = (v) => {
     tab = v;
@@ -4078,20 +4120,25 @@ function noteSettings() {
     row(t("Margins"), seg(id + "-margins", t("Margins"), [
       { value: "narrow", label: t("Narrow") }, { value: "normal", label: t("Normal") }, { value: "wide", label: t("Wide") },
     ], r.margins, (v) => setNoteLook({ margins: v }))),
+    scrollButtonSwitch(),
     ...(brightSwitch(id) || []),
     dimRow(),
     stack(t("Theme"), seg(id + "-theme", t("Theme"),
       [{ value: "system", label: t("Auto"), swatch: autoSwatch(), auto: true }, ...themeOptions(THEMES)],
       readerThemeOn() ? state.readerTheme : state.theme, (v) => { (readerThemeOn() ? setReaderTheme : setTheme)(v); syncThemeInputs(); }, "themes scroll")),
     pdfDarkSwitch());
-  const a = scrollControls();
-  a.classList.add("rc-part");
-  a.dataset.part = "aloud";
-  a.prepend(el("h2", { class: "overline" }, t("Auto-scroll")));
-  const d = drawPart();
-  const parts = [layout, a, d];
-  const names = { layout: t("Layout"), aloud: "Auto-scroll", draw: t("Draw") };
+  const parts = [layout];
+  if (scrollButtonOn(p)) {
+    const a = scrollControls();
+    a.classList.add("rc-part");
+    a.dataset.part = "scroll";
+    a.prepend(el("h2", { class: "overline" }, t("Auto-scroll")));
+    parts.push(a);
+  }
+  parts.push(drawPart());
+  const names = { layout: t("Layout"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "layout");
+  if (tab === "aloud") tab = "scroll";
   if (!names[tab]) tab = "layout";
   const show = (v) => { tab = v; store(SHEET_TAB_KEY, v); for (const x of parts) x.hidden = x.dataset.part !== v; };
   const tabs = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: names[x.dataset.part] })), tab, show, "sheet-tabs");
