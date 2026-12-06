@@ -222,12 +222,14 @@
   // A call to a server's own API (Audiobookshelf), as { status, text }.
   // The app asks natively; a browser asks the server straight, never
   // through the proxy, since `headers` carry a login.
-  async function request(url, { method = "GET", headers = {}, body } = {}) {
+  // `binary` (Wuxiaworld's gRPC-web): `body` is base64 of the bytes to send,
+  // and `text` comes back as base64 of the bytes received. Apps only.
+  async function request(url, { method = "GET", headers = {}, body, binary } = {}) {
     const http = plugin("CapacitorHttp");
     if (http) {
       let res;
       try {
-        res = await deadline(http.request({ url, method, headers: { "User-Agent": USER_AGENT, ...headers }, ...(body != null ? { data: body } : {}), responseType: "text",
+        res = await deadline(http.request({ url, method, headers: { "User-Agent": USER_AGENT, ...headers }, ...(body != null ? { data: body } : {}), ...(binary ? { dataType: "file" } : {}), responseType: binary ? "arraybuffer" : "text",
           connectTimeout: PAGE_TIMEOUT / 2, readTimeout: PAGE_TIMEOUT }), PAGE_TIMEOUT + 5000);
       } catch (e) {
         throw new TypeError("Failed to fetch (" + ((e && e.message) || e) + ")");

@@ -1140,24 +1140,34 @@
   async function wwCall(method, bytes, referer) {
     const n = bytes.length;
     const body = btoa(String.fromCharCode(0, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, ...bytes));
-    const mime = "application/grpc-web-text";
-    let res;
-    try {
-      res = await C.platform.request(WW_API + method, { method: "POST", body, headers: { "Content-Type": mime, Accept: mime, "X-Grpc-Web": "1", Origin: "https://www.wuxiaworld.com", Referer: referer || "https://www.wuxiaworld.com/" } });
-    } catch (e) {
-      // A browser can't call the API (no CORS, and the fetch proxy only
-      // passes GET), so only the apps read Wuxiaworld.
-      throw new SaveError(C.platform.canReadPages
-        ? t("Couldn't reach this page. Check the link, or try again when you're online.")
-        : t("This browser can't reach that site directly. Save it in Waypage on your phone, then bring it here with a backup."), C.platform.canReadPages);
+    // The text form first; a server that answers it with bytes, or turns it
+    // away, gets the plain binary form, the way the site's own scripts talk.
+    let why = "";
+    for (const binary of [false, true]) {
+      const mime = binary ? "application/grpc-web+proto" : "application/grpc-web-text";
+      let res;
+      try {
+        res = await C.platform.request(WW_API + method, { method: "POST", body, binary, headers: { "Content-Type": mime, Accept: mime, "X-Grpc-Web": "1", Origin: "https://www.wuxiaworld.com", Referer: referer || "https://www.wuxiaworld.com/" } });
+      } catch (e) {
+        // A browser can't call the API (no CORS, and the fetch proxy only
+        // passes GET), so only the apps read Wuxiaworld.
+        throw new SaveError(C.platform.canReadPages
+          ? t("Couldn't reach this page. Check the link, or try again when you're online.")
+          : t("This browser can't reach that site directly. Save it in Waypage on your phone, then bring it here with a backup."), C.platform.canReadPages);
+      }
+      if (res.status === 429) throw new SaveError(t("The site asked to slow down. Try again in a few minutes."));
+      let out;
+      try { out = Uint8Array.from(atob(String(res.text).replace(/\s/g, "")), (c) => c.charCodeAt(0)); } catch (e) { out = null; }
+      if (res.status < 400 && out && out.length >= 5 && out[0] === 0) {
+        const len = ((out[1] << 24) | (out[2] << 16) | (out[3] << 8) | out[4]) >>> 0;
+        return out.subarray(5, 5 + len);
+      }
+      // What came back, for Report a problem and the error: the status, and
+      // the start of the answer (a trailer frame says grpc-status/grpc-message).
+      const seen = out ? Array.from(out.subarray(0, 120), (c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : ".")).join("") : String(res.text).slice(0, 120).replace(/\s+/g, " ");
+      why += (why ? "; " : "") + (binary ? "bytes" : "text") + " " + res.status + " " + seen;
     }
-    if (res.status === 429) throw new SaveError(t("The site asked to slow down. Try again in a few minutes."));
-    if (res.status >= 400) throw new SaveError(t("The site answered with an error ({status}). Try again later.", { status: res.status }), res.status >= 500);
-    let out;
-    try { out = Uint8Array.from(atob(String(res.text).replace(/\s/g, "")), (c) => c.charCodeAt(0)); } catch (e) { out = null; }
-    if (!out || out.length < 5 || out[0] !== 0) throw new SaveError(t("The site's answer couldn't be read. Try again later."), true);
-    const len = ((out[1] << 24) | (out[2] << 16) | (out[3] << 8) | out[4]) >>> 0;
-    return out.subarray(5, 5 + len);
+    throw new SaveError(t("The site's answer couldn't be read. Try again later.") + " (" + why.slice(0, 240) + ")", true);
   }
   const wwSlugs = (url) => {
     const m = new URL(url).pathname.match(/^\/novel\/([^/]+)(?:\/([^/]+))?\/?$/);
