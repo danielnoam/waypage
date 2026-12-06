@@ -104,7 +104,7 @@ function foldersByUse() {
 // site. Made, not its newest page: pages downloading into collections
 // reshuffled them with every one that landed (1.1.0).
 function asItem(name) {
-  const list = folderPages(name);
+  const list = shelfPages(name);
   return { folder: name, title: name, site: siteOf(list[0]),
     savedAt: Math.min(...list.map((p) => p.savedAt || 0)),
     readAt: Math.max(...list.map((p) => p.readAt || 0)),
@@ -219,9 +219,9 @@ function renderLibrary() {
   // clip, in a collection or not (0.30.9).
   const favs = state.filter === "favourites";
   const flat = ts.length || (state.filter !== "all" && !status && !favs);
-  const folders = flat ? [] : allFolders().filter((f) => favs ? folderFav(f) : !status
-    || (state.filter === "unread" ? folderPages(f).some(unread) : folderPages(f).every((x) => x.finished)));
-  const folderSig = (f) => [f, freshCount(f), folderFav(f), isSeriesFolder(f), seriesInside(f).length, folderStatus(folderPages(f)), ...folderPages(f).map((x) => x.id + readingLine(x) + (x.thumb || "") + (x.cover || "") + (x.coverPick || "") + (x.statusPick || "") + (x.folderNoStatus ? "!" : ""))].join("|");
+  const folders = flat ? [] : allFolders().concat(hostOnlyFolders()).filter((f) => favs ? folderFav(f) : !status
+    || (state.filter === "unread" ? shelfPages(f).some(unread) : shelfPages(f).every((x) => x.finished)));
+  const folderSig = (f) => [f, freshCount(f), folderFav(f), isSeriesFolder(f), seriesInside(f).length, folderStatus(shelfPages(f)), ...shelfPages(f).map((x) => x.id + readingLine(x) + (x.thumb || "") + (x.cover || "") + (x.coverPick || "") + (x.statusPick || "") + (x.folderNoStatus ? "!" : ""))].join("|");
   if (!ts.length && state.filter === "all" && !state.part) {
     const going = !state.select && load(CONTINUE_KEY, true) && continuePage();
     if (going) {
