@@ -102,6 +102,45 @@ async function inPage(browser, answers, fn, arg, setup) {
 const count = (html, re) => (html.match(re) || []).length;
 const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ");
 
+// Wuxiaworld's API speaks gRPC-web text: base64 of a framed protobuf.
+// Built here from scratch, as the site's replies are, so the app's
+// reader is checked against bytes it didn't write.
+const pb = {
+  v: (n) => { const b = []; while (n >= 128) { b.push((n % 128) | 128); n = Math.floor(n / 128); } b.push(n); return b; },
+  s: (f, x) => { const u = [...Buffer.from(x, "utf8")]; return [...pb.v(f * 8 + 2), ...pb.v(u.length), ...u]; },
+  m: (f, b) => [...pb.v(f * 8 + 2), ...pb.v(b.length), ...b],
+  n: (f, n) => [...pb.v(f * 8), ...pb.v(n)],
+  dec: (f, units) => pb.m(f, pb.n(1, units)),
+};
+const grpcText = (msg) => Buffer.from([0, (msg.length >>> 24) & 255, (msg.length >>> 16) & 255, (msg.length >>> 8) & 255, msg.length & 255, ...msg]).toString("base64");
+const wwChapterMsg = (name, slug, number, extra = []) => [...pb.s(2, name), ...pb.s(3, slug), ...pb.dec(4, number), ...pb.n(17, number), ...extra];
+const WW_NOVEL = [...pb.n(1, 77), ...pb.s(2, "A Long Road"), ...pb.s(3, "a-long-road"), ...pb.n(4, 1), ...pb.m(10, pb.s(1, "https://cdn.example/cover.jpg")), ...pb.m(13, pb.s(1, "Some Author")), ...pb.m(14, pb.dec(3, 2)), ...pb.s(16, "Fantasy"), ...pb.s(16, "Action")];
+const WW_LIST = [
+  // out of order and in two groups, with the third chapter locked and the fourth past the free ones
+  ...pb.m(1, [...pb.n(1, 1), ...pb.s(2, "Book 1"), ...pb.m(6, wwChapterMsg("Chapter 2", "chapter-2", 2)), ...pb.m(6, wwChapterMsg("Chapter 1", "chapter-1", 1))]),
+  ...pb.m(1, [...pb.n(1, 2), ...pb.s(2, "Book 2"), ...pb.m(6, wwChapterMsg("Chapter 3", "chapter-3", 3, pb.m(16, pb.m(1, pb.n(1, 0))))), ...pb.m(6, wwChapterMsg("Chapter 4", "chapter-4", 4))]),
+];
+async function wwRoute(ctx, asked) {
+  await ctx.route((u) => u.hostname === "api2.wuxiaworld.com", (route) => {
+    const req = route.request();
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const call = new URL(req.url()).pathname.replace("/wuxiaworld.api.v2.", "");
+    const sent = Buffer.from(req.postData() || "", "base64").toString("latin1");
+    asked.push(call + (/chapter-3/.test(sent) ? " chapter-3" : ""));
+    const reply = (msg) => route.fulfill({ status: 200, body: grpcText(msg), headers: { ...cors, "content-type": "application/grpc-web-text" } });
+    if (call === "Novels/GetNovel") return reply(pb.m(1, WW_NOVEL));
+    if (call === "Chapters/GetChapterList") return reply(WW_LIST);
+    if (call === "Chapters/GetChapter") {
+      const locked = /chapter-3/.test(sent);
+      const item = [...pb.s(2, locked ? "Chapter 3" : "Chapter 1"), ...pb.s(3, locked ? "chapter-3" : "chapter-1"),
+        ...(locked ? [] : [...pb.m(5, pb.s(1, "<p>The road was long, and it was a good one to walk down.</p>")), ...pb.m(19, pb.s(1, "<p>Thanks for reading, more soon.</p>"))])];
+      return reply(pb.m(1, item));
+    }
+    route.fulfill({ status: 404, body: "", headers: cors });
+  });
+}
+
 (async () => {
   const server = await startServer();
   const browser = await pw.chromium.launch();
@@ -422,6 +461,38 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
       assert.match(plain(html), /朝の港は静かだった。/);
       assert.strictEqual(count(html, /<blockquote/g), 2, "the notes before and after, set apart");
       assert.ok(plain(html).indexOf("読んでくれて") < plain(html).indexOf("朝の港"), "the note before comes first");
+    });
+
+    // Wuxiaworld (1.75.0): the page holds neither the chapter list nor the
+    // text, both come from its gRPC-web API. Free chapters only.
+    await test("Wuxiaworld: the free chapters, oldest first, then a chapter with its translator's thoughts", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      const p = await ctx.newPage();
+      const asked = [];
+      await wwRoute(ctx, asked);
+      await p.goto(ROOT);
+      await p.waitForFunction(() => window.Waypage && window.Waypage.save && window.Waypage.store);
+      const found = await p.evaluate(() => Waypage.save.findChapters("https://www.wuxiaworld.com/novel/a-long-road"));
+      assert.deepStrictEqual(found.links, ["chapter-1", "chapter-2"].map((c) => "https://www.wuxiaworld.com/novel/a-long-road/" + c));
+      assert.strictEqual(found.title, "A Long Road");
+      assert.strictEqual(found.status, "ongoing");
+      assert.strictEqual(found.cover, "https://cdn.example/cover.jpg");
+      assert.deepStrictEqual(found.siteTags, { site: "Wuxiaworld", tags: ["Fantasy", "Action"] });
+      const got = await p.evaluate(async () => {
+        const meta = await Waypage.save.save("https://www.wuxiaworld.com/novel/a-long-road/chapter-1");
+        return { meta, html: await Waypage.store.readPage(meta.id) };
+      });
+      assert.strictEqual(got.meta.title, "Chapter 1");
+      assert.strictEqual(got.meta.series, "A Long Road");
+      assert.strictEqual(got.meta.byline, "Some Author");
+      assert.match(plain(got.html), /The road was long/);
+      assert.strictEqual(count(got.html, /<blockquote/g), 1);
+      assert.ok(plain(got.html).indexOf("The road was long") < plain(got.html).indexOf("Thanks for reading"));
+      // A chapter that comes back empty is locked, and says so.
+      const locked = await p.evaluate(() => Waypage.save.save("https://www.wuxiaworld.com/novel/a-long-road/chapter-3").then(() => "", (e) => e.message));
+      assert.match(locked, /locked/);
+      assert.ok(asked.includes("Chapters/GetChapterList") && asked.includes("Chapters/GetChapter"), asked.join());
+      await ctx.close();
     });
 
     // Any page's own tags (2026-11): schema.org keywords first (machine
