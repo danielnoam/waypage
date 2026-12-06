@@ -977,7 +977,7 @@ async function renameFolder(raw) {
   const name = cleanName(raw || "");
   if (!name) { toast(t("Type a name for the collection.")); return false; }
   if (name === old) return true;
-  const clash = allFolders().find((n) => sameTag(n, name) && !sameTag(n, old));
+  const clash = allFolders().concat(hostOnlyFolders()).find((n) => sameTag(n, name) && !sameTag(n, old));
   if (clash) { toast(t("There's already a collection called {clash}.", { clash: clash })); return false; }
   const inside = seriesInside(old);
   for (const p of folderPages(old)) p.folder = name;

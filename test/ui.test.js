@@ -2120,6 +2120,9 @@ function zipOf(files) {
       await q.locator('#folderBody .tile[data-name="Saga"]').waitFor();
       await q.evaluate(() => renameFolder("Fresher"));
       assert.strictEqual(await q.evaluate(() => seriesHost("Saga")), "Fresher");
+      // Its name is taken: another collection can't be renamed into it.
+      assert.strictEqual(await q.evaluate(() => { const was = state.folder; state.folder = "Weekend"; const r = renameFolder("fresher"); state.folder = was; return r; }), false);
+      assert.strictEqual(await q.evaluate(() => seriesHost("Saga") === "Fresher" && folderPages("Weekend").length > 0), true);
       await q.evaluate(() => removeFolder(false));
       await until(q, () => !seriesHost("Saga") && !isHostOnly("Fresher") && isSeriesFolder("Saga"));
       await q.evaluate(() => { markSeries("Saga", true, "Weekend"); });
