@@ -212,15 +212,34 @@ up. A new shell file goes in the order in `index.html` and in `sw.js`'s
    a queue, Wi-Fi gating, retries, and a Downloads screen for what failed.
 
 **Website sync** (a collection's linked page, `findChapters` in save.js)
-reads a site's rule when it has one, else any contents page: links
-grouped by their box and again by their shape (their nearest ancestors'
-tags and classes, inline tags skipped), the group with the most numbered
-links winning, then grown to the whole block around it while what it
-adds is mostly numbered too (books or arcs marked up each their own
-way); a list over pages followed by its Next link (40 pages at
-most); a chapter's own link led on to its "Table of contents" link; and
-a list of named, unnumbered chapters taken when six or more links of one
-shape share the site's first folder.
+reads a site's rule when it has one, else any contents page in two
+modes, one after the other, always (Website sync too). This page
+(`chaptersOnPage`): links grouped by their box and again by their shape
+(their nearest ancestors' tags and classes, inline tags skipped), the
+group with the most numbered links winning, then grown to the whole
+block around it while what it adds is mostly numbered too (books or arcs
+marked up each their own way). The page buttons (`chaptersAcrossPages`):
+the list's pager (`pagerOf`, one sharing a block with the chapters short
+of the whole page, so a comments pager isn't taken) followed to its end,
+40 pages at most, each page read as the first was and the pages turned
+around when the list is newest first (`pageOrder`); by its Next link
+where the pager has links (`linkedPages`), else, when its Next or
+numbers are buttons only a script answers (no href, `#`,
+`javascript:`), by drawing the page in the hidden browser and clicking
+through (`drawnPages`): `PAGER_WALK`, run by PageRender's `collect`
+every 400 ms, keeps the list's block (`blockSelector` of the first
+page's chapters, the body for a list the script builds) each time it
+shows new links, clicks Next (else the number after the active one) by
+script, and is done when Next is gone or turned off, the list stays the
+same 8 s after a click, or 40 pages are kept; each walk has its own `run`
+id so a WebView's sessionStorage never carries one walk into the next.
+Both say "Reading the list's page 3 of about 12" (the pager's highest
+number, no total) and Stop keeps the pages read. Without the hidden
+browser (iOS, the web copy) a pager of buttons isn't walked: the first
+page and any linked pages are what is found. Then a chapter's own link
+led on to its "Table of contents" link; and a list of named, unnumbered
+chapters taken when six or more links of one shape share the site's
+first folder.
 A site rule's `list` may answer `{ links, page, title }`: `page` is the
 address the list is read from next time. comix.to (`comixList`) uses it:
 a title's chapters are posted by several scan groups, so one group's are

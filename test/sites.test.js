@@ -75,9 +75,11 @@ async function saveWith(browser, url, answers) {
 
 // Runs `fn(arg)` in the app with `answers` standing in for the network,
 // as saveWith does, for the calls that aren't a whole save (Find chapters).
-async function inPage(browser, answers, fn, arg) {
+// `setup(page)` runs before the app loads (a function the page may call).
+async function inPage(browser, answers, fn, arg, setup) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   const p = await ctx.newPage();
+  if (setup) await setup(p);
   const asked = [];
   await ctx.route((u) => !u.href.startsWith(ROOT), (route) => {
     const raw = new URL(route.request().url());
@@ -474,6 +476,117 @@ const plain = (html) => html.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").rep
       ], () => Waypage.save.findChapters("https://novels.example/a-tale.html"));
       assert.deepStrictEqual(got.links, Array.from({ length: 16 }, (_, i) => "https://novels.example/a-tale/chapter-" + (i + 1) + ".html"));
       assert.strictEqual(asked.length, 3, "each page once");
+    });
+
+    await test("Website sync: reading a list's page links says which page it is on", async () => {
+      const { got } = await inPage(browser, [
+        ["https://novels.example/a-tale.html?page=2", "toc-paged-2.html"],
+        ["https://novels.example/a-tale.html?page=3", "toc-paged-3.html"],
+        ["https://novels.example/a-tale.html", "toc-paged-1.html"],
+      ], async () => {
+        const said = [];
+        const found = await Waypage.save.findChapters("https://novels.example/a-tale.html", false, { onProgress: (e) => said.push(e) });
+        return { n: found.links.length, said };
+      });
+      assert.strictEqual(got.n, 16);
+      assert.deepStrictEqual(got.said.map((e) => e.text), ["Reading the list's page 2 of about 3, 6 chapters", "Reading the list's page 3 of about 3, 12 chapters"]);
+      assert.ok(got.said.every((e) => e.share > 0 && e.share < 1));
+    });
+
+    // A list whose pager is buttons the page's script answers (no address
+    // to fetch): drawn in the hidden browser and clicked through by
+    // PAGER_WALK. Here the "hidden browser" is a frame holding such a page,
+    // the walker run in it as PageRender runs it, ten chapters a page
+    // (toc-buttons.html; -newest lists them newest first).
+    // The app's own page allows no eval, so the walk runs in a page of its
+    // own (as PageRender's WebView is), driven from here, and its replies are
+    // passed back to the app's onProgress.
+    const walkIn = async (html, collect, stopAfter) => {
+      const ctx = await browser.newContext();
+      const w = await ctx.newPage();
+      await w.setContent(html);
+      const replies = [];
+      let r = { done: false };
+      for (let i = 0; i < 2000 && !r.done; i++) {
+        r = JSON.parse(await w.evaluate(collect));
+        replies.push(r);
+        if (stopAfter && r.n >= stopAfter) break;
+        await new Promise((go) => setTimeout(go, 5));
+      }
+      const collected = await w.evaluate(() => window.__wpOut);
+      await ctx.close();
+      return { replies, collected };
+    };
+    const buttons = (opts = {}) => {
+      const page = opts.newest ? "toc-buttons-newest.html" : "toc-buttons.html";
+      return inPage(browser, [["https://serial.example/story/", page]], async ({ canRender }) => {
+        Object.defineProperty(Waypage.platform, "canRender", { get: () => canRender, configurable: true });
+        const drawn = [];
+        Waypage.platform.render = async (u, o) => {
+          drawn.push({ u, list: o.collect && JSON.parse(o.collect.slice(o.collect.lastIndexOf(")(") + 2, -1)).list });
+          if (o.onId) o.onId("r1");
+          if (!o.collect || !o.collect.startsWith("(" + Waypage.save.PAGER_WALK.toString() + ")(")) throw new Error("not the walker");
+          const { replies, collected } = await window.__walk(o.collect);
+          if (o.onProgress) replies.forEach(o.onProgress);
+          return { url: u, text: "<html></html>", collected };
+        };
+        const said = [];
+        const signal = { stopped: false, current: "" };
+        const found = await Waypage.save.findChapters("https://serial.example/story/", false, { signal, onProgress: (e) => said.push(e.text) });
+        return { links: found.links, drawn, said, current: signal.current };
+      }, { canRender: opts.canRender !== false }, (p) => p.exposeFunction("__walk", (collect) => walkIn(fixture(page), collect, opts.stopAfter || 0)));
+    };
+    const serial = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => "https://serial.example/story/chapter-" + (a + i));
+
+    await test("Find chapters: a pager of buttons is clicked through in the hidden browser, every page's chapters", async () => {
+      const { got } = await buttons();
+      assert.deepStrictEqual(got.links, serial(1, 25));
+      assert.strictEqual(got.drawn.length, 1, "one draw, clicked through");
+      assert.strictEqual(got.drawn[0].list, "#chapters", "the list's own block is read, not the page around it");
+      assert.strictEqual(got.current, "r1", "Stop can reach the walk");
+      assert.ok(got.said.includes("Reading the list's page 2 of about 3, 10 chapters"), got.said.join(" | "));
+    });
+
+    await test("Find chapters: a newest-first pager of buttons comes back in reading order", async () => {
+      const { got } = await buttons({ newest: true });
+      assert.deepStrictEqual(got.links, serial(1, 25));
+    });
+
+    await test("Find chapters: stopped part way, a pager of buttons keeps the pages read", async () => {
+      const { got } = await buttons({ stopAfter: 2 });
+      assert.deepStrictEqual(got.links, serial(1, 20));
+    });
+
+    await test("Find chapters: without the hidden browser, a pager of buttons gives the first page only", async () => {
+      const { got } = await buttons({ canRender: false });
+      assert.deepStrictEqual(got.links, serial(1, 10));
+      assert.strictEqual(got.drawn.length, 0, "nothing drawn");
+    });
+
+    await test("Find chapters: a pager is told apart as links or buttons", async () => {
+      const { got } = await inPage(browser, [], () => {
+        const read = (pager) => {
+          const doc = new DOMParser().parseFromString('<!doctype html><html><body><main><ul id="c">' +
+            [1, 2, 3, 4].map((n) => '<li><a href="https://s.example/c/' + n + '">Chapter ' + n + "</a></li>").join("") + "</ul>" + pager + "</main></body></html>", "text/html");
+          const links = [...doc.querySelectorAll("#c a")].map((a) => ({ url: a.href, text: a.textContent, a }));
+          const p = Waypage.save.pagerOf(doc, "https://s.example/list", links);
+          return { next: p.next, button: p.button, total: p.total };
+        };
+        return {
+          link: read('<div class="pagination"><a href="https://s.example/list?page=2">2</a><a href="https://s.example/list?page=2">Next</a></div>'),
+          hash: read('<div class="pagination"><a href="#">Next</a></div>'),
+          script: read('<nav><a href="javascript:void(0)">›</a></nav>'),
+          numbers: read('<div class="pager"><button>1</button><button>2</button><button>7</button></div>'),
+          off: read('<div class="pagination"><button disabled>Next</button></div>'),
+          none: read("<p>No more.</p>"),
+        };
+      });
+      assert.deepStrictEqual(got.link, { next: "https://s.example/list?page=2", button: false, total: 2 });
+      assert.strictEqual(got.hash.button, true);
+      assert.strictEqual(got.script.button, true);
+      assert.deepStrictEqual(got.numbers, { next: null, button: true, total: 7 });
+      assert.strictEqual(got.off.button, false, "a Next that is turned off is no pager to walk");
+      assert.deepStrictEqual(got.none, { next: null, button: false, total: 0 });
     });
 
     // comix.to: the title page is drawn in the hidden browser, five rows

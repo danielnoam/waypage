@@ -920,6 +920,8 @@ Keel.i18n.strings("he", {
   "every group": "כל הקבוצות",
   "Reading {name}: page {at} of {pages}, {n} chapters": "קוראת את {name}: עמוד {at} מתוך {pages}, {n} פרקים",
   "Reading {name}: page {at} of about {pages}, {n} chapters": "קוראת את {name}: עמוד {at} מתוך כ־{pages}, {n} פרקים",
+  "Reading the list's page {page} of about {pages}, {n} chapters": "קוראת את עמוד {page} ברשימה מתוך כ־{pages}, {n} פרקים",
+  "Reading the list's page {page}, {n} chapters": "קוראת את עמוד {page} ברשימה, {n} פרקים",
   "The site asked to slow down. Trying page {page} again in {s} s": "האתר ביקש להאט. מנסה שוב את עמוד {page} בעוד {s} שנ׳",
   "Filling in {n} missing chapters from other groups": { one: "משלימה פרק חסר אחד מקבוצות אחרות", other: "משלימה {n} פרקים חסרים מקבוצות אחרות" },
   "Found {n} chapters": { one: "נמצא פרק אחד", other: "נמצאו {n} פרקים" },

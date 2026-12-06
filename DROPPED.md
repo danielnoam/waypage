@@ -50,3 +50,8 @@ stops being true.
   punctuation model: Parakeet and Whisper already punctuate. Writing
   transcripts on a computer's graphics card in a desktop browser: the
   phone is where people listen.
+- **A choice of how Find chapters searches (6 Dec 2026).** Asked for two
+  modes, this page and its page buttons; it always does both, one after
+  the other, Website sync too: there's nothing to pick. A pager whose
+  buttons only a script answers is read in the Android app alone (the
+  hidden browser), not guessed at on iOS or the web copy.
