@@ -394,6 +394,13 @@ only clips and files, a collection never sits in another). Nothing else
 changes, so an app or device without series shows a plain collection and
 no clip moves. `seriesInfo` reads the marks once per task; one clip still
 marked is enough, and `healSeries` puts them back on the rest.
+A collection made from a series' Put in a collection sheet (2026-12) has
+no clip of its own: it exists through the `folderIn` its series carry
+(`folderIndex().hostOnly`, `hostOnlyFolders`, `isHostOnly`). It is not in
+`allFolders`, so nothing else meets a collection without clips; the
+library, its tile (`shelfPages`) and `openFolder` know it. It goes when
+its last series leaves. A device that deletes a host's last clip under
+older rules leaves `folderIn` pointing at it, which shows it again.
 
 ## Where clips live
 

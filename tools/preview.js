@@ -18,13 +18,14 @@
 //   --themes paper,night   the themes (default paper,night; sepia too)
 //   --he                   Hebrew (right to left) as well as English
 //   --desktop              1280 px as well as the 390 px phone
+//   --tablet               820 x 1180 as well
 //   --side                 a phone on its side (844 x 390) as well
 //   --video                an MP4 of the scene, not a still (needs ffmpeg)
 //   --out <dir>            where to save (default: the project's mockups
 //                          folder, /mnt/project-files/waypage/mockups/<topic>,
 //                          when it exists, else previews/<topic>)
 //
-// Files are <scene>-<phone|desktop|side>-<theme>[-he].png. A page error is printed and fails
+// Files are <scene>-<phone|tablet|desktop|side>-<theme>[-he].png. A page error is printed and fails
 // the run: a preview with a console error isn't one to show.
 const fs = require("fs");
 const path = require("path");
@@ -32,7 +33,7 @@ const { execFileSync } = require("child_process");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const S = require("./shots");
 
-const SIZES = { phone: [390, 844], desktop: [1280, 800], side: [844, 390] };
+const SIZES = { phone: [390, 844], tablet: [820, 1180], desktop: [1280, 800], side: [844, 390] };
 
 function parse(argv) {
   const o = { themes: ["paper", "night"], langs: ["en"], sizes: ["phone"], video: false, out: "" };
@@ -42,13 +43,14 @@ function parse(argv) {
     if (a === "--themes") o.themes = argv[++i].split(",");
     else if (a === "--he") o.langs.push("he");
     else if (a === "--desktop") o.sizes.push("desktop");
+    else if (a === "--tablet") o.sizes.push("tablet");
     else if (a === "--side") o.sizes.push("side");
     else if (a === "--video") o.video = true;
     else if (a === "--out") o.out = argv[++i];
     else rest.push(a);
   }
   [o.topic, o.scene] = rest;
-  if (!o.topic || !o.scene || !/^[\w.-]+$/.test(o.topic)) throw new Error("usage: node tools/preview.js <topic> <scene|file.js> [--themes paper,night] [--he] [--desktop] [--side] [--video] [--out dir]");
+  if (!o.topic || !o.scene || !/^[\w.-]+$/.test(o.topic)) throw new Error("usage: node tools/preview.js <topic> <scene|file.js> [--themes paper,night] [--he] [--desktop] [--tablet] [--side] [--video] [--out dir]");
   const shared = "/mnt/project-files/waypage/mockups";
   if (!o.out) o.out = fs.existsSync(shared) ? path.join(shared, o.topic) : path.join(__dirname, "..", "previews", o.topic);
   return o;

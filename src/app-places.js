@@ -1365,7 +1365,7 @@ function renderSide() {
   const inLib = !inFeeds && !inMarks && !["reading", "newsletters", "discover"].includes(state.place) && !C.ext.place(state.place);
   const inLibrary = inLib && !state.part && !state.folder && state.filter !== "favourites" && state.filter !== "notes";
   const favs = sideFavourites();
-  const hasFolders = (load(SERIES_APART_KEY, true) ? plainFolders() : allFolders()).length > 0;
+  const hasFolders = (load(SERIES_APART_KEY, true) ? plainFolders() : allFolders()).length + hostOnlyFolders().length > 0;
   fill($("sidebar"),
     el("div", { class: "side-head" },
       el("p", { class: "side-title" }, t("Waypage"))),
