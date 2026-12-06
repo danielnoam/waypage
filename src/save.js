@@ -360,7 +360,8 @@
   // newer); `onProgress({ text, share })`: how the read stands.
   async function findChapters(url, led, opts = {}) {
     const site = siteRule(url);
-    const res = await get(site && site.fetch ? site.fetch(url) : url, site && site.headers);
+    // A site whose list comes from its API (Wuxiaworld) needs no page.
+    const res = site && site.apiOnly ? { url, text: "<html><body></body></html>" } : await get(site && site.fetch ? site.fetch(url) : url, site && site.headers);
     const at = res.url || url;
     const doc = parse(res.text, at);
     const cover = pageImage(doc, at);
@@ -374,7 +375,11 @@
       if (opts.coverOnly && site.slowList) return { title: readTitle(doc), links: [], cover, page: url, siteTags, status };
       const listed = own ? own : site.list ? await site.list(doc, at, res.text, opts) : [];
       const links = Array.isArray(listed) ? listed : listed.links;
-      if (links.length) return { title: (!Array.isArray(listed) && listed.title) || readTitle(doc), links, cover, page: (!Array.isArray(listed) && listed.page) || url, siteTags, status };
+      // A list read from the site's API gives what the page can't: where the
+      // story stands, its genres and its cover.
+      const more = Array.isArray(listed) ? {} : listed;
+      const tags = more.tags && more.tags.length ? { site: site.name, tags: more.tags.slice(0, MAX_TAGS) } : siteTags;
+      if (links.length) return { title: (!Array.isArray(listed) && listed.title) || readTitle(doc), links, cover: more.cover || cover, page: (!Array.isArray(listed) && listed.page) || url, siteTags: tags, status: more.status || status };
       // A site whose chapters are only ever its own kind of link (a
       // Wikisource work's subpages): no guessing from the page's links.
       if (site.ownChapters) return { title: readTitle(doc), links: [], cover, page: url, siteTags, status };
@@ -1070,6 +1075,160 @@
     return u.origin + "/title/" + found[1] + "-" + slug + (rest || "") + u.search;
   }
 
+  // ---- Wuxiaworld (1.75.0) ----
+  // The site draws its chapter list and chapter text from its own API
+  // (api2.wuxiaworld.com, gRPC-web), so a novel's page holds neither. The
+  // text form of gRPC-web (base64 of the framed protobuf) goes through
+  // `platform.request` like any other text, with no binary plumbing. Only
+  // the few fields read here are written down, from the site's published
+  // schema as other readers use it (LNReader, lightnovel-crawler). Nobody
+  // is signed in, so a chapter Wuxiaworld holds back (Karma, VIP, advance
+  // chapters) is left out of the list, and a saved one that comes back
+  // empty says it's locked.
+  const WW_API = "https://api2.wuxiaworld.com/wuxiaworld.api.v2.";
+  function pbVar(n) { const b = []; while (n >= 128) { b.push((n % 128) | 128); n = Math.floor(n / 128); } b.push(n); return b; }
+  function pbStr(field, s) { const v = [...new TextEncoder().encode(s)]; return [...pbVar(field * 8 + 2), ...pbVar(v.length), ...v]; }
+  function pbMsg(field, bytes) { return [...pbVar(field * 8 + 2), ...pbVar(bytes.length), ...bytes]; }
+  // [field, value] for each field of a message: a number (varint or fixed
+  // 32), or the bytes of a string or nested message.
+  function* pbFields(b) {
+    let i = 0;
+    const varint = () => { let v = 0, m = 1; while (i < b.length) { const c = b[i++]; v += (c & 127) * m; if (c < 128) return v; m *= 128; } return v; };
+    while (i < b.length) {
+      const h = varint(), field = Math.floor(h / 8), wire = h % 8;
+      if (wire === 0) yield [field, varint()];
+      else if (wire === 2) { const n = varint(); yield [field, b.subarray(i, i + n)]; i += n; }
+      else if (wire === 5) { yield [field, new DataView(b.buffer, b.byteOffset + i, 4).getInt32(0, true)]; i += 4; }
+      else if (wire === 1) i += 8;
+      else return;
+    }
+  }
+  const pbText = (b) => new TextDecoder().decode(b);
+  // A wrapper message (StringValue, BoolValue): its one field.
+  const pbWrapped = (b, str) => { for (const [f, v] of pbFields(b)) if (f === 1) return str ? pbText(v) : v; return str ? "" : 0; };
+  // A decimal: whole units plus nanos.
+  const pbDecimal = (b) => { let u = 0, n = 0; for (const [f, v] of pbFields(b)) { if (f === 1) u = v; else if (f === 2) n = v; } return u + n / 1e9; };
+  function wwNovel(b) {
+    const o = { id: 0, name: "", slug: "", status: -1, cover: "", author: "", free: 0, genres: [] };
+    for (const [f, v] of pbFields(b)) {
+      if (f === 1) o.id = v;
+      else if (f === 2) o.name = pbText(v);
+      else if (f === 3) o.slug = pbText(v);
+      else if (f === 4) o.status = v;
+      else if (f === 10) o.cover = pbWrapped(v, true);
+      else if (f === 13) o.author = pbWrapped(v, true);
+      else if (f === 14) { for (const [g, w] of pbFields(v)) if (g === 3) o.free = pbDecimal(w); }
+      else if (f === 16) o.genres.push(pbText(v));
+    }
+    return o;
+  }
+  function wwChapter(b) {
+    const o = { name: "", slug: "", number: null, content: "", thoughts: "", unlocked: null, free: null, offset: 0 };
+    for (const [f, v] of pbFields(b)) {
+      if (f === 2) o.name = pbText(v);
+      else if (f === 3) o.slug = pbText(v);
+      else if (f === 4) o.number = pbDecimal(v);
+      else if (f === 5) o.content = pbWrapped(v, true);
+      else if (f === 16) { for (const [g, w] of pbFields(v)) if (g === 1) o.unlocked = pbWrapped(w) !== 0; }
+      else if (f === 17) o.offset = v;
+      else if (f === 19) o.thoughts = pbWrapped(v, true);
+      else if (f === 20) { for (const [g, w] of pbFields(v)) if (g === 1) o.free = w !== 0; }
+    }
+    return o;
+  }
+  // One call: the request's fields in, the reply message's bytes out.
+  async function wwCall(method, bytes, referer) {
+    const n = bytes.length;
+    const body = btoa(String.fromCharCode(0, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, ...bytes));
+    // The text form first; a server that answers it with bytes, or turns it
+    // away, gets the plain binary form, the way the site's own scripts talk.
+    let why = "";
+    for (const binary of [false, true]) {
+      const mime = binary ? "application/grpc-web+proto" : "application/grpc-web-text";
+      let res;
+      try {
+        res = await C.platform.request(WW_API + method, { method: "POST", body, binary, headers: { "Content-Type": mime, Accept: mime, "X-Grpc-Web": "1", Origin: "https://www.wuxiaworld.com", Referer: referer || "https://www.wuxiaworld.com/" } });
+      } catch (e) {
+        // A browser can't call the API (no CORS, and the fetch proxy only
+        // passes GET), so only the apps read Wuxiaworld.
+        throw new SaveError(C.platform.canReadPages
+          ? t("Couldn't reach this page. Check the link, or try again when you're online.")
+          : t("This browser can't reach that site directly. Save it in Waypage on your phone, then bring it here with a backup."), C.platform.canReadPages);
+      }
+      if (res.status === 429) throw new SaveError(t("The site asked to slow down. Try again in a few minutes."));
+      let out;
+      try { out = Uint8Array.from(atob(String(res.text).replace(/\s/g, "")), (c) => c.charCodeAt(0)); } catch (e) { out = null; }
+      if (res.status < 400 && out && out.length >= 5 && out[0] === 0) {
+        const len = ((out[1] << 24) | (out[2] << 16) | (out[3] << 8) | out[4]) >>> 0;
+        return out.subarray(5, 5 + len);
+      }
+      // What came back, for Report a problem and the error: the status, and
+      // the start of the answer (a trailer frame says grpc-status/grpc-message).
+      const seen = out ? Array.from(out.subarray(0, 120), (c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : ".")).join("") : String(res.text).slice(0, 120).replace(/\s+/g, " ");
+      why += (why ? "; " : "") + (binary ? "bytes" : "text") + " " + res.status + " " + seen;
+    }
+    throw new SaveError(t("The site's answer couldn't be read. Try again later.") + " (" + why.slice(0, 240) + ")", true);
+  }
+  const wwSlugs = (url) => {
+    const m = new URL(url).pathname.match(/^\/novel\/([^/]+)(?:\/([^/]+))?\/?$/);
+    return m ? { novel: decodeURIComponent(m[1]), chapter: m[2] ? decodeURIComponent(m[2]) : "" } : null;
+  };
+  const wwNovels = new Map();
+  async function wwGetNovel(slug, referer) {
+    if (wwNovels.has(slug)) return wwNovels.get(slug);
+    const reply = await wwCall("Novels/GetNovel", pbStr(2, slug), referer);
+    let item = null;
+    for (const [f, v] of pbFields(reply)) if (f === 1) item = wwNovel(v);
+    if (!item || !item.id) throw new SaveError(t("That page doesn't exist any more. Check the link."), false, true);
+    wwNovels.set(slug, item);
+    return item;
+  }
+  // Free to read without signing in: not marked locked, and not past the
+  // free chapters when the novel says how many. A chapter with no word
+  // either way is listed, and saving it finds out.
+  const wwFree = (c, novel) => c.unlocked === false ? false : c.free !== null ? c.free : !(novel.free > 0 && c.number !== null && c.number > novel.free);
+  async function wwList(doc, url) {
+    const s = wwSlugs(url);
+    if (!s || s.chapter) return [];
+    const novel = await wwGetNovel(s.novel, url);
+    const reply = await wwCall("Chapters/GetChapterList", [...pbVar(8), ...pbVar(novel.id)], url);
+    const chapters = [];
+    for (const [f, group] of pbFields(reply)) {
+      if (f !== 1) continue;
+      for (const [g, item] of pbFields(group)) if (g === 6) chapters.push(wwChapter(item));
+    }
+    // Oldest first, as the rest of Waypage lists a story.
+    if (chapters.every((c) => c.number !== null)) chapters.sort((a, b) => a.number - b.number);
+    else if (chapters.every((c) => c.offset)) chapters.sort((a, b) => a.offset - b.offset);
+    const links = chapters.filter((c) => c.slug && wwFree(c, novel)).map((c) => "https://www.wuxiaworld.com/novel/" + encodeURIComponent(s.novel) + "/" + encodeURIComponent(c.slug));
+    const status = novel.status === 1 ? "ongoing" : novel.status === 2 ? "hiatus" : novel.status === 0 ? "completed" : "";
+    return { links, title: novel.name, page: "https://www.wuxiaworld.com/novel/" + encodeURIComponent(s.novel), status, tags: novel.genres, cover: novel.cover };
+  }
+  async function wwBuild(url) {
+    const s = wwSlugs(url);
+    if (!s || !s.chapter) return null;
+    const slugs = [...pbStr(1, s.novel), ...pbStr(2, s.chapter)];
+    const reply = await wwCall("Chapters/GetChapter", pbMsg(1, pbMsg(2, slugs)), url);
+    let c = null;
+    for (const [f, v] of pbFields(reply)) if (f === 1) c = wwChapter(v);
+    if (!c) return null;
+    if (!c.content.trim()) {
+      // `hard`: the page's own HTML wouldn't do better, so fromAnyPage says
+      // this instead of trying it.
+      const locked = new SaveError(t("This chapter is locked on Wuxiaworld. Only the free chapters can be saved."));
+      locked.hard = true;
+      throw locked;
+    }
+    const novel = await wwGetNovel(s.novel, url).catch(() => null);
+    const notes = c.thoughts.trim() ? "<blockquote><p><strong>" + "Translator's thoughts" + "</strong></p>" + c.thoughts + "</blockquote>" : "";
+    const self = "https://www.wuxiaworld.com/novel/" + encodeURIComponent(s.novel) + "/" + encodeURIComponent(s.chapter);
+    return {
+      url: self, title: c.name, site: "Wuxiaworld", series: novel ? novel.name : "",
+      byline: novel ? novel.author : "", body: discussion({ post: { html: c.content + notes }, comments: [] }),
+      base: self, licence: null, lang: "en", dir: "", next: "", prev: "",
+    };
+  }
+
   const SITES = [
     {
       name: "Royal Road",
@@ -1662,6 +1821,14 @@
           byline: "",
         };
       },
+    },
+    {
+      name: "Wuxiaworld",
+      host: /(^|\.)wuxiaworld\.com$/i,
+      ownChapters: true,
+      apiOnly: true,
+      list: wwList,
+      build: wwBuild,
     },
     {
       name: "Bluesky",
@@ -3043,7 +3210,7 @@
       let built = null;
       // A builder may find a list of chapters (a forum thread's
       // threadmarks), which opens to check unless one page was asked for.
-      try { built = await site.build(url); } catch (e) { if (e instanceof ContentsPage && !asPage) throw e; built = null; }
+      try { built = await site.build(url); } catch (e) { if ((e instanceof ContentsPage && !asPage) || (e && e.hard)) throw e; built = null; }
       if (built) return built;
     }
     const res = given ? { status: 200, url: given.url, text: given.html }

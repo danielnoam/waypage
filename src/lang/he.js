@@ -2998,4 +2998,5 @@ Keel.i18n.strings("he", {
   "Drawn highlight": "הדגשה מצוירת",
   "Drawn highlight: {text}": "הדגשה מצוירת: {text}",
   "Until Waypage is closed. Changes from your newer devices may be lost.": "עד ש־Waypage נסגרת. שינויים מהמכשירים החדשים יותר עלולים ללכת לאיבוד.",
+  "This chapter is locked on Wuxiaworld. Only the free chapters can be saved.": "הפרק הזה נעול ב-Wuxiaworld. אפשר לשמור רק פרקים חופשיים.",
 });
