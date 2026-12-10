@@ -407,13 +407,95 @@
 
   // Where a story stands, as its site says: "completed", "ongoing",
   // "hiatus", "stubbed", "dropped" or "inactive", or "" when the site
-  // doesn't say (only sites with a rule do).
-  const STATUS_WORDS = { completed: "completed", complete: "completed", finished: "completed", ongoing: "ongoing", "in progress": "ongoing", "in-progress": "ongoing",
-    hiatus: "hiatus", "on hiatus": "hiatus", stub: "stubbed", stubbed: "stubbed", dropped: "dropped", abandoned: "dropped", inactive: "inactive" };
-  const statusWord = (s) => STATUS_WORDS[String(s || "").replace(/\s+/g, " ").trim().toLowerCase()] || "";
+  // doesn't say. Only exact words count (after a trailing "(…)" or
+  // " - 2 chapters a week" is cut off), so free text never matches; one
+  // table maps every site's wording to our six.
+  const STATUS_WORDS = {
+    completed: "completed", complete: "completed", finished: "completed", ended: "completed", end: "completed", full: "completed",
+    "完結": "completed", "完结": "completed", "完結済": "completed", "完結済み": "completed", "완결": "completed",
+    ongoing: "ongoing", "in progress": "ongoing", releasing: "ongoing", publishing: "ongoing", serializing: "ongoing", serialising: "ongoing",
+    updating: "ongoing", "連載中": "ongoing", "连载中": "ongoing", "连载": "ongoing", "연재중": "ongoing",
+    hiatus: "hiatus", "on hiatus": "hiatus", "on hold": "hiatus", paused: "hiatus",
+    stub: "stubbed", stubbed: "stubbed",
+    dropped: "dropped", abandoned: "dropped", discontinued: "dropped", cancelled: "dropped", canceled: "dropped",
+    inactive: "inactive",
+  };
+  const statusWord = (s) => {
+    const w = String(s || "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase()
+      .replace(/\s*\(.*$/, "").replace(/\s+[-–—·|:].*$/, "").trim();
+    return STATUS_WORDS[w] || "";
+  };
+  const STATUS_KEYS = /^(?:status|publication_?status|release_?status|publish_?status|series_?status|story_?status)$/i;
+  // schema.org's creativeWorkStatus, in the page's JSON-LD.
+  function ldStatus(doc) {
+    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+      let data;
+      try { data = JSON.parse(s.textContent); } catch (e) { continue; }
+      for (const d of [].concat(data, (data && data["@graph"]) || [])) {
+        const w = d && statusWord(d.creativeWorkStatus);
+        if (w) return w;
+      }
+    }
+    return "";
+  }
+  // The page's own app data (comix.to's #initial-data, Next's
+  // __NEXT_DATA__): the first key named like a status whose value is a
+  // word we know. Capped in depth and size; numbers are never guessed.
+  function dataStatus(doc) {
+    for (const s of doc.querySelectorAll('script[type="application/json"]')) {
+      let data;
+      try { data = JSON.parse(s.textContent); } catch (e) { continue; }
+      let left = 5000;
+      const walk = (v, depth) => {
+        if (!v || typeof v !== "object" || depth > 8 || left-- <= 0) return "";
+        for (const [k, x] of Object.entries(v)) {
+          const w = typeof x === "string" && STATUS_KEYS.test(k) ? statusWord(x) : "";
+          if (w) return w;
+        }
+        for (const x of Object.values(v)) { const w = walk(x, depth + 1); if (w) return w; }
+        return "";
+      };
+      const w = walk(data, 0);
+      if (w) return w;
+    }
+    return "";
+  }
+  // A row labelled "Status" with its word beside it: dt/dd, th/td, the
+  // Madara theme's .post-status, or "Status: X" on one line.
+  const STATUS_LABEL = /^(?:(?:publication|story|novel|series|book)\s+)?status\s*:?$/i;
+  function labelledStatus(doc) {
+    const skip = (n) => n.closest(CHROME) || n.closest("aside, nav, footer, header, .sidebar, .widget");
+    const mad = doc.querySelector(".post-status .summary-content");
+    if (mad && !skip(mad)) { const w = statusWord(mad.textContent); if (w) return w; }
+    let seen = 0;
+    for (const n of doc.querySelectorAll("dt, th, b, strong, h3, h4, span, label, div, li")) {
+      // Small elements only (a row's label or line), and a cap on how many
+      // are looked at, so a huge page costs next to nothing.
+      if (n.children.length > 3 || ++seen > 4000 || skip(n)) continue;
+      const own = n.textContent.replace(/\s+/g, " ").trim();
+      if (STATUS_LABEL.test(own)) {
+        const v = n.nextElementSibling;
+        const w = v && statusWord(v.textContent);
+        if (w) return w;
+        continue;
+      }
+      if (own.length > 40) continue;
+      const m = /^(?:(?:publication|story|novel|series|book)\s+)?status\s*:\s*(.+)$/i.exec(own);
+      const w = m && statusWord(m[1]);
+      if (w) return w;
+    }
+    return "";
+  }
+  // A site rule's own reader first (`status: false` turns the generic
+  // ones off for a site whose "Status" means something else), then the
+  // generic ones, like pageTags.
   function pageStatus(doc, url) {
     const rule = siteRule(url);
-    try { return (rule && rule.status && rule.status(doc)) || ""; } catch (e) { return ""; }
+    if (rule && rule.status === false) return "";
+    for (const read of [(d) => rule && rule.status && rule.status(d), ldStatus, dataStatus, labelledStatus]) {
+      try { const w = read(doc); if (w) return w; } catch (e) { /* next reader */ }
+    }
+    return "";
   }
 
   // The tags a page gives itself: a site rule's (Royal Road's genres and
@@ -1085,6 +1167,18 @@
   // after, so the bar doesn't wait between them.
   const gapPages = (latest, low, per, start) => Math.max(2, Math.ceil((latest - low) / Math.max(1, per) * 1.5) - start + 1);
 
+  // The title's status, from the title page's own data (`#initial-data`,
+  // the manga's detail), else any generic reader's word.
+  function comixStatus(doc) {
+    try {
+      const q = JSON.parse(doc.querySelector("#initial-data").textContent).queries || {};
+      for (const [k, v] of Object.entries(q)) {
+        if (!/^\["manga","detail",/.test(k) || !v) continue;
+        for (const f of ["status", "publicationStatus", "releaseStatus"]) { const w = statusWord(v[f]); if (w) return w; }
+      }
+    } catch (e) { /* no data */ }
+    return dataStatus(doc) || labelledStatus(doc);
+  }
   async function comixList(doc, url, ignored, opts = {}) {
     if (!C.platform.canRender) return [];
     const u = new URL(url);
@@ -1262,7 +1356,7 @@
     }
     const links = [...chapters.entries()].sort((x, y) => x[0] - y[0]).map(([, r]) => r.url);
     say(tn(links.length, "Found {n} chapter", "Found {n} chapters", { n: links.length }), true);
-    return { links: uniqueLinks(links), title: detail.title || "", page: u.origin + titlePath + (group != null ? "?group_id=" + group : "") };
+    return { links: uniqueLinks(links), title: detail.title || "", status: comixStatus(doc), page: u.origin + titlePath + (group != null ? "?group_id=" + group : "") };
   }
 
   // comix.to gives a title a new id now and then (lly3j-how-to-use-a-returner
@@ -2010,6 +2104,7 @@
       name: "comix",
       host: /(^|\.)comix\.to$/i,
       ownChapters: true,
+      status: comixStatus,
       list: comixList,
       slowList: true,
       moved: comixMoved,

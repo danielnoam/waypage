@@ -446,6 +446,21 @@ async function wwRoute(ctx, asked) {
       assert.strictEqual((await read([["https://example.com/story", "toc-named.html"]], "https://example.com/story")).status, "");
     });
 
+    // Status from more sites (2026-12): pageStatus reads a site rule's word,
+    // else schema.org's creativeWorkStatus, the page's own app data, or a
+    // row labelled "Status"; only exact words count, sidebars and footers
+    // never do.
+    await test("a story's status: sites with no rule are read from JSON-LD, app data or a Status row", async () => {
+      const read = (file) => inPage(browser, [["https://example.com/story", file]], (u) => Waypage.save.findChapters(u).then((f) => f.status), "https://example.com/story").then((r) => r.got);
+      assert.strictEqual(await read("status-ld.html"), "completed");
+      assert.strictEqual(await read("status-data.html"), "ongoing");
+      assert.strictEqual(await read("status-dl.html"), "hiatus");
+      assert.strictEqual(await read("status-li.html"), "ongoing");
+      assert.strictEqual(await read("status-madara.html"), "completed");
+      assert.strictEqual(await read("status-side.html"), "", "a sidebar's or footer's Status is not the story's");
+      assert.strictEqual(await read("status-unknown.html"), "", "a word we don't know is no status");
+    });
+
     // Syosetu (2026-11): its contents page a hundred to a page, behind the
     // pager's next link; an episode keeps the author's notes before and
     // after it, set apart.
@@ -807,6 +822,7 @@ async function wwRoute(ctx, asked) {
       assert.ok(got.found, "found: " + got.error);
       assert.deepStrictEqual(got.found.links, chapters(307, range(1, 30)));
       assert.strictEqual(got.found.page, "https://comix.to/title/1w0v-the-perks?group_id=307", "kept to the group for the next sync");
+      assert.strictEqual(got.found.status, "ongoing", "the title's status, from its page's data");
       assert.strictEqual(got.found.title, "The Perks of Being an S-Class Heroine");
       assert.strictEqual(got.drawn.length, 1, "one walk of six pages, not a load a page");
       assert.ok(got.drawn[0].collect && got.drawn[0].maxMs >= 120000 && got.drawn[0].retryMs > 0, "walked, with time for a long list and loads again when turned away");
