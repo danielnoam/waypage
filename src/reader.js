@@ -350,7 +350,7 @@
     const nodes = [];
     let text = "";
     const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT,
-      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent, .co-flt, .co-flt-cut") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     for (let t = walk.nextNode(); t; t = walk.nextNode()) { nodes.push([t, text.length]); text += t.data; }
     // Lower case, any run of white space read as one space; map[i] is
     // where the i-th letter of that sits in the text.
@@ -678,7 +678,9 @@
   // What is read of a block: no citation marks, buttons or placeholders.
   function spoken(c) {
     for (const x of c.querySelectorAll("sup")) if (/^\s*\[[^\]]*\]\s*$/.test(x.textContent)) x.remove();
-    for (const x of c.querySelectorAll("style, script, button, .co-placeholder, .co-tr")) x.remove();
+    // Filtered words and blocks (filter.js) aren't said.
+    if (c.classList && c.classList.contains("co-flt-cut")) return "";
+    for (const x of c.querySelectorAll("style, script, button, .co-placeholder, .co-tr, .co-flt")) x.remove();
     return c.textContent.replace(/\s+/g, " ");
   }
   const speechText = (el) => spoken(el.cloneNode(true)).trim();
@@ -771,6 +773,20 @@
     anchors = out;
   }
   // One chapter put in from its string, as the page's own were.
+  // Enhanced filter (2026-12): the compiled rules for the clip open here,
+  // painted when the page loads, when a chapter fills in and when they
+  // change. The words are hidden by CSS, never taken out (filter.js).
+  let filt = null;
+  function paintFilter(root) {
+    if (!doc || !C.filter) return;
+    // A cut to the end of the page reaches chapters filled in later, and
+    // new rules replace the old: those paint the whole page again.
+    const all = !root || (filt && filt.page);
+    if (all) C.filter.clear(doc);
+    if (filt) C.filter.paint(doc, filt, all ? null : root);
+    spans = [];
+  }
+  function setFilter(c) { filt = c; paintFilter(); }
   function fillOne(i) {
     const el = rest.els[i];
     let inner = rest.parts[i].inner;
@@ -779,6 +795,7 @@
     el.innerHTML = inner;
     el.removeAttribute("data-co-wait");
     wrapLoose(el);
+    if (filt) paintFilter(el);
     // Its guessed height stays until it's reached: a new one for a
     // chapter above would move the text being read.
     const c = chunks[i];
@@ -1311,7 +1328,7 @@
   // Narrate lights it, and the word being said in it underlined through
   // the CSS Custom Highlight API (::highlight(co-say), reader.css). `start`
   // and `end` count the block's text as read (speechText). say(-1) clears.
-  const SAID = "style, script, button, .co-placeholder, .co-tr";
+  const SAID = "style, script, button, .co-placeholder, .co-tr, .co-flt";
   function rangeIn(el, start, end) {
     const unsaid = (t) => {
       const up = t.parentElement;
@@ -2938,6 +2955,7 @@
         // Loose text is wrapped now, not on the first selection (1.11.1):
         // wrapping the words being selected dropped that selection.
         wrapLoose();
+        if (filt) paintFilter();
         comic = !!doc.querySelector(".co-comic");
         if (isPaged()) doc.documentElement.classList.add("co-paged");
         if (picsPaged()) { doc.documentElement.classList.add("co-pics"); doc.body.setAttribute("dir", picsDir); }
@@ -3150,5 +3168,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

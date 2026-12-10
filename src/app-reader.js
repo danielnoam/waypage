@@ -438,6 +438,8 @@ function show(p, html) {
   paintReaderName(p);
   readerScrolled(p.at || 0, 0);
   if (!p.preview) C.stats.opened(p.id);
+  filterScope = "";
+  applyFilter(p);
   return C.reader.open($("readerFrame"), html, p, {
     at: p.at || 0, spot: p.spot || "", spotWords: p.spotWords || "", next: endLink(p), prev: startLink(p), end: spentLines(p),
     onPosition: (f, s) => notePosition(p, f, s),
@@ -1297,7 +1299,7 @@ let wordless = false;
 const pictureBook = () => !!state.open && (!!state.open.comic || wordless);
 function narrateOrScroll(p) {
   const pics = !!p.comic || wordless;
-  $("readerAloud").hidden = !speech.available || pics;
+  $("readerAloud").hidden = !speech.available || pics || !narrateButtonOn(p);
   // A comic or scan has no words to highlight (1.56.0), but can be drawn
   // on, from Highlights (2026-11).
   // A Kiwix pack shows one article after another: its highlights would
@@ -1318,26 +1320,50 @@ function scrollKind(p) {
   // A scan with no words of its own is a comic here too.
   return p.note ? "note" : p.comic || wordless ? "comic" : C.files.printed(p) ? "pdf" : "clip";
 }
-function scrollButtonOn(p) {
+// One switch for each kind of clip, kept apart: Auto-scroll's button, the
+// Narrate button and the Filter tab (2026-12) all work this way.
+function kindSwitchOn(key, defaults, p) {
   if (!p) return false;
-  const k = scrollKind(p), mine = load(SCROLL_BTN_KEY, null);
-  return mine && typeof mine[k] === "boolean" ? mine[k] : SCROLL_BTN_DEFAULT[k];
+  const k = scrollKind(p), mine = load(key, null);
+  return mine && typeof mine[k] === "boolean" ? mine[k] : defaults[k];
 }
-function setScrollButton(on) {
+function setKindSwitch(key, on) {
   const p = state.open;
-  if (!p) return;
-  store(SCROLL_BTN_KEY, { ...(load(SCROLL_BTN_KEY, null) || {}), [scrollKind(p)]: on });
-  narrateOrScroll(p);
-  // Its tab comes or goes with the switch; the sheet is built again in place.
-  if (state.sheet === "reading") $("readingBody").replaceChildren(SHEETS.reading.build());
+  if (p) store(key, { ...(load(key, null) || {}), [scrollKind(p)]: on });
 }
-function scrollButtonSwitch() {
+// Its tab (and button) comes or goes with the switch; the sheet is built again in place.
+const rebuildSheet = () => { if (state.sheet === "reading") $("readingBody").replaceChildren(SHEETS.reading.build()); };
+const scrollButtonOn = (p) => kindSwitchOn(SCROLL_BTN_KEY, SCROLL_BTN_DEFAULT, p);
+function setScrollButton(on) {
+  if (!state.open) return;
+  setKindSwitch(SCROLL_BTN_KEY, on);
+  narrateOrScroll(state.open);
+  rebuildSheet();
+}
+const ALWAYS_ON = { comic: true, clip: true, note: true, pdf: true };
+const NARRATE_BTN_KEY = "waypage.narrateButton", FILTER_TAB_KEY = "waypage.filterTab";
+const narrateButtonOn = (p) => kindSwitchOn(NARRATE_BTN_KEY, ALWAYS_ON, p);
+const filterTabOn = (p) => kindSwitchOn(FILTER_TAB_KEY, ALWAYS_ON, p);
+function setNarrateButton(on) {
+  if (!state.open) return;
+  setKindSwitch(NARRATE_BTN_KEY, on);
+  if (!on && aloudHere()) stopAloud();
+  narrateOrScroll(state.open);
+  rebuildSheet();
+}
+function setFilterTab(on) {
+  if (!state.open) return;
+  setKindSwitch(FILTER_TAB_KEY, on);
+  rebuildSheet();
+}
+function kindSwitchRow(pref, label, note, on, set) {
   return el("label", { class: "rc-row switch-row" },
-    el("span", { class: "choice-text" }, el("span", { class: "rc-label" }, t("Auto-scroll button")),
-      el("span", { class: "choice-note" }, t("In the bar, with its own settings in Aa"))),
-    el("input", { class: "switch", type: "checkbox", role: "switch", "data-pref": "scrollButton", checked: scrollButtonOn(state.open),
-      onchange: (e) => setScrollButton(e.target.checked) }));
+    el("span", { class: "choice-text" }, el("span", { class: "rc-label" }, label), el("span", { class: "choice-note" }, note)),
+    el("input", { class: "switch", type: "checkbox", role: "switch", "data-pref": pref, checked: on, onchange: (e) => set(e.target.checked) }));
 }
+const scrollButtonSwitch = () => kindSwitchRow("scrollButton", t("Auto-scroll button"), t("In the bar, with its own settings in Aa"), scrollButtonOn(state.open), setScrollButton);
+const narrateButtonSwitch = () => kindSwitchRow("narrateButton", t("Narrate button"), t("In the bar, with its own settings in Aa"), narrateButtonOn(state.open), setNarrateButton);
+const filterTabSwitch = () => kindSwitchRow("filterTab", t("Filter tab"), t("In Aa"), filterTabOn(state.open), setFilterTab);
 const scrollRate = () => clamp(Number(load(SCROLL_RATE_KEY, 1)) || 1, RATE_MIN, RATE_MAX);
 function paintGlide() {
   const b = $("readerScroll"), label = glide.on ? t("Stop auto-scrolling") : "Auto-scroll";
@@ -1678,7 +1704,8 @@ function showReadHere() {
     drawBtn.append(inkIcon("pen"), el("span", { class: "sel-label" }, t("Draw")));
     drawBtn.querySelector("svg").setAttribute("width", "20");
     drawBtn.querySelector("svg").setAttribute("height", "20");
-    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn,
+    const filterBtn = outBtn("sel-filter", t("Filter"), '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>', (words) => filterAsk(words));
+    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn, filterBtn,
       outBtn("sel-lookup", t("Look up"), ICONS.lookup, lookUp),
       outBtn("sel-translate", t("Translate"), ICONS.translate, translate));
     $("readerView").append(readHere);
@@ -1701,6 +1728,8 @@ function showReadHere() {
   listenSelection(readHere, picked);
   if (typeof ankiSelection === "function") ankiSelection(readHere, picked);
   readHere.querySelector(".sel-translate").hidden = !picked;
+  // Not over highlighted words: the bar has Unmark and the colours there, and no room.
+  readHere.querySelector(".sel-filter").hidden = !picked || on.all;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
   const frame = $("readerFrame").getBoundingClientRect();
   const h = 44, room = frame.bottom - 72;
@@ -1726,6 +1755,46 @@ function showReadHere() {
   // moves the bar with it: it's put back where it was meant to go.
   const off = readHere.getBoundingClientRect().top - top;
   if (Math.abs(off) > 1) readHere.style.top = top - off + "px";
+}
+// Filter on a selection: where the words go. A clip's own list adds to
+// the everywhere one.
+function filterAsk(words) {
+  hideReadHere();
+  C.reader.clearSelection();
+  const w = words.trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!w || !state.open) return;
+  const pop = el("div", { class: "filter-ask", role: "dialog", "aria-label": t("Filter {word}", { word: w }) },
+    el("p", { class: "filter-ask-title", dir: "auto" }, "“" + w + "”"),
+    el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, false); } }, el("span", { class: "row-label accent" }, t("Filter everywhere"))),
+    el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, true); } }, el("span", { class: "row-label accent" }, t("Filter in this clip only"))),
+    el("button", { class: "row", type: "button", onclick: () => pop.remove() }, el("span", { class: "row-label" }, t("Cancel"))));
+  $("readerView").append(pop);
+}
+// The list a selection goes into: this clip's own or the everywhere one.
+function filterListFor(clip) {
+  const was = filterScope;
+  filterScope = clip ? "clip" : "all";
+  try { return filterList(false); } finally { filterScope = was; }
+}
+function filterAdd(w, clip) {
+  const p = state.open;
+  const { f, keep } = filterListFor(clip);
+  const added = !f.words.some((x) => x.toLowerCase() === w.toLowerCase());
+  // Words written to slip past (p-A-n-d-A-n-0-v-e-1) catch their other spellings too.
+  const loose = added && C.filter.looksDisguised(w);
+  if (added) f.words.push(w);
+  if (loose) f.loose = [...(f.loose || []), w];
+  keep();
+  const said = loose ? (clip ? t("Filtered in this clip, disguised spellings too") : t("Filtered everywhere, disguised spellings too"))
+    : clip ? t("Filtered in this clip") : t("Filtered everywhere");
+  if (!added) { toast(said); return; }
+  // Undo takes the word out again, from the same list, while that clip is open.
+  toast(said, t("Undo"), () => {
+    if (state.open !== p) return;
+    const { f: now, keep: save } = filterListFor(clip);
+    const i = now.words.indexOf(w);
+    if (i >= 0) { now.words.splice(i, 1); if (now.loose) now.loose = now.loose.filter((x) => x !== w); save(); }
+  });
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
 
@@ -2870,6 +2939,80 @@ function scopeRow() {
   return el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Applies to")), d);
 }
 
+
+// Enhanced filter (2026-12): words hidden or starred while reading, the
+// saved clip untouched (filter.js). The Aa sheet's Filter tab sets the
+// everywhere list or the open clip's own, which adds to it; Settings ›
+// Reading › Filter sets the everywhere list.
+let filterScope = "";
+const filterOwn = () => !!state.open && (filterScope || (state.open.filter ? "clip" : "all")) === "clip";
+// The page painted again with what applies to the open clip.
+function applyFilter(p = state.open) {
+  if (p && C.reader.setFilter) C.reader.setFilter(C.filter.compile(C.filter.rulesFor(p)));
+}
+// The list being edited, and what keeps and applies a change to it.
+function filterList(all) {
+  if (all || !filterOwn()) return { own: false, f: C.filter.global(), keep: () => { C.filter.setGlobal(C.filter.global()); applyFilter(); } };
+  const p = state.open;
+  const f = C.filter.own(p) || { global: true, mode: "", words: [], cuts: [] };
+  return { own: true, f, keep: () => { C.filter.setOwn(p, f); C.store.writeIndex(state.pages); applyFilter(); } };
+}
+function filterControls(all) {
+  const { own, f, keep } = filterList(all);
+  const scoped = !all && !!state.open;
+  const wrap = el("div", { class: "rc-part filter-part", "data-part": "filter" });
+  const again = () => wrap.replaceWith(filterControls(all));
+  const change = (fn) => { fn(); keep(); again(); };
+  const modeOpts = [{ value: "hide", label: t("Hidden") }, { value: "stars", label: t("Stars (*)") }];
+  // A word, whether it catches disguised spellings too (2026-12), and Remove.
+  const isLoose = (w) => (f.loose || []).includes(w);
+  const setLoose = (w, on) => { f.loose = (f.loose || []).filter((x) => x !== w); if (on) f.loose.push(w); if (!f.loose.length) delete f.loose; };
+  const word = (i) => {
+    const w = f.words[i], can = C.filter.canLoose(w);
+    return el("div", { class: "rc-row filter-word" },
+      el("span", { class: "choice-text" }, el("span", { class: "rc-label", dir: "auto" }, w),
+        !can ? el("span", { class: "choice-note" }, t("Too short to catch disguised")) : isLoose(w) ? el("span", { class: "choice-note" }, t("Disguised spellings too")) : null),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: can && isLoose(w), ...(can ? {} : { disabled: "" }), "aria-label": t("Catch disguised spellings of {word}", { word: w }),
+        onchange: (e) => change(() => setLoose(w, e.target.checked)) }),
+      el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: w }), onclick: () => change(() => { f.words.splice(i, 1); setLoose(w, false); }) }, t("Remove")));
+  };
+  const adder = (label, hint, push) => {
+    const input = el("input", { class: "feed-input", type: "text", autocomplete: "off", spellcheck: "false", dir: "auto", placeholder: hint, "aria-label": label,
+      onkeydown: (e) => { if (e.key === "Enter") go(); } });
+    const go = () => { const v = input.value.trim(); if (v) change(() => push(v)); };
+    return el("div", { class: "rc-row stack" }, el("label", { class: "rc-label" }, label),
+      el("div", { class: "filter-add" }, input, el("button", { class: "btn-quiet", type: "button", onclick: go }, t("Add"))));
+  };
+  const cut = (i) => el("div", { class: "rc-row stack filter-cut" },
+    el("div", { class: "filter-cut-top" }, el("span", { class: "rc-label", dir: "auto" }, f.cuts[i].find),
+      el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: f.cuts[i].find }), onclick: () => change(() => f.cuts.splice(i, 1)) }, t("Remove"))),
+    seg("filter-cut-" + i, t("Cut after {word}", { word: f.cuts[i].find }), [{ value: "para", label: t("Rest of the paragraph") }, { value: "page", label: t("Rest of the page") }], f.cuts[i].to, (v) => { f.cuts[i].to = v; keep(); }),
+    C.filter.canLoose(f.cuts[i].find) ? el("label", { class: "filter-loose" }, el("span", { class: "rc-label" }, t("Catch disguised spellings")),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: !!f.cuts[i].loose, onchange: (e) => { if (e.target.checked) f.cuts[i].loose = true; else delete f.cuts[i].loose; keep(); } })) : null);
+  const n = !all && state.open && C.reader.frameDoc ? C.filter.count(C.reader.frameDoc) : 0;
+  wrap.append(...[
+    el("h2", { class: "overline" }, t("Filter")),
+    scoped ? el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Applies to")),
+      dropdown({ label: t("Applies to"), cls: "field-pick font-pick scope-pick", value: own ? "clip" : "all", onpick: (v) => { filterScope = v; again(); },
+        options: [{ value: "all", label: t("Everywhere") }, { value: "clip", label: state.open && isBook(state.open) ? t("This book") : t("This clip") }] })) : null,
+    el("label", { class: "rc-row" }, el("span", { class: "rc-label" }, own ? t("Also use the everywhere list") : t("Filter words")),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: own ? f.global !== false : f.on !== false, onchange: (e) => { if (own) f.global = e.target.checked; else f.on = e.target.checked; keep(); } })),
+    el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Filtered words")),
+      dropdown({ label: t("Filtered words"), cls: "field-pick font-pick", value: f.mode || (own ? "" : "hide"), onpick: (v) => { f.mode = v; keep(); },
+        options: [...(own ? [{ value: "", label: t("Same as everywhere") }] : []), ...modeOpts] })),
+    el("h3", { class: "rc-sub overline" }, t("Words")),
+    ...f.words.map((_, i) => word(i)),
+    adder(t("Add a word"), t("A word or phrase"), (v) => f.words.push(v)),
+    f.words.length ? el("p", { class: "footnote" }, t("Disguised spellings: letters split by dots, dashes or spaces, 0 for o, 1 for l, and the like.")) : null,
+    el("h3", { class: "rc-sub overline" }, t("Cut after")),
+    ...f.cuts.map((_, i) => cut(i)),
+    adder(t("Add an expression"), "A/N", (v) => f.cuts.push({ find: v, to: "para" })),
+    el("p", { class: "footnote" }, own ? t("These add to the words you filter everywhere.") : t("The saved clip stays as it is. Turn the filter off to read it all.")),
+    n ? el("p", { class: "footnote", role: "status" }, tn(n, "1 place filtered on this page", "{n} places filtered on this page")) : null,
+  ].filter(Boolean));
+  return wrap;
+}
+
 let readingGroups = 0;
 function readingControls(withTheme) {
   // Settings' own copy always sets the defaults; the Aa sheet sets
@@ -2916,6 +3059,8 @@ function readingControls(withTheme) {
     volumeSwitch(),
     swipeSwitch(),
     withTheme ? scrollButtonSwitch() : null,
+    withTheme && !comic && speech.available && !(state.open && state.open.audio) ? narrateButtonSwitch() : null,
+    withTheme ? filterTabSwitch() : null,
     comic ? null : row(t("Margins"), seg(id + "-margins", t("Margins"), [
       { value: "narrow", label: t("Narrow") }, { value: "normal", label: t("Normal") }, { value: "wide", label: t("Wide") },
     ], r.margins, (v) => set({ margins: v }))),
@@ -3036,7 +3181,7 @@ function readerSettings() {
   const comic = pictureBook();
   // An audiobook gets its own listening settings there instead.
   const audio = state.open && state.open.audio && typeof listenSheetPart === "function";
-  if (audio || (!comic && speech.available)) {
+  if (audio || (!comic && speech.available && narrateButtonOn(state.open))) {
     const a = audio ? listenSheetPart() : aloudControls();
     a.classList.add("rc-part");
     a.dataset.part = "aloud";
@@ -3053,7 +3198,8 @@ function readerSettings() {
     parts.push(a);
   }
   if (state.open && C.files.drawable(state.open)) { const d = drawPart(); box.append(d); parts.push(d); }
-  const names = { layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
+  if (filterTabOn(state.open)) { const fl = filterControls(false); box.append(fl); parts.push(fl); }
+  const names = { filter: t("Filter"), layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "text");
   // A comic's Auto-scroll tab was "aloud" before it had a part of its own.
   if (tab === "aloud" && comic) tab = "scroll";

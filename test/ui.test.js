@@ -5517,6 +5517,78 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Filter: words hidden or starred and an A/N cut painted over the page, the text itself untouched; a clip's own list adds to the global one; the Filter and Narrate switches in Layout (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const html = '<!doctype html><html><body><div class="co-body"><p>The damn keeper said hello, and classy words.</p><p>Then A/N: please review this. Thanks!</p><p>Second note paragraph.</p></div></body></html>';
+        await Waypage.store.writePage("fl1", html, {});
+        state.pages.unshift({ id: "fl1", title: "Filter clip", url: "https://x.test/f", site: "x.test", bytes: 100, savedAt: Date.now() });
+        await Waypage.store.writeIndex(state.pages);
+        Waypage.filter.setGlobal({ on: true, mode: "hide", words: ["damn"], cuts: [{ find: "A/N", to: "page" }] });
+        await openPage("fl1");
+      });
+      const frame = () => q.evaluate(() => {
+        const d = document.getElementById("readerFrame").contentDocument;
+        const gone = (n) => !!n.closest(".co-flt, .co-flt-cut");
+        const w = d.createTreeWalker(d.body, 4);
+        let visible = "", all = "";
+        for (let n = w.nextNode(); n; n = w.nextNode()) { all += n.data; if (!gone(n.parentElement)) visible += n.data; }
+        return { visible, all, flt: d.querySelectorAll(".co-flt").length, stars: d.documentElement.classList.contains("co-stars") };
+      });
+      await until(q, () => document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
+      let f = await frame();
+      assert.ok(!/damn/.test(f.visible) && /keeper said hello/.test(f.visible), f.visible);
+      assert.ok(!/A\/N|review|Second note/.test(f.visible) && /classy/.test(f.visible), "cut to the end of the page, whole words only: " + f.visible);
+      assert.ok(/damn/.test(f.all) && /Second note paragraph/.test(f.all), "the words are still in the page: " + f.all);
+      // Stars, from a clip's own list added to the global one.
+      await q.evaluate(() => { filterScope = "clip"; const { f, keep } = filterList(false); f.words.push("keeper"); f.mode = "stars"; keep(); });
+      f = await frame();
+      assert.ok(f.stars && !/keeper|damn/.test(f.visible), JSON.stringify(f));
+      assert.deepStrictEqual(await q.evaluate(() => state.open.filter && state.open.filter.words), ["keeper"]);
+      assert.ok(await q.evaluate(() => state.open.filterAt > 0));
+      // Narrate does not say what is filtered.
+      const said = await q.evaluate(() => C.reader.readable());
+      assert.ok(said.every((x) => !/damn|keeper|review|Second note/.test(x)), JSON.stringify(said));
+      // A word filtered from a selection comes back with the toast's Undo.
+      await q.evaluate(() => filterAdd("hello", true));
+      await until(q, () => [...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].some((x) => x.textContent === "hello"));
+      await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
+      await until(q, () => ![...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].some((x) => x.textContent === "hello"));
+      assert.deepStrictEqual(await q.evaluate(() => state.open.filter.words), ["keeper"]);
+      // A disguised watermark: filtered from a selection, it catches its other spellings too.
+      await q.evaluate(() => {
+        const d = document.getElementById("readerFrame").contentDocument;
+        d.querySelector("p").insertAdjacentHTML("beforeend", " Read at p-A- n-d-A-n-0-v-e-1、(c)om now.");
+        d.querySelectorAll("p")[0].insertAdjacentHTML("afterend", "<p>Also at PANDANOVEL.COM today.</p>");
+        window.__textBefore = d.body.textContent;
+        filterAdd("p-A-n-d-A-n-0-v-e-1(c)om", true);
+      });
+      // The text, and so every highlight's offsets, is the same with the phrase hidden.
+      assert.ok(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.body.textContent === window.__textBefore), "text unchanged");
+      f = await frame();
+      assert.ok(!/p-A-|PANDANOVEL/.test(f.visible) && /Read at/.test(f.visible) && /Also at/.test(f.visible), f.visible);
+      assert.deepStrictEqual(await q.evaluate(() => state.open.filter.loose), ["p-A-n-d-A-n-0-v-e-1(c)om"]);
+      assert.ok(await q.locator("#toast", { hasText: "disguised spellings too" }).isVisible());
+      await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
+      f = await frame();
+      assert.ok(/PANDANOVEL/.test(f.visible) && !(await q.evaluate(() => state.open.filter.loose)), f.visible);
+
+      await q.evaluate(() => { const { f, keep } = filterList(false); f.global = false; f.words = []; keep(); });
+      f = await frame();
+      assert.ok(/damn/.test(f.visible) && /Second note paragraph/.test(f.visible), "the clip leaves the global list: " + f.visible);
+      await q.evaluate(() => { filterScope = "all"; const { f, keep } = filterList(false); f.on = false; keep(); });
+      // The Filter tab and Narrate button switches, per kind, both on until turned off.
+      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), narrateButtonOn({ id: "x" }), narrateButtonOn({ comic: true })]), [true, true, true]);
+      await q.evaluate(() => { setFilterTab(false); setNarrateButton(false); });
+      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), filterTabOn({ comic: true }), narrateButtonOn({ id: "x" })]), [false, true, false], "per kind");
+      await q.evaluate(() => { openSheet("reading"); });
+      const tabs = await q.locator(".sheet-tabs .seg-item").allTextContents();
+      assert.ok(!tabs.includes("Filter") && !tabs.includes("Narrate"), tabs.join());
+      assert.ok(await q.locator('#readerAloud').isHidden(), "the Narrate button goes with its switch");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a PDF shown as its printed pages has Auto-scroll, not a Narrate that reads just its title; as text, Narrate", async () => {
       const q = await page(browser, 390);
       const bytes = [...pdfBytes()];

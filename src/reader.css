@@ -379,3 +379,9 @@ html.co-paged.co-pics .co-next { flex: none; box-sizing: border-box; width: var(
 /* Drawing by block (2026-11, ink.js): the layers' own box, placed at the
    top left of the page, so a layer's place is the same whatever the body. */
 .co-inkroot { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+
+/* Enhanced filter: words are hidden or starred, never removed, so the
+   text offsets highlights and the reading place rely on stay valid. */
+.co-flt { font-size: 0; }
+.co-stars .co-flt::after { content: attr(data-stars); font-size: var(--reader-fs, var(--fs-body)); }
+.co-flt-cut { display: none !important; }

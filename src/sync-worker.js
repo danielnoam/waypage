@@ -14,7 +14,7 @@ const t = (text, vars) => fill(text, vars);
 const tn = (n, one, other, vars) => fill(n === 1 ? one : other, { n, ...vars });
 // ink.js for its stroke check (backup.cleanInk): without it every drawing
 // on a clip dropped out of the merge.
-importScripts("backup.js" + self.location.search, "sync.js" + self.location.search, "ink.js" + self.location.search);
+importScripts("filter.js" + self.location.search, "backup.js" + self.location.search, "sync.js" + self.location.search, "ink.js" + self.location.search);
 
 const S = self.Waypage.sync;
 const B = self.Waypage.backup;
