@@ -1780,16 +1780,20 @@ function filterAdd(w, clip) {
   const p = state.open;
   const { f, keep } = filterListFor(clip);
   const added = !f.words.some((x) => x.toLowerCase() === w.toLowerCase());
+  // Words written to slip past (p-A-n-d-A-n-0-v-e-1) catch their other spellings too.
+  const loose = added && C.filter.looksDisguised(w);
   if (added) f.words.push(w);
+  if (loose) f.loose = [...(f.loose || []), w];
   keep();
-  const said = clip ? t("Filtered in this clip") : t("Filtered everywhere");
+  const said = loose ? (clip ? t("Filtered in this clip, disguised spellings too") : t("Filtered everywhere, disguised spellings too"))
+    : clip ? t("Filtered in this clip") : t("Filtered everywhere");
   if (!added) { toast(said); return; }
   // Undo takes the word out again, from the same list, while that clip is open.
   toast(said, t("Undo"), () => {
     if (state.open !== p) return;
     const { f: now, keep: save } = filterListFor(clip);
     const i = now.words.indexOf(w);
-    if (i >= 0) { now.words.splice(i, 1); save(); }
+    if (i >= 0) { now.words.splice(i, 1); if (now.loose) now.loose = now.loose.filter((x) => x !== w); save(); }
   });
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
@@ -2960,9 +2964,18 @@ function filterControls(all) {
   const again = () => wrap.replaceWith(filterControls(all));
   const change = (fn) => { fn(); keep(); again(); };
   const modeOpts = [{ value: "hide", label: t("Hidden") }, { value: "stars", label: t("Stars (*)") }];
-  const word = (i) => el("div", { class: "rc-row filter-word" },
-    el("span", { class: "rc-label", dir: "auto" }, f.words[i]),
-    el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: f.words[i] }), onclick: () => change(() => f.words.splice(i, 1)) }, t("Remove")));
+  // A word, whether it catches disguised spellings too (2026-12), and Remove.
+  const isLoose = (w) => (f.loose || []).includes(w);
+  const setLoose = (w, on) => { f.loose = (f.loose || []).filter((x) => x !== w); if (on) f.loose.push(w); if (!f.loose.length) delete f.loose; };
+  const word = (i) => {
+    const w = f.words[i], can = C.filter.canLoose(w);
+    return el("div", { class: "rc-row filter-word" },
+      el("span", { class: "choice-text" }, el("span", { class: "rc-label", dir: "auto" }, w),
+        !can ? el("span", { class: "choice-note" }, t("Too short to catch disguised")) : isLoose(w) ? el("span", { class: "choice-note" }, t("Disguised spellings too")) : null),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: can && isLoose(w), ...(can ? {} : { disabled: "" }), "aria-label": t("Catch disguised spellings of {word}", { word: w }),
+        onchange: (e) => change(() => setLoose(w, e.target.checked)) }),
+      el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: w }), onclick: () => change(() => { f.words.splice(i, 1); setLoose(w, false); }) }, t("Remove")));
+  };
   const adder = (label, hint, push) => {
     const input = el("input", { class: "feed-input", type: "text", autocomplete: "off", spellcheck: "false", dir: "auto", placeholder: hint, "aria-label": label,
       onkeydown: (e) => { if (e.key === "Enter") go(); } });
@@ -2973,7 +2986,9 @@ function filterControls(all) {
   const cut = (i) => el("div", { class: "rc-row stack filter-cut" },
     el("div", { class: "filter-cut-top" }, el("span", { class: "rc-label", dir: "auto" }, f.cuts[i].find),
       el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: f.cuts[i].find }), onclick: () => change(() => f.cuts.splice(i, 1)) }, t("Remove"))),
-    seg("filter-cut-" + i, t("Cut after {word}", { word: f.cuts[i].find }), [{ value: "para", label: t("Rest of the paragraph") }, { value: "page", label: t("Rest of the page") }], f.cuts[i].to, (v) => { f.cuts[i].to = v; keep(); }));
+    seg("filter-cut-" + i, t("Cut after {word}", { word: f.cuts[i].find }), [{ value: "para", label: t("Rest of the paragraph") }, { value: "page", label: t("Rest of the page") }], f.cuts[i].to, (v) => { f.cuts[i].to = v; keep(); }),
+    C.filter.canLoose(f.cuts[i].find) ? el("label", { class: "filter-loose" }, el("span", { class: "rc-label" }, t("Catch disguised spellings")),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: !!f.cuts[i].loose, onchange: (e) => { if (e.target.checked) f.cuts[i].loose = true; else delete f.cuts[i].loose; keep(); } })) : null);
   const n = !all && state.open && C.reader.frameDoc ? C.filter.count(C.reader.frameDoc) : 0;
   wrap.append(...[
     el("h2", { class: "overline" }, t("Filter")),
@@ -2988,6 +3003,7 @@ function filterControls(all) {
     el("h3", { class: "rc-sub overline" }, t("Words")),
     ...f.words.map((_, i) => word(i)),
     adder(t("Add a word"), t("A word or phrase"), (v) => f.words.push(v)),
+    f.words.length ? el("p", { class: "footnote" }, t("Disguised spellings: letters split by dots, dashes or spaces, 0 for o, 1 for l, and the like.")) : null,
     el("h3", { class: "rc-sub overline" }, t("Cut after")),
     ...f.cuts.map((_, i) => cut(i)),
     adder(t("Add an expression"), "A/N", (v) => f.cuts.push({ find: v, to: "para" })),

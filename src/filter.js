@@ -28,9 +28,12 @@
     for (const w of Array.isArray(o.words) ? o.words : []) { const t = text(w); if (t && !words.includes(t) && words.length < MAX) words.push(t); }
     for (const c of Array.isArray(o.cuts) ? o.cuts : []) {
       const find = text(c && c.find);
-      if (find && !cuts.some((x) => x.find === find) && cuts.length < MAX) cuts.push({ find, to: c.to === "page" ? "page" : "para" });
+      if (find && !cuts.some((x) => x.find === find) && cuts.length < MAX) cuts.push({ find, to: c.to === "page" ? "page" : "para", ...(c.loose === true ? { loose: true } : {}) });
     }
+    // The words that catch disguised spellings too (2026-12), of those in the list.
+    const loose = Array.isArray(o.loose) ? [...new Set(o.loose.map(text))].filter((w) => words.includes(w)) : [];
     const out = { on: o.on !== false, mode: MODES.includes(o.mode) ? o.mode : "", words, cuts };
+    if (loose.length) out.loose = loose;
     if (typeof o.global === "boolean") out.global = o.global;
     if (typeof o.at === "number" && o.at > 0) out.at = o.at;
     return out;
@@ -62,7 +65,7 @@
   function setOwn(p, f) {
     const c = clean(f);
     if (!c.words.length && !c.cuts.length && !c.mode && c.global !== false) delete p.filter;
-    else p.filter = { global: c.global !== false, mode: c.mode, words: c.words, cuts: c.cuts };
+    else p.filter = { global: c.global !== false, mode: c.mode, words: c.words, cuts: c.cuts, ...(c.loose ? { loose: c.loose } : {}) };
     p.filterAt = Date.now();
   }
 
@@ -71,11 +74,15 @@
   function rulesFor(p) {
     const g = global(), c = own(p);
     const useG = g.on && (!c || c.global !== false);
-    const words = [], cuts = [];
-    const add = (l) => { for (const w of l.words) if (!words.includes(w)) words.push(w); for (const x of l.cuts) if (!cuts.some((y) => y.find === x.find)) cuts.push(x); };
+    const words = [], cuts = [], loose = [];
+    const add = (l) => {
+      for (const w of l.words) if (!words.includes(w)) words.push(w);
+      for (const w of l.loose || []) if (!loose.includes(w)) loose.push(w);
+      for (const x of l.cuts) if (!cuts.some((y) => y.find === x.find)) cuts.push(x);
+    };
     if (useG) add(g);
     if (c) add(c);
-    return { mode: (c && c.mode) || g.mode || "hide", words, cuts };
+    return { mode: (c && c.mode) || g.mode || "hide", words, cuts, loose };
   }
 
   const LETTER = "[\\p{L}\\p{N}\\p{M}_]";
@@ -84,15 +91,61 @@
   const one = (t) => { const e = edge(t); return e.pre + esc(t) + e.post; };
   const make = (src) => { try { return new RegExp(src, "giu"); } catch (e) { return null; } };
 
+  // Disguised spellings (2026-12): a site's watermark written to slip past
+  // an exact match, p-A- n-d-A-n-0-v-e-1、(c)om for pandanovel.com. Each
+  // group is one letter and what stands in for it (Greek and Cyrillic
+  // look-alikes too); its first is the letter.
+  const GROUPS = ["o0οо°º", "l1i|!ıłíìîïĺ", "e3€εеéèêë", "a4@αаáàâäãå", "s5$ѕ", "t7+т", "b8вβ", "g9", "cс©¢ç", "pрρ", "xхχ", "yуүý", "kкκ", "hһн", "mм", "uυúùûü", "nñη"];
+  const LOOK = new Map();
+  for (const g of GROUPS) for (const ch of g) LOOK.set(ch, g[0]);
+  const LOOSE_MIN = 4;
+  // Its letters and digits as one run, each look-alike as its letter:
+  // pandanovel.com, p-A- n-d-A-n-0-v-e-1、(c)om and ＰＡＮＤＡ… all give pandanovelcom.
+  function skeleton(t) {
+    let out = "";
+    for (const ch of String(t).normalize("NFKC").toLowerCase()) {
+      if (LOOK.has(ch)) out += LOOK.get(ch);
+      else if (/[\p{L}\p{N}]/u.test(ch)) out += ch;
+    }
+    return out;
+  }
+  const inClass = (ch) => ch.replace(/[\\\]\[^-]/g, "\\$&");
+  const wide = (ch) => (/^[a-z0-9]$/.test(ch) ? String.fromCharCode(ch.toUpperCase().charCodeAt(0) + 0xFEE0) + String.fromCharCode(ch.charCodeAt(0) + 0xFEE0) : "");
+  function variants(ch) {
+    const g = GROUPS.find((x) => x[0] === ch) || ch;
+    let out = "";
+    for (const v of g) out += v + v.toUpperCase() + wide(v);
+    return "[" + [...new Set(out)].map(inClass).join("") + "]";
+  }
+  // Up to three of anything that isn't a letter or digit between two letters.
+  const SEP = "[^\\p{L}\\p{N}]{0,3}";
+  const EDGE = "[\\p{L}\\p{N}\\p{M}]";
+  function loosePattern(t) {
+    const sk = skeleton(t);
+    if (sk.length < LOOSE_MIN) return null;
+    return "(?<!" + EDGE + ")" + [...sk].map(variants).join(SEP) + "(?!" + EDGE + ")";
+  }
+  // Selected words that look written to slip past: single letters split by
+  // dashes or dots, or a digit standing in for a letter.
+  function looksDisguised(t) {
+    if (skeleton(t).length < LOOSE_MIN) return false;
+    const singles = String(t).split(/[^\p{L}\p{N}]+/u).filter((x) => x.length === 1).length;
+    return singles >= 3 || /\p{L}[0-9@$€|]+\p{L}/u.test(t) || /\p{L}{2}[0-9]+(?![\p{L}\p{N}])/u.test(t);
+  }
+  const canLoose = (t) => skeleton(t).length >= LOOSE_MIN;
+
   // The rules as patterns: whole words (Hebrew and other scripts too,
   // with their marks), longest first so a phrase beats its parts.
   function compile(rules) {
     if (!rules || (!rules.words.length && !rules.cuts.length)) return null;
+    const isLoose = new Set((rules.loose || []).filter(canLoose));
     const words = [...rules.words].sort((a, b) => b.length - a.length);
-    const word = words.length ? make(words.map(one).join("|")) : null;
-    const cuts = rules.cuts.map((c) => ({ re: make(one(c.find)), to: c.to })).filter((c) => c.re);
-    if (!word && !cuts.length) return null;
-    return { mode: rules.mode === "stars" ? "stars" : "hide", word, cuts, page: cuts.some((c) => c.to === "page") };
+    const exact = words.filter((w) => !isLoose.has(w)), fuzzy = words.filter((w) => isLoose.has(w));
+    const word = exact.length ? make(exact.map(one).join("|")) : null;
+    const loose = fuzzy.length ? make(fuzzy.sort((a, b) => skeleton(b).length - skeleton(a).length).map(loosePattern).join("|")) : null;
+    const cuts = rules.cuts.map((c) => ({ re: make((c.loose && loosePattern(c.find)) || one(c.find)), to: c.to })).filter((c) => c.re);
+    if (!word && !loose && !cuts.length) return null;
+    return { mode: rules.mode === "stars" ? "stars" : "hide", word, loose, cuts, page: cuts.some((c) => c.to === "page") };
   }
 
   // Where each match starts and ends in a text, and the earliest cut.
@@ -103,9 +156,18 @@
       const m = x.re.exec(str);
       if (m && m[0] && (!out.cut || m.index < out.cut.at)) out.cut = { at: m.index, to: x.to };
     }
-    if (c.word) {
-      c.word.lastIndex = 0;
-      for (const m of str.matchAll(c.word)) if (m[0] && (!out.cut || m.index < out.cut.at)) out.words.push([m.index, m.index + m[0].length]);
+    const found = [];
+    for (const re of [c.word, c.loose]) {
+      if (!re) continue;
+      re.lastIndex = 0;
+      for (const m of str.matchAll(re)) if (m[0] && (!out.cut || m.index < out.cut.at)) found.push([m.index, Math.min(m.index + m[0].length, out.cut ? out.cut.at : Infinity)]);
+    }
+    // An exact word inside a disguised phrase: one range for both.
+    found.sort((a, b) => a[0] - b[0]);
+    for (const r of found) {
+      const last = out.words[out.words.length - 1];
+      if (last && r[0] < last[1]) last[1] = Math.max(last[1], r[1]);
+      else out.words.push(r);
     }
     return out;
   }
@@ -193,5 +255,5 @@
   }
   const count = (doc) => (doc ? doc.querySelectorAll(".co-flt").length + doc.querySelectorAll(".co-flt-cut").length : 0);
 
-  C.filter = { KEY, global, setGlobal, own, setOwn, rulesFor, compile, ranges, paint, clear, clean, count };
+  C.filter = { KEY, global, setGlobal, own, setOwn, rulesFor, compile, ranges, paint, clear, clean, count, skeleton, looksDisguised, canLoose };
 })();

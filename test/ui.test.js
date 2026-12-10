@@ -5555,7 +5555,24 @@ c("bk1", { at: 0.01 })]);
       await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
       await until(q, () => ![...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].some((x) => x.textContent === "hello"));
       assert.deepStrictEqual(await q.evaluate(() => state.open.filter.words), ["keeper"]);
-      // The clip's own list off for the global one, and the filter off.
+      // A disguised watermark: filtered from a selection, it catches its other spellings too.
+      await q.evaluate(() => {
+        const d = document.getElementById("readerFrame").contentDocument;
+        d.querySelector("p").insertAdjacentHTML("beforeend", " Read at p-A- n-d-A-n-0-v-e-1、(c)om now.");
+        d.querySelectorAll("p")[0].insertAdjacentHTML("afterend", "<p>Also at PANDANOVEL.COM today.</p>");
+        window.__textBefore = d.body.textContent;
+        filterAdd("p-A-n-d-A-n-0-v-e-1(c)om", true);
+      });
+      // The text, and so every highlight's offsets, is the same with the phrase hidden.
+      assert.ok(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.body.textContent === window.__textBefore), "text unchanged");
+      f = await frame();
+      assert.ok(!/p-A-|PANDANOVEL/.test(f.visible) && /Read at/.test(f.visible) && /Also at/.test(f.visible), f.visible);
+      assert.deepStrictEqual(await q.evaluate(() => state.open.filter.loose), ["p-A-n-d-A-n-0-v-e-1(c)om"]);
+      assert.ok(await q.locator("#toast", { hasText: "disguised spellings too" }).isVisible());
+      await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
+      f = await frame();
+      assert.ok(/PANDANOVEL/.test(f.visible) && !(await q.evaluate(() => state.open.filter.loose)), f.visible);
+
       await q.evaluate(() => { const { f, keep } = filterList(false); f.global = false; f.words = []; keep(); });
       f = await frame();
       assert.ok(/damn/.test(f.visible) && /Second note paragraph/.test(f.visible), "the clip leaves the global list: " + f.visible);

@@ -3,3 +3,4 @@
 - Aa › Layout: switches for the Filter tab and the Narrate button, like Auto-scroll's, for each kind of clip.
 - Hebrew for every new term of the filter.
 - Filter: Undo on the message after filtering selected words.
+- Filter: a word can catch its disguised spellings too, such as p-A- n-d-A-n-0-v-e-1、(c)om for pandanovel.com: letters split by dots, dashes, spaces or invisible characters, capitals, 0 for o, 1 for l and other look-alikes, full-width letters. Filtering a selection that looks disguised turns it on by itself.

@@ -3605,6 +3605,8 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .filter-add { display: flex; gap: 8px; align-items: center; }
 .filter-add .feed-input { flex: 1; min-width: 0; }
 .filter-cut-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.filter-word .choice-text { flex: 1; min-width: 0; }
+.filter-loose { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .filter-ask { position: absolute; inset-inline: 16px; inset-block-end: 24px; z-index: 30; max-width: 420px; margin-inline: auto; background: var(--surface, var(--bg)); border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 8px 0; }
 .filter-ask-title { margin: 8px 16px; font-weight: 600; }
 .filter-ask .row { width: 100%; }

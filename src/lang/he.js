@@ -3027,4 +3027,11 @@ Keel.i18n.strings("he", {
   "Filter tab": "לשונית סינון",
   "In Aa": "ב-Aa",
   "Narrate button": "כפתור הקראה",
+  "Catch disguised spellings": "לזהות גם כתיב מוסווה",
+  "Catch disguised spellings of {word}": "לזהות גם כתיב מוסווה של {word}",
+  "Disguised spellings too": "גם כתיב מוסווה",
+  "Too short to catch disguised": "קצר מדי לזיהוי כתיב מוסווה",
+  "Filtered everywhere, disguised spellings too": "סונן בכל מקום, גם בכתיב מוסווה",
+  "Filtered in this clip, disguised spellings too": "סונן בקטע הזה, גם בכתיב מוסווה",
+  "Disguised spellings: letters split by dots, dashes or spaces, 0 for o, 1 for l, and the like.": "כתיב מוסווה: אותיות שמופרדות בנקודות, מקפים או רווחים, 0 במקום o, 1 במקום l וכדומה.",
 });

@@ -489,6 +489,15 @@ test("the global filter list is kept from library.json, cleaned, with its time (
   assert.strictEqual(S.clean({ pages: [], deleted: {}, files: {}, filter: "bad" }).filter, undefined);
 });
 
+test("a clip's own filter keeps its disguised-spelling words through a backup or sync (2026-12)", () => {
+  window.Waypage.backup || require("../src/backup.js");
+  const m = window.Waypage.backup.cleanMeta(page("a1b2", { filter: { global: true, mode: "", words: ["pandanovel.com", "x"], loose: ["pandanovel.com", "nope"], cuts: [{ find: "A/N", to: "page", loose: true }] }, filterAt: 5 }), "a1b2");
+  assert.deepStrictEqual(m.filter.loose, ["pandanovel.com"]);
+  assert.strictEqual(m.filter.cuts[0].loose, true);
+  const r = S.merge(lib([]), lib([m]), lib([]), NOW).pages[0];
+  assert.deepStrictEqual(r.filter.loose, ["pandanovel.com"]);
+});
+
 test("a clip's own filter words go with the time they were changed, the later change winning whole (2026-12)", () => {
   const base = lib([page("a1b2", { filter: { global: true, mode: "", words: ["a"], cuts: [] }, filterAt: 10 })]);
   const mine = lib([page("a1b2", { filter: { global: true, mode: "stars", words: ["a", "b"], cuts: [] }, filterAt: 30 })]);
