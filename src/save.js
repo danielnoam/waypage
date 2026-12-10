@@ -467,8 +467,11 @@
     const skip = (n) => n.closest(CHROME) || n.closest("aside, nav, footer, header, .sidebar, .widget");
     const mad = doc.querySelector(".post-status .summary-content");
     if (mad && !skip(mad)) { const w = statusWord(mad.textContent); if (w) return w; }
+    let seen = 0;
     for (const n of doc.querySelectorAll("dt, th, b, strong, h3, h4, span, label, div, li")) {
-      if (skip(n)) continue;
+      // Small elements only (a row's label or line), and a cap on how many
+      // are looked at, so a huge page costs next to nothing.
+      if (n.children.length > 3 || ++seen > 4000 || skip(n)) continue;
       const own = n.textContent.replace(/\s+/g, " ").trim();
       if (STATUS_LABEL.test(own)) {
         const v = n.nextElementSibling;
@@ -476,7 +479,7 @@
         if (w) return w;
         continue;
       }
-      if (n.children.length > 3 || own.length > 40) continue;
+      if (own.length > 40) continue;
       const m = /^(?:(?:publication|story|novel|series|book)\s+)?status\s*:\s*(.+)$/i.exec(own);
       const w = m && statusWord(m[1]);
       if (w) return w;
