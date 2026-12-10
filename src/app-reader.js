@@ -1728,7 +1728,8 @@ function showReadHere() {
   listenSelection(readHere, picked);
   if (typeof ankiSelection === "function") ankiSelection(readHere, picked);
   readHere.querySelector(".sel-translate").hidden = !picked;
-  readHere.querySelector(".sel-filter").hidden = !picked;
+  // Not over highlighted words: the bar has Unmark and the colours there, and no room.
+  readHere.querySelector(".sel-filter").hidden = !picked || on.all;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
   const frame = $("readerFrame").getBoundingClientRect();
   const h = 44, room = frame.bottom - 72;
