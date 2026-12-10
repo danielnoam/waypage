@@ -898,7 +898,11 @@ async function updateCover(name, url) {
     const key = String(name).toLowerCase();
     if (coverTried.has(key) || !navigator.onLine || list.some((p) => p.cover)) return;
     coverTried.add(key);
-    try { url = (await C.save.findChapters(src, false, { coverOnly: true })).cover || ""; } catch (e) { return; }
+    try {
+      const got = await C.save.findChapters(src, false, { coverOnly: true });
+      url = got.cover || "";
+      await keepStoryStatus(name, got.status);
+    } catch (e) { return; }
   }
   if (!url || list.some((p) => p.coverFrom === url && p.cover)) return;
   const cover = await C.save.keepCover(url, src);
