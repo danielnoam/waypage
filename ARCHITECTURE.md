@@ -74,6 +74,7 @@ src/app-lock.js     app lock: passcode (PBKDF2 hash), fingerprint or face on And
 src/app-car.js      Android Auto: the list the car starts from (books, clips cut for Narrate, collections with quick starts) and where the car got to
 src/app-start.js    wiring at launch, what other apps share in, self-update, Test builds, What's new
 src/save.js         link to saved page: fetch, Wikipedia adapter or Readability, allowlist cleaner, picture previews, video cards
+src/filter.js       the word filter: hide or star words and cut after an expression while reading, from a global and a per-clip list
 src/reader.js       a saved page in the sandboxed iframe: place, find, highlights, translation, pages mode
 src/store.js        one directory per clip and library.json; IndexedDB in a browser
 src/platform.js     browser vs app: native fetch, plugins, downloads, speech, opening links
@@ -1435,6 +1436,14 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- The word filter (filter.js) never takes text out of the page: it wraps
+  words in `.co-flt` and reader.css hides them (`font-size: 0`, a star run
+  in `::after`), so highlight offsets and the reading place stay true. Code
+  that reads a block's words to speak or find them must skip `.co-flt` and
+  `.co-flt-cut` as it skips `.co-tr`; code that counts offsets must not.
+  New words that need the filter go through `C.reader.setFilter`, which
+  paints again; a cut to the end of the page paints the whole page each
+  time a chapter fills in.
 - A card's whole-card `.card-open` button takes every tap: whatever comes
   after it in the card gets `pointer-events: none` (styles.css). A button
   added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a

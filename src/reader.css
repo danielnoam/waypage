@@ -383,5 +383,5 @@ html.co-paged.co-pics .co-next { flex: none; box-sizing: border-box; width: var(
 /* Enhanced filter: words are hidden or starred, never removed, so the
    text offsets highlights and the reading place rely on stay valid. */
 .co-flt { font-size: 0; }
-.co-stars .co-flt::after { content: attr(data-stars); font-size: 1rem; }
-.co-flt-cut { display: none; }
+.co-stars .co-flt::after { content: attr(data-stars); font-size: var(--reader-fs, var(--fs-body)); }
+.co-flt-cut { display: none !important; }

@@ -68,6 +68,9 @@
     if (num(m.published)) out.published = num(m.published);
     if (num(m.back)) out.back = num(m.back);
     if (m.fav === true) { out.fav = true; out.favAt = num(m.favAt) || out.savedAt; }
+    // The clip's own filter words (2026-12), cleaned by filter.js.
+    if (m.filter && C.filter) { const f = C.filter.clean(m.filter); out.filter = { global: f.global !== false, mode: f.mode, words: f.words, cuts: f.cuts }; }
+    if (num(m.filterAt)) out.filterAt = num(m.filterAt);
     if (typeof m.next === "string") out.next = httpUrl(m.next);
     if (typeof m.prev === "string") out.prev = httpUrl(m.prev);
     if (httpUrl(m.requested)) out.requested = httpUrl(m.requested);

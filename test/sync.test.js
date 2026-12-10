@@ -6,6 +6,7 @@ require("./lang.js");
 global.window = { Waypage: { platform: {} } };
 global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 require("../src/keel/github.js");
+require("../src/filter.js");
 require("../src/sync.js");
 const S = window.Waypage.sync;
 
@@ -480,6 +481,28 @@ test("a clip moved to two collections ends in the one it was moved to last (2026
   assert.strictEqual(S.merge(base, lib([late]), lib([out]), NOW).pages[0].folder, undefined);
   // Moved on one side only: that move, whenever it was.
   assert.strictEqual(S.merge(base, lib([early]), base, NOW).pages[0].folder, "Trips");
+});
+
+test("the global filter list is kept from library.json, cleaned, with its time (2026-12)", () => {
+  const got = S.clean({ pages: [], deleted: {}, files: {}, filter: { on: true, mode: "stars", words: ["damn", 5], cuts: [{ find: "A/N", to: "page" }], at: 77, extra: 1 } });
+  assert.deepStrictEqual(got.filter, { on: true, mode: "stars", words: ["damn"], cuts: [{ find: "A/N", to: "page" }], at: 77 });
+  assert.strictEqual(S.clean({ pages: [], deleted: {}, files: {}, filter: "bad" }).filter, undefined);
+});
+
+test("a clip's own filter words go with the time they were changed, the later change winning whole (2026-12)", () => {
+  const base = lib([page("a1b2", { filter: { global: true, mode: "", words: ["a"], cuts: [] }, filterAt: 10 })]);
+  const mine = lib([page("a1b2", { filter: { global: true, mode: "stars", words: ["a", "b"], cuts: [] }, filterAt: 30 })]);
+  const theirs = lib([page("a1b2", { filter: { global: false, mode: "hide", words: ["c"], cuts: [{ find: "A/N", to: "page" }] }, filterAt: 20 })]);
+  const r = S.merge(base, mine, theirs, NOW).pages[0];
+  assert.strictEqual(r.filterAt, 30);
+  assert.deepStrictEqual(r.filter.words, ["a", "b"]);
+  assert.strictEqual(r.filter.mode, "stars");
+  const back = S.merge(base, theirs, mine, NOW).pages[0];
+  assert.deepStrictEqual(back.filter.words, ["a", "b"], "the same either way round");
+  // A filter taken off later is gone, with its time kept.
+  const off = S.merge(base, lib([page("a1b2", { filterAt: 40 })]), theirs, NOW).pages[0];
+  assert.strictEqual(off.filter, undefined);
+  assert.strictEqual(off.filterAt, 40);
 });
 
 test("a clip's number in its collection syncs, and goes with a move (2026-11-27)", () => {

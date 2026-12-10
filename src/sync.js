@@ -45,7 +45,7 @@
   // (backup.cleanMeta); anything else on a page stays on its device.
   const SYNCED = new Set(["id", "url", "title", "site", "byline", "licence", "savedAt", "minutes", "lang", "dir", "mode", "images",
     "at", "finished", "readAt", "readOn", "placeAt", "spot", "comic", "manga", "volume", "turn", "next", "prev", "requested", "tags", "folder", "folderAt", "folderNo", "source", "series", "fav", "favAt", "folderFav", "folderFavAt", "coverPick", "statusPick", "folderNoStatus", "file", "marks", "ink", "inkAt", "cut", "archived", "editedAt", "note", "published",
-    "noShare", "folderNoShare", "folderTagNew", "folderSeries", "folderIn", "movedAt", "live"]);
+    "noShare", "folderNoShare", "folderTagNew", "folderSeries", "folderIn", "movedAt", "live", "filter", "filterAt"]);
   // Where the reader is, which goes with whichever device moved it last:
   // placeAt (1.30.2), or readAt on entries from before it. Opening a clip
   // stamps readAt alone, so a device that opened one at an older place
@@ -225,6 +225,7 @@
     const contentFrom = ver(r) > ver(l) ? r : l;
     const readFrom = (r.readAt || 0) > (l.readAt || 0) ? r : l;
     const placeFrom = placeTime(r) > placeTime(l) ? r : l;
+    const filterFrom = (r.filterAt || 0) > (l.filterAt || 0) ? r : l;
     // A side whose text is still the base's changed only what's around it
     // (a rename, Archived): that change stays when the other side's text
     // wins, rather than riding back with the text.
@@ -239,6 +240,8 @@
       if (CONTENT.includes(k)) out[k] = ver(l) === ver(r) ? pick(k)
         : untouched && !same(contentOther[k], b[k]) && same(contentFrom[k], b[k]) ? contentOther[k] : contentFrom[k];
       else if (k === "readOn" || k === "readAt") out[k] = readFrom[k];
+      // A clip's filter words (2026-12) go with the time they were last changed.
+      else if (k === "filter" || k === "filterAt") out[k] = filterFrom[k];
       // Where you are goes with the side read last (1.21.0). Three ways
       // only when both were read at the same time: a library that went
       // back (an older copy on disk) read as a change made here, and sent
@@ -1441,6 +1444,7 @@
     const snapshot = new Map(before.map((p) => [p.id, JSON.stringify(p)]));
     // What's yours on files read from outside, with the clips.
     const outsideHere = what.clips && getOutside ? outsideOf(await getOutside()) : null;
+    const takeFilter = () => { if (C.filter && merged && merged.filter && merged.filter.at > (C.filter.global().at || 0)) C.filter.setGlobal(merged.filter, true); };
     const takeOutside = async () => { if (outsideHere && setOutside && merged.outside) try { await setOutside(merged.outside, outsideHere); } catch (e) { /* next time */ } };
     await breathe();
     // Pages a run sent before it was cut off (the app closed or updated)
@@ -1530,6 +1534,10 @@
         remote ? { ...remote.data, pages: remote.data.pages.filter(ours) } : null, waiting, feedsHere, getSeen ? getSeen() : 0, Date.now(), sameUrl, urlKey);
       merged = got.merged;
       const remoteDoc = got.remoteDoc;
+      // The word filter's global list: the copy changed last, here or on GitHub.
+      const myFilter = C.filter ? C.filter.global() : null, theirFilter = remoteDoc && remoteDoc.filter;
+      const newest = myFilter && (myFilter.at || 0) >= ((theirFilter && theirFilter.at) || 0) ? myFilter : theirFilter;
+      if (newest && newest.at) merged.filter = C.filter.clean(newest);
       // Many clips gone here at once, that GitHub still has, stop it first.
       if (!noClips) guardMissing(baseDoc, before, waiting, remoteDoc, merged, ours);
       const outside = outsideHere ? mergeOutside(baseDoc && baseDoc.outside, outsideHere, remoteDoc && remoteDoc.outside) : remoteDoc && remoteDoc.outside;
@@ -1715,6 +1723,7 @@
     if (noClips) {
       takeFeeds();
       if (setSeen && merged.feedsSeen && merged.feedsSeen > (getSeen() || 0)) setSeen(merged.feedsSeen);
+      takeFilter();
       await stats();
       return { up: 0, down: 0, removed: 0, downloads: [], fromLinks: [] };
     }
@@ -1844,6 +1853,7 @@
     keep(WAIT_KEY, stillWaiting.length ? stillWaiting : null);
     takeFeeds();
     if (setSeen && merged.feedsSeen && merged.feedsSeen > (getSeen() || 0)) setSeen(merged.feedsSeen);
+    takeFilter();
     // Before the library is shown, so a cover that came down is in it.
     try { await syncCovers(out); } catch (e) { if (e instanceof Paused) throw e; }
     await setPages(out);
@@ -2127,6 +2137,8 @@
       for (const [u, at] of Object.entries(doc.feedsGone || {})) if (typeof at === "number") out.feedsGone[u] = at;
     }
     if (typeof doc.feedsSeen === "number" && doc.feedsSeen > 0) out.feedsSeen = doc.feedsSeen;
+    // The word filter's global list (2026-12), the newer copy winning.
+    if (doc.filter && typeof doc.filter === "object" && C.filter) out.filter = C.filter.clean(doc.filter);
     return out;
   }
 
