@@ -23,6 +23,9 @@ self.onmessage = (e) => {
   const job = e.data || {};
   try {
     if (job.op === "merge") {
+      // Without filter.js the merge would leave every word filter out: the
+      // page merges instead (sync.js mergeOff), where it goes through as is.
+      if (!self.Waypage.filter) throw new Error("filter.js didn't load");
       const view = job.before.map((p) => S.share(B.cleanMeta(p, p.id) || p));
       const remoteDoc = job.remote ? S.clean(job.remote) : null;
       const merged = S.merge(job.base, { pages: view, waiting: job.waiting, feeds: job.feeds, feedsSeen: job.feedsSeen }, remoteDoc, job.now, S.sameUrl, S.urlKey);

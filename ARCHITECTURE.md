@@ -836,7 +836,10 @@ web copy stay links, as before.
   release. A device with the higher one writes library.json even when
   nothing else changed, so the number is there as soon as it syncs.
   Library data from an older format is still read as before: a bump
-  never stops the newer release from reading the old shape.
+  never stops the newer release from reading the old shape. The number
+  written is what the library needs (`needed`), at most `FORMAT`: 2 when
+  it carries word filters (the global list or any clip's), else 1, so a
+  library with no filters never asks anyone to update (2026-12).
   Releases from before the guard know none of it, so a part leaves
   library.json only once every device has a release with it
   (`syncformat.test.js`).
@@ -1050,7 +1053,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -1448,6 +1451,16 @@ area.
   matched on the page's own text, letter by letter through look-alikes and
   up to three separators, never on a normalised copy: normalising (NFKC,
   dropping the dashes) changes the text's length and every offset after it.
+- Word filters and updates: a release from before filters (1.75.0 and
+  older) drops them as it writes library.json, so a library with any says
+  format 2 (sync.js `needed`) and stops it. If one writes anyway (Sync
+  anyway), `mergeEntry` keeps the side with `filterAt`, or the base's copy
+  when neither side has one: clearing a list always stamps `filterAt`.
+  sync.js `clean` and backup.js `cleanMeta` keep a list as it came when
+  filter.js is missing (`backup.filterOf`), and the worker merge refuses to
+  run without filter.js, so the page merges instead. The global list rides
+  in a backup's waypage.json, restored only when newer
+  (`test/syncfilter.test.js`).
 - A card's whole-card `.card-open` button takes every tap: whatever comes
   after it in the card gets `pointer-events: none` (styles.css). A button
   added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a

@@ -39,6 +39,15 @@
 
   // An entry from a file, down to the fields an index entry has. null when
   // it has no address to call home, and wasn't made from a file.
+  // A word filter list (2026-12) as filter.js cleans it; without filter.js
+  // (it failed to load) the list as it came, if it's a plain one, so a
+  // sync or backup never writes it away.
+  function filterOf(f) {
+    if (!f || typeof f !== "object" || Array.isArray(f)) return null;
+    if (C.filter) return C.filter.clean(f);
+    try { const s = JSON.stringify(f); return s.length <= 100000 ? JSON.parse(s) : null; } catch (e) { return null; }
+  }
+
   function cleanMeta(m, id) {
     const file = m && typeof m === "object" ? cleanFile(m.file) : null;
     // A note (2.0.0) has no address and no file: it is its own page.
@@ -69,7 +78,11 @@
     if (num(m.back)) out.back = num(m.back);
     if (m.fav === true) { out.fav = true; out.favAt = num(m.favAt) || out.savedAt; }
     // The clip's own filter words (2026-12), cleaned by filter.js.
-    if (m.filter && C.filter) { const f = C.filter.clean(m.filter); out.filter = { global: f.global !== false, mode: f.mode, words: f.words, cuts: f.cuts, ...(f.loose ? { loose: f.loose } : {}) }; }
+    // Without filter.js it goes through as it came, never dropped.
+    if (m.filter && typeof m.filter === "object") {
+      const f = C.filter ? C.filter.clean(m.filter) : filterOf(m.filter);
+      if (f) out.filter = C.filter ? { global: f.global !== false, mode: f.mode, words: f.words, cuts: f.cuts, ...(f.loose ? { loose: f.loose } : {}) } : f;
+    }
     if (num(m.filterAt)) out.filterAt = num(m.filterAt);
     if (typeof m.next === "string") out.next = httpUrl(m.next);
     if (typeof m.prev === "string") out.prev = httpUrl(m.prev);
@@ -333,12 +346,28 @@
 
   const today = () => new Date().toISOString().slice(0, 10);
 
+  // The word filter's global list (2026-12) rides in waypage.json; each
+  // clip's own is in library.json with the clip.
+  function globalFilter() {
+    const f = C.filter && C.filter.global();
+    return f && (f.words.length || f.cuts.length) ? { filter: f } : {};
+  }
+  // Taken back from a backup only when it changed later than the one here.
+  async function restoreFilter(blob, entries) {
+    const head = entries.get("waypage.json");
+    if (!head || !C.filter) return;
+    let j;
+    try { j = JSON.parse(new TextDecoder().decode(await zipRead(blob, head))); } catch (e) { return; }
+    const f = j && filterOf(j.filter);
+    if (f && f.at && f.at > (C.filter.global().at || 0)) C.filter.setGlobal(f, true);
+  }
+
   // The files a backup starts with, also handed to the Drive backup that
   // runs with the app closed (1.47.0).
   async function headFiles(listed, feeds) {
     const covers = await coversOf(listed);
     return [
-      { name: "waypage.json", text: JSON.stringify({ format: 1, app: C.version, made: Date.now(), pages: listed.length, feeds: (feeds || []).length }) },
+      { name: "waypage.json", text: JSON.stringify({ format: 1, app: C.version, made: Date.now(), pages: listed.length, feeds: (feeds || []).length, ...globalFilter() }) },
       // An earlier copy of a live clip stays on its device.
       { name: "library.json", text: JSON.stringify(listed.map(({ earlier, liveAt, ...p }) => p)) },
       ...(feeds && feeds.length ? [{ name: "feeds.json", text: JSON.stringify(feeds) }] : []),
@@ -524,6 +553,7 @@
     }
     const coversEntry = entries.get("covers.json");
     if (coversEntry) await restoreCovers(blob, coversEntry);
+    try { await restoreFilter(blob, entries); } catch (e) { /* the clips matter more */ }
     const statsEntry = entries.get("stats.json");
     if (statsEntry && C.stats) {
       try { C.stats.restore(JSON.parse(new TextDecoder().decode(await zipRead(blob, statsEntry)))); } catch (e) { /* the clips matter more */ }
@@ -850,5 +880,5 @@
     return meta;
   }
 
-  C.backup = { COVER_FILE, holdPack, stopPack, cleanMeta, cleanMarks, cleanListen, cleanInk, marksMarkdown, sameFile, cleanFeed, crc32, zipWriter, zipEntries, zipRead, headFiles, exportLibrary, restoreLibrary, exportPage, exportPages, exportMarkdown, exportMarkdownAll, importPage, imageType, mdBlocks };
+  C.backup = { COVER_FILE, holdPack, stopPack, filterOf, cleanMeta, cleanMarks, cleanListen, cleanInk, marksMarkdown, sameFile, cleanFeed, crc32, zipWriter, zipEntries, zipRead, headFiles, exportLibrary, restoreLibrary, exportPage, exportPages, exportMarkdown, exportMarkdownAll, importPage, imageType, mdBlocks };
 })();

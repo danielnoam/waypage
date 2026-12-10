@@ -98,7 +98,14 @@ Don't reopen these without talking to Daniel first.
   `src/sync.js` by one in the same change; older devices then ask to
   update before they sync (ARCHITECTURE.md, "Sync format"). An ordinary
   release never touches it, so the prompt never shows for a plain
-  version difference.
+  version difference. A format can be needed only by what a library
+  carries (`needed` in sync.js): format 2 is word filters, so a library
+  with none still syncs with a release from before them.
+- **Word filters are a synced part like any other.** A clip's own list
+  (`filter`, `filterAt`) and the global one (library.json's `filter`,
+  and waypage.json in a backup) are never dropped by a sync, a merge, a
+  backup or filter.js failing to load. `test/syncfilter.test.js` checks
+  it; a change that makes it fail is a bug, not a test to update.
 - **Look:** Apple HIG as the rulebook, spring motion, vanilla JS. Themes
   Paper (default), Sepia and Night. Reading type Source Serif 4, interface
   type Instrument Sans, both bundled.

@@ -255,6 +255,10 @@
       else if (k === "listen") out[k] = same(l[k], r[k]) ? l[k] : mergeListen(b.listen, l.listen, r.listen);
       else out[k] = pick(k);
     }
+    // Neither side has the clip's filter, nor the time it changed, but the
+    // base had it: an older release wrote over it and this device lost its
+    // copy too. A real change always stamps filterAt, so the base's stays.
+    if (!("filterAt" in l) && !("filterAt" in r) && b.filter && b.filterAt) { out.filter = b.filter; out.filterAt = b.filterAt; }
     for (const k of Object.keys(out)) if (out[k] === undefined || ((k === "tags" || k === "marks") && !out[k].length)) delete out[k];
     // A favourite's time goes with the mark.
     if (!out.fav) delete out.favAt;
@@ -504,7 +508,15 @@
   // FORMAT is lower stops before sending anything and asks: Update, or
   // Sync anyway (`anyway`, until the app restarts). Its writes never
   // lower the number. A release from before this guard knows none of it.
-  const FORMAT = 1;
+  // Format 2 (2026-12): word filters. A release from before them drops
+  // every filter as it writes, so a library that carries any (the global
+  // list or a clip's own) says 2 and stops it; one with none stays 1, so
+  // nobody who never filters is asked to update. `needed` is the format a
+  // library calls for, never above what this release knows.
+  const FORMAT = 2;
+  const hasFilter = (doc) => !!doc && ((doc.filter && ((doc.filter.words || []).length || (doc.filter.cuts || []).length))
+    || (doc.pages || []).some((p) => p && p.filter));
+  const needed = (doc) => Math.min(FORMAT, hasFilter(doc) ? 2 : 1);
   const formatOf = (doc) => (doc && Number.isInteger(doc.format) && doc.format > 0 ? doc.format : 1);
   class TooOld extends SyncError {}
   let anyway = 0;
@@ -550,7 +562,7 @@
 
   function stamp(doc, raw) {
     const had = formatOf(raw);
-    const out = { ...doc, format: Math.max(FORMAT, had) };
+    const out = { ...doc, format: Math.max(needed(doc), had) };
     const by = FORMAT >= had ? C.version : raw && raw.app;
     if (typeof by === "string" && by) out.app = by.slice(0, 20); else delete out.app;
     return out;
@@ -1520,7 +1532,7 @@
       const raw = remote ? remote.data : null;
       if (raw) gate(raw);
       // A format GitHub doesn't say yet goes up even with nothing else new.
-      const behind = !!raw && formatOf(raw) < FORMAT;
+      const behind = (doc) => !!raw && formatOf(raw) < needed(doc);
       if (remote && places) remote = { ...remote, data: placesOver(raw, places) };
       await breathe();
       // What GitHub would hold of each page, so the two compare like for
@@ -1537,7 +1549,7 @@
       // The word filter's global list: the copy changed last, here or on GitHub.
       const myFilter = C.filter ? C.filter.global() : null, theirFilter = remoteDoc && remoteDoc.filter;
       const newest = myFilter && (myFilter.at || 0) >= ((theirFilter && theirFilter.at) || 0) ? myFilter : theirFilter;
-      if (newest && newest.at) merged.filter = C.filter.clean(newest);
+      if (newest && newest.at) merged.filter = C.backup.filterOf(newest) || undefined;
       // Many clips gone here at once, that GitHub still has, stop it first.
       if (!noClips) guardMissing(baseDoc, before, waiting, remoteDoc, merged, ours);
       const outside = outsideHere ? mergeOutside(baseDoc && baseDoc.outside, outsideHere, remoteDoc && remoteDoc.outside) : remoteDoc && remoteDoc.outside;
@@ -1557,7 +1569,7 @@
         if (!remote) break;
         const doc = { ...remoteDoc, feeds: merged.feeds, feedsGone: merged.feedsGone };
         if (merged.feedsSeen) doc.feedsSeen = merged.feedsSeen;
-        if (!behind && await sameOff(doc, remoteDoc)) break;
+        if (!behind(doc) && await sameOff(doc, remoteDoc)) break;
         halt();
         try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Feeds: " + (merged.feeds || []).length + withPrint(printDoc(doc))); break; } catch (e) {
           if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
@@ -1583,8 +1595,8 @@
         if (!remote) break;
         const doc = placesOnto(remoteDoc, merged);
         if (merged.outside) doc.outside = merged.outside;
-        if (!behind && await sameOff(doc, remoteDoc)) break;
-        const fresh = !behind && places && placesOnly(doc, remoteDoc);
+        if (!behind(doc) && await sameOff(doc, remoteDoc)) break;
+        const fresh = !behind(doc) && places && placesOnly(doc, remoteDoc);
         if (fresh) { await sendPlaces(fresh, raw, places); break; }
         halt();
         try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Places: " + merged.pages.length + " pages"); break; } catch (e) {
@@ -1678,8 +1690,8 @@
         for (const [k, s] of (f.packs || []).entries()) await remove("pages/" + id + "/pack-" + k, s).catch(() => {});
       }
       await breathe();
-      if (remote && !behind && await sameOff(merged, remoteDoc)) { keep(SENT_KEY, null); break; }
-      const fresh = remote && !behind && places && placesOnly(merged, remoteDoc);
+      if (remote && !behind(merged) && await sameOff(merged, remoteDoc)) { keep(SENT_KEY, null); break; }
+      const fresh = remote && !behind(merged) && places && placesOnly(merged, remoteDoc);
       if (fresh) { await sendPlaces(fresh, raw, places); keep(SENT_KEY, null); break; }
       halt();
       try {
@@ -2138,7 +2150,8 @@
     }
     if (typeof doc.feedsSeen === "number" && doc.feedsSeen > 0) out.feedsSeen = doc.feedsSeen;
     // The word filter's global list (2026-12), the newer copy winning.
-    if (doc.filter && typeof doc.filter === "object" && C.filter) out.filter = C.filter.clean(doc.filter);
+    // Without filter.js (it failed to load) it goes through as it came.
+    if (doc.filter && typeof doc.filter === "object") { const f = C.backup.filterOf(doc.filter); if (f) out.filter = f; }
     return out;
   }
 
@@ -2146,7 +2159,7 @@
     NOTE_MAX: NOTE_BASE_MAX,
     // A note whose PDF is over the cap stays on its device (2026-11).
     tooBig: (p) => !!(p && p.note && (p.noteBytes || 0) > NOTE_BASE_MAX),
-    FORMAT, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
+    FORMAT, needed, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
     // Sync anyway (2026-11): this run of the app syncs a library of that format.
     set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
     merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,

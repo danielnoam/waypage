@@ -11,7 +11,7 @@ require("./lang.js");
 const mem = new Map();
 global.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 global.window = { Waypage: { platform: {}, stats: { device: "aaaaaaaaaaaa" }, version: "1.0.0",
-  backup: { cleanMeta: (p) => ({ ...p }) },
+  backup: { cleanMeta: (p) => ({ ...p }), filterOf: (f) => ({ ...f }) },
   store: { readPage: async () => "text", writePage: async () => 10, removePage: async () => {}, toBase64: (b) => Buffer.from(b).toString("base64") } } };
 global.DOMParser = class { parseFromString(html) { return { querySelectorAll: () => [], documentElement: { outerHTML: html } }; } };
 global.btoa = (s) => Buffer.from(s, "binary").toString("base64");
@@ -38,14 +38,18 @@ global.fetch = async (url, opts = {}) => {
 const CFG = JSON.stringify({ owner: "me", repo: "waypage-data", branch: "main", token: "t", looked: Date.now(), scoped: true, what: { stats: false } });
 mem.set("waypage.sync", CFG);
 require("../src/keel/github.js");
-// This release, and the same code as a later one that bumped the format.
+// The same code as a release before this format, and this release.
+// Format 2 (2026-12) is needed only by a library with word filters.
 const src = fs.readFileSync(path.join(__dirname, "../src/sync.js"), "utf8");
 assert.ok(/const FORMAT = \d+;/.test(src), "sync.js names its FORMAT");
-eval(src);
+eval(src.replace(/const FORMAT = (\d+);/, (m, n) => "const FORMAT = " + (Number(n) - 1) + ";"));
 const Old = window.Waypage.sync;
-eval(src.replace(/const FORMAT = (\d+);/, (m, n) => "const FORMAT = " + (Number(n) + 1) + ";"));
+eval(src.replace(/const FORMAT = (\d+);/, (m, n) => "const FORMAT = " + (Number(n) - 1) + ";"));
+const Older = window.Waypage.sync; // never told Sync anyway
+eval(src);
 const New = window.Waypage.sync;
-const NEXT = Old.FORMAT + 1;
+const NEXT = New.FORMAT;
+const FILTER = { global: true, mode: "", words: ["spoiler"], cuts: [] };
 
 let passed = 0;
 async function test(name, fn) {
@@ -100,8 +104,16 @@ const run = (S) => S.run({ getPages: () => pages, setPages: async (list) => { pa
     assert.ok(library().pages.some((p) => p.id === "bbbb"));
   });
 
-  await test("a release that bumps the format writes it up with nothing else new", async () => {
+  await test("a library with no word filters stays at format 1 on this release", async () => {
     start();
+    pages[0].title = "renamed";
+    await run(New);
+    assert.strictEqual(library().format, 1);
+    assert.strictEqual(library().app, "1.0.0");
+  });
+
+  await test("a library with word filters is written up to their format with nothing else new", async () => {
+    start({ pages: [page("aaaa", { filter: FILTER, filterAt: 50 })] });
     await run(New);
     assert.deepStrictEqual(puts, ["library.json"]);
     assert.strictEqual(library().format, NEXT);
@@ -111,8 +123,24 @@ const run = (S) => S.run({ getPages: () => pages, setPages: async (list) => { pa
     assert.deepStrictEqual(puts, []);
   });
 
+  await test("the global filter list alone needs the format too", async () => {
+    start({ filter: { on: true, mode: "hide", words: ["x"], cuts: [], at: 50 } });
+    await run(New);
+    assert.strictEqual(library().format, NEXT);
+    assert.deepStrictEqual(library().filter.words, ["x"]);
+  });
+
+  await test("a release from before filters is stopped by a library that has them", async () => {
+    start({ pages: [page("aaaa", { filter: FILTER, filterAt: 50 })] });
+    await run(New);
+    puts.length = 0;
+    pages[0].title = "renamed";
+    await assert.rejects(run(Older), (e) => e instanceof Older.TooOld && e.need === NEXT);
+    assert.deepStrictEqual(puts, []);
+  });
+
   await test("a library written by an older release still syncs on a newer one", async () => {
-    start({ format: 1 });
+    start({ format: 1, pages: [page("aaaa", { filter: FILTER, filterAt: 50 })] });
     pages[0].title = "renamed";
     await run(New);
     assert.strictEqual(library().format, NEXT);
