@@ -1678,7 +1678,8 @@ function showReadHere() {
     drawBtn.append(inkIcon("pen"), el("span", { class: "sel-label" }, t("Draw")));
     drawBtn.querySelector("svg").setAttribute("width", "20");
     drawBtn.querySelector("svg").setAttribute("height", "20");
-    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn,
+    const filterBtn = outBtn("sel-filter", t("Filter"), '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>', (words) => filterAsk(words));
+    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn, filterBtn,
       outBtn("sel-lookup", t("Look up"), ICONS.lookup, lookUp),
       outBtn("sel-translate", t("Translate"), ICONS.translate, translate));
     $("readerView").append(readHere);
@@ -1701,6 +1702,7 @@ function showReadHere() {
   listenSelection(readHere, picked);
   if (typeof ankiSelection === "function") ankiSelection(readHere, picked);
   readHere.querySelector(".sel-translate").hidden = !picked;
+  readHere.querySelector(".sel-filter").hidden = !picked;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
   const frame = $("readerFrame").getBoundingClientRect();
   const h = 44, room = frame.bottom - 72;
@@ -1726,6 +1728,18 @@ function showReadHere() {
   // moves the bar with it: it's put back where it was meant to go.
   const off = readHere.getBoundingClientRect().top - top;
   if (Math.abs(off) > 1) readHere.style.top = top - off + "px";
+}
+// Filter on a selection: where the words go, with Undo (menu only for now).
+function filterAsk(words) {
+  hideReadHere();
+  C.reader.clearSelection();
+  const w = words.trim().replace(/\s+/g, " ").slice(0, 60);
+  const pop = el("div", { class: "filter-ask", role: "dialog", "aria-label": t("Filter {word}", { word: w }) },
+    el("p", { class: "filter-ask-title", dir: "auto" }, "“" + w + "”"),
+    el("button", { class: "row", type: "button", onclick: () => { FILTER_UI.all.words.push(w); pop.remove(); toast(t("Filtered everywhere")); } }, el("span", { class: "row-label accent" }, t("Filter everywhere"))),
+    el("button", { class: "row", type: "button", onclick: () => { FILTER_UI.clip.words.push(w); pop.remove(); toast(t("Filtered in this clip")); } }, el("span", { class: "row-label accent" }, t("Filter in this clip only"))),
+    el("button", { class: "row", type: "button", onclick: () => pop.remove() }, el("span", { class: "row-label" }, t("Cancel"))));
+  $("readerView").append(pop);
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
 
@@ -2870,6 +2884,53 @@ function scopeRow() {
   return el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Applies to")), d);
 }
 
+
+// Enhanced filter (2026-12): words hidden or starred while reading, the
+// saved clip untouched. This is the menu only; the words are sample data
+// until the filter itself is wired in.
+const FILTER_UI = { scope: "all", all: { on: true, mode: "hide", words: [], cuts: [] }, clip: { on: true, mode: "", words: [], cuts: [] } };
+function filterControls(all) {
+  const scoped = !all && !!state.open;
+  const own = scoped && FILTER_UI.scope === "clip";
+  const f = own ? FILTER_UI.clip : FILTER_UI.all;
+  const wrap = el("div", { class: "rc-part filter-part", "data-part": "filter" });
+  const again = () => wrap.replaceWith(filterControls(all));
+  const modeOpts = [{ value: "hide", label: t("Hidden") }, { value: "stars", label: t("Stars (*)") }];
+  const word = (list, i) => el("div", { class: "rc-row filter-word" },
+    el("span", { class: "rc-label", dir: "auto" }, list[i]),
+    el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: list[i] }), onclick: () => { list.splice(i, 1); again(); } }, t("Remove")));
+  const add = (label, hint, list, extra) => el("div", { class: "rc-row stack" },
+    el("label", { class: "rc-label" }, label),
+    el("div", { class: "filter-add" },
+      el("input", { class: "feed-input", type: "text", autocomplete: "off", spellcheck: "false", dir: "auto", placeholder: hint,
+        onkeydown: (e) => { if (e.key === "Enter" && e.target.value.trim()) { list.push(extra ? { find: e.target.value.trim(), to: "para" } : e.target.value.trim()); again(); } } }),
+      el("button", { class: "btn-quiet", type: "button", onclick: (e) => { const v = e.target.previousSibling.value.trim(); if (v) { list.push(extra ? { find: v, to: "para" } : v); again(); } } }, t("Add"))));
+  const cut = (i) => el("div", { class: "rc-row stack filter-cut" },
+    el("div", { class: "filter-cut-top" }, el("span", { class: "rc-label", dir: "auto" }, f.cuts[i].find),
+      el("button", { class: "btn-quiet", type: "button", "aria-label": t("Remove {word}", { word: f.cuts[i].find }), onclick: () => { f.cuts.splice(i, 1); again(); } }, t("Remove"))),
+    seg("filter-cut-" + i, t("Cut after {word}", { word: f.cuts[i].find }), [{ value: "para", label: t("Rest of the paragraph") }, { value: "page", label: t("Rest of the page") }], f.cuts[i].to, (v) => { f.cuts[i].to = v; }));
+  const rows = [
+    el("h2", { class: "overline" }, t("Filter")),
+    scoped ? el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Applies to")),
+      dropdown({ label: t("Applies to"), cls: "field-pick font-pick scope-pick", value: FILTER_UI.scope, onpick: (v) => { FILTER_UI.scope = v; again(); },
+        options: [{ value: "all", label: t("Everywhere") }, { value: "clip", label: t("This clip") }] })) : null,
+    el("label", { class: "rc-row" }, el("span", { class: "rc-label" }, own ? t("Also use the everywhere list") : t("Filter words")),
+      el("input", { class: "switch", type: "checkbox", role: "switch", checked: f.on, onchange: (e) => { f.on = e.target.checked; } })),
+    el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Filtered words")),
+      dropdown({ label: t("Filtered words"), cls: "field-pick font-pick", value: f.mode || (own ? "" : "hide"), onpick: (v) => { f.mode = v; },
+        options: [...(own ? [{ value: "", label: t("Same as everywhere") }] : []), ...modeOpts] })),
+    el("h3", { class: "rc-sub overline" }, t("Words")),
+    ...f.words.map((_, i) => word(f.words, i)),
+    add(t("Add a word"), t("A word or phrase"), f.words),
+    el("h3", { class: "rc-sub overline" }, t("Cut after")),
+    ...f.cuts.map((_, i) => cut(i)),
+    add(t("Add an expression"), "A/N", f.cuts, true),
+    el("p", { class: "footnote" }, own ? t("These add to the words you filter everywhere.") : t("The saved clip stays as it is. Turn the filter off to read it all.")),
+  ].filter(Boolean);
+  wrap.append(...rows);
+  return wrap;
+}
+
 let readingGroups = 0;
 function readingControls(withTheme) {
   // Settings' own copy always sets the defaults; the Aa sheet sets
@@ -3053,7 +3114,8 @@ function readerSettings() {
     parts.push(a);
   }
   if (state.open && C.files.drawable(state.open)) { const d = drawPart(); box.append(d); parts.push(d); }
-  const names = { layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
+  { const fl = filterControls(false); box.append(fl); parts.push(fl); }
+  const names = { filter: t("Filter"), layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "text");
   // A comic's Auto-scroll tab was "aloud" before it had a part of its own.
   if (tab === "aloud" && comic) tab = "scroll";

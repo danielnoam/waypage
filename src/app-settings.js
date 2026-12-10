@@ -1557,7 +1557,7 @@ const updateOut = () => UPD_OUT.includes(upd.phase) && upd.latest;
 const SECTIONS = {
   appearance: { title: t("Appearance"), build: () => [languageGroup(), themeGroup(), autoGroup(), readerThemeGroup(), looksGroup(), sidebarGroup()],
     value: () => themeName(state.theme) },
-  reading: { title: t("Reading"), build: () => [readingGroup(), fontsGroup(), dictsGroup(), aloudGroup()],
+  reading: { title: t("Reading"), build: () => [readingGroup(), section(t("Filter"), null, el("div", { class: "group" }, el("div", { class: "rc-list" }, filterControls(true)))), fontsGroup(), dictsGroup(), aloudGroup()],
     value: () => { const r = readingPrefs(null); return (FONTS.find((f) => f.value === r.font) || FONTS[0]).label + " · " + r.size + " px"; } },
   library: { title: t("Library"), build: () => [
     section(t("Layout"), null,
