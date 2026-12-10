@@ -5549,6 +5549,12 @@ c("bk1", { at: 0.01 })]);
       // Narrate does not say what is filtered.
       const said = await q.evaluate(() => C.reader.readable());
       assert.ok(said.every((x) => !/damn|keeper|review|Second note/.test(x)), JSON.stringify(said));
+      // A word filtered from a selection comes back with the toast's Undo.
+      await q.evaluate(() => filterAdd("hello", true));
+      await until(q, () => [...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].some((x) => x.textContent === "hello"));
+      await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
+      await until(q, () => ![...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].some((x) => x.textContent === "hello"));
+      assert.deepStrictEqual(await q.evaluate(() => state.open.filter.words), ["keeper"]);
       // The clip's own list off for the global one, and the filter off.
       await q.evaluate(() => { const { f, keep } = filterList(false); f.global = false; f.words = []; keep(); });
       f = await frame();

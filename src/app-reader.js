@@ -1770,14 +1770,27 @@ function filterAsk(words) {
     el("button", { class: "row", type: "button", onclick: () => pop.remove() }, el("span", { class: "row-label" }, t("Cancel"))));
   $("readerView").append(pop);
 }
-function filterAdd(w, clip) {
+// The list a selection goes into: this clip's own or the everywhere one.
+function filterListFor(clip) {
   const was = filterScope;
   filterScope = clip ? "clip" : "all";
-  const { f, keep } = filterList(false);
-  filterScope = was;
-  if (!f.words.some((x) => x.toLowerCase() === w.toLowerCase())) f.words.push(w);
+  try { return filterList(false); } finally { filterScope = was; }
+}
+function filterAdd(w, clip) {
+  const p = state.open;
+  const { f, keep } = filterListFor(clip);
+  const added = !f.words.some((x) => x.toLowerCase() === w.toLowerCase());
+  if (added) f.words.push(w);
   keep();
-  toast(clip ? t("Filtered in this clip") : t("Filtered everywhere"));
+  const said = clip ? t("Filtered in this clip") : t("Filtered everywhere");
+  if (!added) { toast(said); return; }
+  // Undo takes the word out again, from the same list, while that clip is open.
+  toast(said, t("Undo"), () => {
+    if (state.open !== p) return;
+    const { f: now, keep: save } = filterListFor(clip);
+    const i = now.words.indexOf(w);
+    if (i >= 0) { now.words.splice(i, 1); save(); }
+  });
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
 
