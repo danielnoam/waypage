@@ -115,25 +115,25 @@ test("clean keeps loose words only if they are in the list, and the clip's own l
   F.setGlobal({ on: true, words: [], cuts: [] });
   assert.deepStrictEqual(F.rulesFor(p).loose, ["pandanovel.com"]);
 });
-test("a series' list (2026-12) adds to the global one and the clip's own, only while the clip is in a series", () => {
+test("a collection's list (2026-12) adds to the global one and the clip's own, only while the clip is in the collection", () => {
   F.setGlobal({ on: true, mode: "hide", words: ["g"], cuts: [] });
-  const a = { id: "aaaa", folder: "Saga", folderSeries: true }, b = { id: "bbbb", folder: "Saga", folderSeries: true };
-  F.setSeries([a, b], { global: true, mode: "stars", words: ["s"], cuts: [{ find: "A/N", to: "page" }] });
+  const a = { id: "aaaa", folder: "Trip" }, b = { id: "bbbb", folder: "Trip" };
+  F.setCollection([a, b], { global: true, mode: "stars", words: ["s"], cuts: [{ find: "A/N", to: "page" }] });
   assert.ok(a.folderFilterAt && a.folderFilterAt === b.folderFilterAt);
   assert.notStrictEqual(a.folderFilter, b.folderFilter, "each chapter carries its own copy");
   F.setOwn(b, { global: true, words: ["c"], cuts: [], mode: "" });
   assert.deepStrictEqual(F.rulesFor(a).words, ["g", "s"]);
   assert.deepStrictEqual(F.rulesFor(b).words, ["g", "s", "c"]);
-  assert.strictEqual(F.rulesFor(a).mode, "stars", "the series' mode before the global one");
+  assert.strictEqual(F.rulesFor(a).mode, "stars", "the collection's mode before the global one");
   assert.deepStrictEqual(F.rulesFor(a).cuts.map((x) => x.find), ["A/N"]);
-  // Turned off the everywhere list for the whole series.
-  F.setSeries([a, b], { global: false, mode: "", words: ["s"], cuts: [] });
+  // Turned off the everywhere list for the whole collection.
+  F.setCollection([a, b], { global: false, mode: "", words: ["s"], cuts: [] });
   assert.deepStrictEqual(F.rulesFor(a).words, ["s"]);
-  // Out of the series, or no longer one: its list stops applying.
-  assert.deepStrictEqual(F.rulesFor({ ...a, folderSeries: false }).words, ["g"]);
+  // A series is a collection too; out of the collection, its list stops applying.
+  assert.deepStrictEqual(F.rulesFor({ ...a, folderSeries: true }).words, ["s"]);
   assert.deepStrictEqual(F.rulesFor({ ...a, folder: undefined }).words, ["g"]);
   // Emptied: the list goes, its time stays, so the clear syncs.
-  F.setSeries([a], { global: true, mode: "", words: [], cuts: [] });
+  F.setCollection([a], { global: true, mode: "", words: [], cuts: [] });
   assert.strictEqual(a.folderFilter, undefined);
   assert.ok(a.folderFilterAt);
 });

@@ -107,7 +107,9 @@
       out.folderSeries = true;
       const host = text(m.folderIn, 200).replace(/\s+/g, " ").trim();
       if (host) out.folderIn = host;
-      // Its filter list (2026-12), on every chapter like the marks above.
+    }
+    // The collection's filter list (2026-12), on every clip of it.
+    if (folder) {
       const sf = m.folderFilter && filterOf(m.folderFilter);
       if (sf) out.folderFilter = C.filter ? { global: sf.global !== false, mode: sf.mode, words: sf.words, cuts: sf.cuts, ...(sf.loose ? { loose: sf.loose } : {}) } : sf;
       if (num(m.folderFilterAt)) out.folderFilterAt = num(m.folderFilterAt);

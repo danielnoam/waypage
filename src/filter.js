@@ -73,14 +73,14 @@
     if (l) p.filter = l; else delete p.filter;
     p.filterAt = Date.now();
   }
-  // A series' list (2026-12), on every clip of it like its other
-  // collection settings (folderTagNew): folderFilter and folderFilterAt.
-  // It applies only while the clip is in a series.
-  function seriesOf(p) {
-    if (!p || !p.folder || !p.folderSeries || !p.folderFilter) return null;
+  // A collection's list (2026-12), a series' too, on every clip of it like
+  // its other settings (folderFav, folderNoShare): folderFilter and
+  // folderFilterAt. It applies while the clip is in that collection.
+  function collectionOf(p) {
+    if (!p || !p.folder || !p.folderFilter) return null;
     return clean(p.folderFilter);
   }
-  function setSeries(pages, f) {
+  function setCollection(pages, f) {
     const l = listOf(f), at = Date.now();
     for (const p of pages) {
       if (l) p.folderFilter = JSON.parse(JSON.stringify(l)); else delete p.folderFilter;
@@ -89,9 +89,9 @@
   }
 
   // What applies to a clip: the global list (unless it is off, or the
-  // clip or its series turned it off), its series' list and its own.
+  // clip or its collection turned it off), its collection's list and its own.
   function rulesFor(p) {
-    const g = global(), s = seriesOf(p), c = own(p);
+    const g = global(), s = collectionOf(p), c = own(p);
     const useG = g.on && (!c || c.global !== false) && (!s || s.global !== false);
     const words = [], cuts = [], loose = [];
     const add = (l) => {
@@ -311,5 +311,5 @@
   }
   const count = (doc) => (doc ? doc.querySelectorAll(".co-flt:not(.co-flt-tail)").length + doc.querySelectorAll(".co-flt-sign").length : 0);
 
-  C.filter = { KEY, global, setGlobal, own, setOwn, seriesOf, setSeries, rulesFor, compile, ranges, paint, clear, setOpen, opened, clean, count, skeleton, looksDisguised, canLoose };
+  C.filter = { KEY, global, setGlobal, own, setOwn, collectionOf, setCollection, rulesFor, compile, ranges, paint, clear, setOpen, opened, clean, count, skeleton, looksDisguised, canLoose };
 })();

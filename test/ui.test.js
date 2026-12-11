@@ -5647,12 +5647,12 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
-    await test("Filter: a series' list (2026-12) applies to every chapter in it, from the Filter tab or a selection, with Undo, and stops for a chapter taken out", async () => {
+    await test("Filter: a collection's list (2026-12) applies to every clip in it and to one moved in, from the Filter tab or a selection, with Undo, and stops for a clip taken out", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
-        for (const [id, word] of [["sr1", "one"], ["sr2", "two"]]) {
-          await Waypage.store.writePage(id, '<!doctype html><html><body><div class="co-body"><p>The dragon in chapter ' + word + '.</p></div></body></html>', {});
-          state.pages.unshift({ id, title: "Chapter " + word, url: "https://x.test/" + id, site: "x.test", bytes: 100, savedAt: Date.now(), folder: "Saga", folderSeries: true });
+        for (const [id, word, folder] of [["sr1", "one", "Trip"], ["sr2", "two", "Trip"], ["sr3", "three", ""]]) {
+          await Waypage.store.writePage(id, '<!doctype html><html><body><div class="co-body"><p>The dragon in part ' + word + '.</p></div></body></html>', {});
+          state.pages.unshift({ id, title: "Part " + word, url: "https://x.test/" + id, site: "x.test", bytes: 100, savedAt: Date.now(), ...(folder ? { folder } : {}) });
         }
         await Waypage.store.writeIndex(state.pages);
         Waypage.filter.setGlobal({ on: true, mode: "hide", words: [], cuts: [] });
@@ -5660,31 +5660,35 @@ c("bk1", { at: 0.01 })]);
       });
       const hidden = () => q.evaluate(() => [...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].map((x) => x.textContent));
       await until(q, () => state.open && state.open.id === "sr1" && document.getElementById("readerFrame").contentDocument.querySelector("p"));
-      // The selection's popup offers the series.
+      // The selection's popup offers the collection.
       await q.evaluate(() => filterAsk("dragon"));
-      assert.ok(await q.locator(".filter-ask .row", { hasText: "Filter in this series" }).isVisible());
-      await q.locator(".filter-ask .row", { hasText: "Filter in this series" }).click();
+      const row = q.locator(".filter-ask .row", { hasText: "Filter in this collection" });
+      assert.ok(await row.isVisible());
+      await row.click();
       await until(q, () => document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
       assert.deepStrictEqual(await hidden(), ["dragon"]);
-      assert.ok(await q.locator("#toast", { hasText: "Filtered in this series" }).isVisible());
-      const lists = () => q.evaluate(() => ["sr1", "sr2"].map((id) => { const p = state.pages.find((x) => x.id === id); return p.folderFilter ? p.folderFilter.words : null; }));
-      assert.deepStrictEqual(await lists(), [["dragon"], ["dragon"]]);
+      assert.ok(await q.locator("#toast", { hasText: "Filtered in this collection" }).isVisible());
+      const lists = () => q.evaluate(() => ["sr1", "sr2", "sr3"].map((id) => { const p = state.pages.find((x) => x.id === id); return p.folderFilter ? p.folderFilter.words : null; }));
+      assert.deepStrictEqual(await lists(), [["dragon"], ["dragon"], null]);
       assert.ok(await q.evaluate(() => !state.open.filter), "not the clip's own list");
       await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
       await until(q, () => !document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
-      assert.deepStrictEqual(await lists(), [null, null]);
-      // From the Filter tab: "This series" in Applies to.
-      await q.evaluate(() => { filterScope = "series"; const { f, keep } = filterList(false); f.words.push("dragon"); keep(); });
+      assert.deepStrictEqual(await lists(), [null, null, null]);
+      // From the Filter tab: "This collection" in Applies to.
+      await q.evaluate(() => { filterScope = "folder"; const { f, keep } = filterList(false); f.words.push("dragon"); keep(); });
+      // A clip moved into the collection takes its list.
+      await q.evaluate(() => { const p = state.pages.find((x) => x.id === "sr3"); joinFav(p, "Trip"); p.folder = "Trip"; });
+      assert.deepStrictEqual(await lists(), [["dragon"], ["dragon"], ["dragon"]]);
       await q.evaluate(async () => { closeReader(); filterScope = ""; await openPage("sr2"); });
       await until(q, () => state.open && state.open.id === "sr2" && document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
       assert.deepStrictEqual(await hidden(), ["dragon"]);
-      assert.strictEqual(await q.evaluate(() => filterWhere()), "series", "a chapter with only the series' list opens on it");
+      assert.strictEqual(await q.evaluate(() => filterWhere()), "folder", "a clip with only the collection's list opens on it");
       await q.evaluate(() => openSheet("reading"));
       await q.locator(".sheet-tabs .seg-item", { hasText: "Filter" }).click();
-      assert.ok(await q.locator(".filter-part .footnote", { hasText: "every chapter in Saga" }).isVisible());
-      await q.evaluate(() => closeSheet && closeSheet());
-      // Taken out of the series, the chapter no longer takes its list.
-      await q.evaluate(() => { const p = state.open; delete p.folder; joinSeries(p, ""); applyFilter(); });
+      assert.ok(await q.locator(".filter-part .footnote", { hasText: "every clip in Trip" }).isVisible());
+      await q.evaluate(() => closeSheet());
+      // Taken out of the collection, the clip no longer takes its list.
+      await q.evaluate(() => { const p = state.open; delete p.folder; joinFav(p, null); applyFilter(); });
       assert.deepStrictEqual(await hidden(), []);
       assert.ok(await q.evaluate(() => !state.open.folderFilter && !state.open.folderFilterAt));
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));

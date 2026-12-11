@@ -108,13 +108,14 @@ const NOW = 1e12;
     } finally { C.filter = keep; }
   });
 
-  await test("a series' filter list (2026-12) goes through cleanMeta, clean and merge, the later change winning", () => {
+  await test("a collection's filter list (2026-12) goes through cleanMeta, clean and merge, the later change winning", () => {
     const SER = { global: true, mode: "", words: ["s"], cuts: [{ find: "A/N", to: "page" }] };
-    const ch = (more) => page("a1b2", { folder: "Saga", folderSeries: true, folderFilter: SER, folderFilterAt: 700, ...more });
+    const ch = (more) => page("a1b2", { folder: "Trip", folderFilter: SER, folderFilterAt: 700, ...more });
     const m = B.cleanMeta(ch(), "a1b2");
     assert.deepStrictEqual(m.folderFilter, SER);
     assert.strictEqual(m.folderFilterAt, 700);
-    assert.strictEqual(B.cleanMeta(page("a1b2", { folderFilter: SER, folderFilterAt: 700 }), "a1b2").folderFilter, undefined, "not outside a series");
+    assert.strictEqual(B.cleanMeta(page("a1b2", { folderFilter: SER, folderFilterAt: 700 }), "a1b2").folderFilter, undefined, "not outside a collection");
+    assert.deepStrictEqual(B.cleanMeta(ch({ folderSeries: true }), "a1b2").folderFilter, SER, "a series is a collection too");
     const base = S.clean(lib([S.share(m)]));
     assert.deepStrictEqual(base.pages[0].folderFilter, SER);
     const newer = { ...SER, words: ["s", "t"] };

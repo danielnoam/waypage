@@ -1766,13 +1766,14 @@ function filterAsk(words) {
   const pop = el("div", { class: "filter-ask", role: "dialog", "aria-label": t("Filter {word}", { word: w }) },
     el("p", { class: "filter-ask-title", dir: "auto" }, "“" + w + "”"),
     el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, false); } }, el("span", { class: "row-label accent" }, t("Filter everywhere"))),
-    inSeries(state.open) ? el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, "series"); } }, el("span", { class: "row-label accent" }, t("Filter in this series"))) : null,
+    inFolder(state.open) ? el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, "folder"); } },
+      el("span", { class: "row-label accent" }, folderWord(state.open) === "series" ? t("Filter in this series") : t("Filter in this collection"))) : null,
     el("button", { class: "row", type: "button", onclick: () => { pop.remove(); filterAdd(w, true); } }, el("span", { class: "row-label accent" }, t("Filter in this clip only"))),
     el("button", { class: "row", type: "button", onclick: () => pop.remove() }, el("span", { class: "row-label" }, t("Cancel"))));
   $("readerView").append(pop);
 }
-// The list a selection goes into: the everywhere one, the series' (2026-12)
-// or this clip's own. `where` is "all", "series" or "clip" (true and false
+// The list a selection goes into: the everywhere one, the collection's
+// (2026-12) or this clip's own. `where` is "all", "folder" or "clip" (true and false
 // for the clip's and everywhere, as before).
 function filterListFor(where) {
   const was = filterScope;
@@ -1788,7 +1789,9 @@ function filterAdd(w, where) {
   if (added) f.words.push(w);
   if (loose) f.loose = [...(f.loose || []), w];
   keep();
-  const said = into === "series" ? (loose ? t("Filtered in this series, disguised spellings too") : t("Filtered in this series"))
+  const series = folderWord(p) === "series";
+  const said = into === "folder" ? (series ? (loose ? t("Filtered in this series, disguised spellings too") : t("Filtered in this series"))
+      : loose ? t("Filtered in this collection, disguised spellings too") : t("Filtered in this collection"))
     : into === "clip" ? (loose ? t("Filtered in this clip, disguised spellings too") : t("Filtered in this clip"))
     : loose ? t("Filtered everywhere, disguised spellings too") : t("Filtered everywhere");
   if (!added) { toast(said); return; }
@@ -2949,14 +2952,16 @@ function scopeRow() {
 // everywhere list or the open clip's own, which adds to it; Settings ›
 // Reading › Filter sets the everywhere list.
 let filterScope = "";
-// Which list the Filter tab edits: everywhere, the series the clip is in
-// (2026-12) or the clip's own. Opened on the closest one that has words.
-const inSeries = (p) => !!p && !!p.folder && !!p.folderSeries;
+// Which list the Filter tab edits: everywhere, the collection the clip is
+// in (2026-12; a series is one) or the clip's own. Opened on the closest
+// one that has words.
+const inFolder = (p) => !!p && !!p.folder;
+const folderWord = (p) => (inFolder(p) && isSeriesFolder(p.folder) ? "series" : "collection");
 function filterWhere() {
   const p = state.open;
   if (!p) return "all";
-  const w = filterScope || (p.filter ? "clip" : inSeries(p) && p.folderFilter ? "series" : "all");
-  return w === "series" && !inSeries(p) ? "all" : w;
+  const w = filterScope || (p.filter ? "clip" : inFolder(p) && p.folderFilter ? "folder" : "all");
+  return w === "folder" && !inFolder(p) ? "all" : w;
 }
 // The page painted again with what applies to the open clip.
 function applyFilter(p = state.open) {
@@ -2971,9 +2976,9 @@ function filterList(all) {
   const where = all ? "all" : filterWhere();
   if (where === "all") return { own: false, where, f: C.filter.global(), keep: () => { C.filter.setGlobal(C.filter.global()); applyFilter(); } };
   const p = state.open;
-  if (where === "series") {
-    const f = C.filter.seriesOf(p) || { global: true, mode: "", words: [], cuts: [] };
-    return { own: true, where, f, keep: () => { C.filter.setSeries(folderPages(p.folder), f); C.store.writeIndex(state.pages); applyFilter(); } };
+  if (where === "folder") {
+    const f = C.filter.collectionOf(p) || { global: true, mode: "", words: [], cuts: [] };
+    return { own: true, where, f, keep: () => { C.filter.setCollection(folderPages(p.folder), f); C.store.writeIndex(state.pages); applyFilter(); } };
   }
   const f = C.filter.own(p) || { global: true, mode: "", words: [], cuts: [] };
   return { own: true, where, f, keep: () => { C.filter.setOwn(p, f); C.store.writeIndex(state.pages); applyFilter(); } };
@@ -3015,9 +3020,9 @@ function filterControls(all) {
     el("h2", { class: "overline" }, t("Filter")),
     scoped ? el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Applies to")),
       dropdown({ label: t("Applies to"), cls: "field-pick font-pick scope-pick", value: where, onpick: (v) => { filterScope = v; again(); },
-        options: [{ value: "all", label: t("Everywhere") }, ...(inSeries(state.open) ? [{ value: "series", label: t("This series") }] : []),
+        options: [{ value: "all", label: t("Everywhere") }, ...(inFolder(state.open) ? [{ value: "folder", label: folderWord(state.open) === "series" ? t("This series") : t("This collection") }] : []),
           { value: "clip", label: state.open && isBook(state.open) ? t("This book") : t("This clip") }] })) : null,
-    where === "series" ? el("p", { class: "footnote", dir: "auto" }, t("Applies to every chapter in {series}, and to chapters added later.", { series: state.open.folder })) : null,
+    where === "folder" ? el("p", { class: "footnote", dir: "auto" }, t("Applies to every clip in {name}, and to clips added to it later.", { name: state.open.folder })) : null,
     el("label", { class: "rc-row" }, el("span", { class: "rc-label" }, own ? t("Also use the everywhere list") : t("Filter words")),
       el("input", { class: "switch", type: "checkbox", role: "switch", checked: own ? f.global !== false : f.on !== false, onchange: (e) => { if (own) f.global = e.target.checked; else f.on = e.target.checked; keep(); } })),
     el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Filtered words")),

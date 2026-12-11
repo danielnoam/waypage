@@ -3040,5 +3040,8 @@ Keel.i18n.strings("he", {
   "Filter in this series": "סינון בכל הסדרה",
   "Filtered in this series": "סונן בכל הסדרה",
   "Filtered in this series, disguised spellings too": "סונן בכל הסדרה, גם בכתיב מוסווה",
-  "Applies to every chapter in {series}, and to chapters added later.": "חל על כל הפרקים ב{series}, וגם על פרקים שיתווספו בהמשך.",
+  "Applies to every clip in {name}, and to clips added to it later.": "חל על כל הקטעים ב{name}, וגם על קטעים שיתווספו אליו בהמשך.",
+  "Filter in this collection": "סינון בכל האוסף",
+  "Filtered in this collection": "סונן בכל האוסף",
+  "Filtered in this collection, disguised spellings too": "סונן בכל האוסף, גם בכתיב מוסווה",
 });

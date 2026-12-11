@@ -1453,9 +1453,10 @@ area.
   `setOpen` toggles `co-flt-open` on all of it. Narrate, Find and SAID skip
   only what isn't open. `paintFilter` reopens the open ones after a
   repaint (`opened`), so a chapter filling in doesn't close what's read;
-  nothing is kept between openings. A series' list (`folderFilter`,
-  `folderFilterAt`) sits on every chapter like `folderTagNew`:
-  `joinSeries` hands it to a newcomer and `healSeries` brings the chapters
+  nothing is kept between openings. A collection's list (`folderFilter`,
+  `folderFilterAt`; a series is a collection) sits on every clip of it
+  like `folderFav`: `joinFav` hands it to a clip moving in (and drops it
+  for one moving out), and `healSeries` brings every collection's clips
   up to the newest after a sync.
 - A word that catches disguised spellings (filter.js `loosePattern`) is
   matched on the page's own text, letter by letter through look-alikes and
