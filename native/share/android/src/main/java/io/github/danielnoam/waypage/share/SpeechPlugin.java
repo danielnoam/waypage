@@ -212,6 +212,7 @@ public class SpeechPlugin extends Plugin {
         job.key = call.getString("key", "");
         job.mix = Boolean.TRUE.equals(call.getBoolean("mix", false));
         job.volume = call.getFloat("volume", 1f);
+        job.fav = Boolean.TRUE.equals(call.getBoolean("fav", false));
         return job;
     }
 

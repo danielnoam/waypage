@@ -148,6 +148,7 @@ public class AudiobookPlugin extends Plugin {
         j.subtitle = call.getString("subtitle", "");
         j.key = call.getString("key", "");
         j.cover = call.getString("cover", "");
+        j.fav = Boolean.TRUE.equals(call.getBoolean("fav", false));
         j.chapters = AudiobookService.chaptersFrom(call.getArray("chapters"));
         AudiobookService.pending = j;
         AudiobookService.send(getContext(), AudiobookService.PLAY, null, null);
