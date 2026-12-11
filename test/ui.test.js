@@ -5589,6 +5589,108 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Filter: a cut collapses into a ⋯ sign that opens what it hides and closes it again, read by Narrate only while open, kept open through a repaint, closed when the clip opens again (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const html = '<!doctype html><html><body><div class="co-body"><p>Story text. A/N: thanks for reading.</p><p>More story.</p><p>END NOTE begins here.</p><p>Extra one.</p><p>Extra two.</p></div></body></html>';
+        await Waypage.store.writePage("cs1", html, {});
+        state.pages.unshift({ id: "cs1", title: "Cut clip", url: "https://x.test/c", site: "x.test", bytes: 100, savedAt: Date.now() });
+        await Waypage.store.writeIndex(state.pages);
+        Waypage.filter.setGlobal({ on: true, mode: "hide", words: [], cuts: [{ find: "A/N", to: "para" }, { find: "END NOTE", to: "page" }] });
+        await openPage("cs1");
+      });
+      const doc = () => document.getElementById("readerFrame").contentDocument;
+      await until(q, () => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt-sign").length === 2);
+      const seen = () => q.evaluate(() => {
+        const d = document.getElementById("readerFrame").contentDocument;
+        const w = d.createTreeWalker(d.body, 4);
+        let out = "";
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.parentElement.checkVisibility() && getComputedStyle(n.parentElement).fontSize !== "0px") out += n.data;
+        return out;
+      });
+      let v = await seen();
+      assert.ok(/Story text\./.test(v) && /More story/.test(v) && !/thanks|END NOTE|Extra/.test(v), v);
+      const signs = await q.evaluate(() => [...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt-sign")]
+        .map((b) => ({ text: b.textContent, label: b.getAttribute("aria-label"), open: b.getAttribute("aria-expanded"), inP: b.parentElement.localName, w: b.getBoundingClientRect().width })));
+      assert.deepStrictEqual(signs.map((x) => [x.text, x.label, x.open, x.inP]), [["", "Show what's hidden after “A/N”", "false", "p"], ["", "Show what's hidden after “END NOTE”", "false", "p"]]);
+      assert.ok(signs.every((x) => x.w > 20), "a visible pill");
+      const bar = await q.evaluate(() => document.getElementById("readerView").className);
+      const sign = (i) => q.frameLocator("#readerFrame").locator(".co-flt-sign").nth(i);
+      await sign(0).click();
+      v = await seen();
+      assert.ok(/thanks for reading/.test(v) && !/Extra/.test(v), v);
+      assert.strictEqual(await sign(0).getAttribute("aria-expanded"), "true");
+      assert.strictEqual(await sign(0).getAttribute("aria-label"), "Hide again what's after “A/N”");
+      assert.strictEqual(await q.evaluate(() => document.getElementById("readerView").className), bar, "the tap doesn't show or hide the bar");
+      let said = await q.evaluate(() => C.reader.readable());
+      assert.ok(said.some((x) => /thanks for reading/.test(x)) && !said.some((x) => /Extra/.test(x)), JSON.stringify(said));
+      await sign(0).click();
+      v = await seen();
+      assert.ok(!/thanks/.test(v), v);
+      said = await q.evaluate(() => C.reader.readable());
+      assert.ok(!said.some((x) => /thanks/.test(x)), JSON.stringify(said));
+      // The page cut opens every block after it; a repaint keeps it open.
+      await sign(1).click();
+      v = await seen();
+      assert.ok(/END NOTE begins here/.test(v) && /Extra one/.test(v) && /Extra two/.test(v) && !/thanks/.test(v), v);
+      await q.evaluate(() => applyFilter());
+      assert.ok(/Extra two/.test(await seen()), "still open after a repaint");
+      // The page's text is untouched: the sign has none of its own.
+      assert.ok(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.body.textContent.includes("Story text. A/N: thanks for reading.")));
+      // Opened again, the clip starts with every cut closed.
+      await q.evaluate(async () => { closeReader(); await openPage("cs1"); });
+      await until(q, () => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt-sign").length === 2);
+      v = await seen();
+      assert.ok(!/thanks|Extra/.test(v), v);
+      await q.evaluate(() => Waypage.filter.setGlobal({ on: true, words: [], cuts: [] }));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Filter: a series' list (2026-12) applies to every chapter in it, from the Filter tab or a selection, with Undo, and stops for a chapter taken out", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        for (const [id, word] of [["sr1", "one"], ["sr2", "two"]]) {
+          await Waypage.store.writePage(id, '<!doctype html><html><body><div class="co-body"><p>The dragon in chapter ' + word + '.</p></div></body></html>', {});
+          state.pages.unshift({ id, title: "Chapter " + word, url: "https://x.test/" + id, site: "x.test", bytes: 100, savedAt: Date.now(), folder: "Saga", folderSeries: true });
+        }
+        await Waypage.store.writeIndex(state.pages);
+        Waypage.filter.setGlobal({ on: true, mode: "hide", words: [], cuts: [] });
+        await openPage("sr1");
+      });
+      const hidden = () => q.evaluate(() => [...document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt")].map((x) => x.textContent));
+      await until(q, () => state.open && state.open.id === "sr1" && document.getElementById("readerFrame").contentDocument.querySelector("p"));
+      // The selection's popup offers the series.
+      await q.evaluate(() => filterAsk("dragon"));
+      assert.ok(await q.locator(".filter-ask .row", { hasText: "Filter in this series" }).isVisible());
+      await q.locator(".filter-ask .row", { hasText: "Filter in this series" }).click();
+      await until(q, () => document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
+      assert.deepStrictEqual(await hidden(), ["dragon"]);
+      assert.ok(await q.locator("#toast", { hasText: "Filtered in this series" }).isVisible());
+      const lists = () => q.evaluate(() => ["sr1", "sr2"].map((id) => { const p = state.pages.find((x) => x.id === id); return p.folderFilter ? p.folderFilter.words : null; }));
+      assert.deepStrictEqual(await lists(), [["dragon"], ["dragon"]]);
+      assert.ok(await q.evaluate(() => !state.open.filter), "not the clip's own list");
+      await q.locator("#toast .toast-act", { hasText: "Undo" }).click();
+      await until(q, () => !document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
+      assert.deepStrictEqual(await lists(), [null, null]);
+      // From the Filter tab: "This series" in Applies to.
+      await q.evaluate(() => { filterScope = "series"; const { f, keep } = filterList(false); f.words.push("dragon"); keep(); });
+      await q.evaluate(async () => { closeReader(); filterScope = ""; await openPage("sr2"); });
+      await until(q, () => state.open && state.open.id === "sr2" && document.getElementById("readerFrame").contentDocument.querySelector(".co-flt"));
+      assert.deepStrictEqual(await hidden(), ["dragon"]);
+      assert.strictEqual(await q.evaluate(() => filterWhere()), "series", "a chapter with only the series' list opens on it");
+      await q.evaluate(() => openSheet("reading"));
+      await q.locator(".sheet-tabs .seg-item", { hasText: "Filter" }).click();
+      assert.ok(await q.locator(".filter-part .footnote", { hasText: "every chapter in Saga" }).isVisible());
+      await q.evaluate(() => closeSheet && closeSheet());
+      // Taken out of the series, the chapter no longer takes its list.
+      await q.evaluate(() => { const p = state.open; delete p.folder; joinSeries(p, ""); applyFilter(); });
+      assert.deepStrictEqual(await hidden(), []);
+      assert.ok(await q.evaluate(() => !state.open.folderFilter && !state.open.folderFilterAt));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a PDF shown as its printed pages has Auto-scroll, not a Narrate that reads just its title; as text, Narrate", async () => {
       const q = await page(browser, 390);
       const bytes = [...pdfBytes()];

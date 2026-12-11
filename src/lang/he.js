@@ -3034,4 +3034,11 @@ Keel.i18n.strings("he", {
   "Filtered everywhere, disguised spellings too": "סונן בכל מקום, גם בכתיב מוסווה",
   "Filtered in this clip, disguised spellings too": "סונן בקטע הזה, גם בכתיב מוסווה",
   "Disguised spellings: letters split by dots, dashes or spaces, 0 for o, 1 for l, and the like.": "כתיב מוסווה: אותיות שמופרדות בנקודות, מקפים או רווחים, 0 במקום o, 1 במקום l וכדומה.",
+  "Show what's hidden after “{find}”": "הצגת מה שהוסתר אחרי “{find}”",
+  "Hide again what's after “{find}”": "הסתרה מחדש של מה שאחרי “{find}”",
+  "This series": "הסדרה הזו",
+  "Filter in this series": "סינון בכל הסדרה",
+  "Filtered in this series": "סונן בכל הסדרה",
+  "Filtered in this series, disguised spellings too": "סונן בכל הסדרה, גם בכתיב מוסווה",
+  "Applies to every chapter in {series}, and to chapters added later.": "חל על כל הפרקים ב{series}, וגם על פרקים שיתווספו בהמשך.",
 });

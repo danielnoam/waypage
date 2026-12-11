@@ -352,6 +352,8 @@ function seriesInfo() {
     const host = (list.find((p) => p.folderIn) || {}).folderIn;
     if (host) into.set(k, host.toLocaleLowerCase());
     if (list.some((p) => !p.folderSeries || (p.folderIn || "") !== (host || ""))) heal = true;
+    // A chapter behind on the series' filter list (2026-12) takes the newest.
+    if (list.some((p) => (p.folderFilterAt || 0) !== (list[0].folderFilterAt || 0))) heal = true;
   }
   const hostOf = new Map();
   for (const [k, h] of into) if ((idx.by.has(h) || idx.hostOnly.has(h)) && !marked.has(h) && h !== k) hostOf.set(k, idx.by.has(h) ? idx.by.get(h)[0].folder : idx.hostOnly.get(h));
@@ -369,19 +371,34 @@ function joinSeries(p, name) {
   const host = (mates.find((x) => x.folderIn) || {}).folderIn;
   if (mates.some((x) => x.folderSeries)) p.folderSeries = true; else delete p.folderSeries;
   if (p.folderSeries && host) p.folderIn = host; else delete p.folderIn;
+  // The series' filter list (2026-12) comes with it, the newest its mates have.
+  const list = p.folderSeries ? newestSeriesFilter(mates) : null;
+  if (list && list.folderFilterAt) { if (list.folderFilter) p.folderFilter = JSON.parse(JSON.stringify(list.folderFilter)); else delete p.folderFilter; p.folderFilterAt = list.folderFilterAt; }
+  else { delete p.folderFilter; delete p.folderFilterAt; }
 }
+const newestSeriesFilter = (list) => list.reduce((a, x) => ((x.folderFilterAt || 0) > ((a && a.folderFilterAt) || 0) ? x : a), null);
 async function healSeries() {
   let changed = false;
   for (const [, list] of folderIndex().by) {
     if (!list.some((p) => p.folderSeries)) continue;
     const host = (list.find((p) => p.folderIn) || {}).folderIn;
+    // The series' filter list: every chapter takes the newest (a sync
+    // may have brought a change to one of them).
+    const top = newestSeriesFilter(list);
     for (const p of list) {
       if (!p.folderSeries) { p.folderSeries = true; changed = true; }
       if (host && p.folderIn !== host) { p.folderIn = host; changed = true; }
+      if (top && (p.folderFilterAt || 0) < top.folderFilterAt) {
+        if (top.folderFilter) p.folderFilter = JSON.parse(JSON.stringify(top.folderFilter)); else delete p.folderFilter;
+        p.folderFilterAt = top.folderFilterAt;
+        changed = true;
+      }
     }
   }
   seriesMemo = null;
   if (changed) await C.store.writeIndex(state.pages);
+  // The clip open now paints a series list that changed under it.
+  if (changed && state.open && inSeries(state.open)) applyFilter();
 }
 function markSeries(name, on, host) {
   for (const p of folderPages(name)) {
@@ -1762,7 +1779,7 @@ async function removeFolder(withPages) {
   if (withPages) { forgetWatched(list); releaseLinks(list); }
   for (const p of list) {
     if (withPages) { dropPackFile(p); dropAudioFiles(p); await C.store.removePage(p.id); }
-    else { delete p.folder; delete p.folderAt; delete p.folderNo; delete p.folderFav; delete p.folderFavAt; delete p.coverPick; delete p.statusPick; delete p.folderNoStatus; delete p.folderNoShare; delete p.folderTagNew; delete p.folderSeries; delete p.folderIn; }
+    else { delete p.folder; delete p.folderAt; delete p.folderNo; delete p.folderFav; delete p.folderFavAt; delete p.coverPick; delete p.statusPick; delete p.folderNoStatus; delete p.folderNoShare; delete p.folderTagNew; delete p.folderSeries; delete p.folderIn; delete p.folderFilter; delete p.folderFilterAt; }
   }
   // Its series stay, in the library's Series.
   for (const f of inside) for (const p of folderPages(f)) delete p.folderIn;

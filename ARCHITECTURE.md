@@ -1447,6 +1447,16 @@ area.
   New words that need the filter go through `C.reader.setFilter`, which
   paints again; a cut to the end of the page paints the whole page each
   time a chapter fills in.
+- A cut collapses into a ⋯ sign (filter.js `sign`, 2026-12): a
+  `<button class="co-flt-sign">` with no text (the dots are CSS), so it
+  moves no offset; what it hides carries its number (`data-cut`), and
+  `setOpen` toggles `co-flt-open` on all of it. Narrate, Find and SAID skip
+  only what isn't open. `paintFilter` reopens the open ones after a
+  repaint (`opened`), so a chapter filling in doesn't close what's read;
+  nothing is kept between openings. A series' list (`folderFilter`,
+  `folderFilterAt`) sits on every chapter like `folderTagNew`:
+  `joinSeries` hands it to a newcomer and `healSeries` brings the chapters
+  up to the newest after a sync.
 - A word that catches disguised spellings (filter.js `loosePattern`) is
   matched on the page's own text, letter by letter through look-alikes and
   up to three separators, never on a normalised copy: normalising (NFKC,
