@@ -225,15 +225,15 @@ final class Car {
         if (parent.startsWith(FOLDER)) {
             JSONObject c = collection(ctx, parent.substring(FOLDER.length()));
             if (c == null) return out;
+            // In the collection's own view (2026-12): its sort, with each
+            // one's number as on its page.
+            JSONArray items = c.optJSONArray("items"), shown = c.optJSONArray("shown"), nos = c.optJSONArray("nos");
             JSONArray starts = c.optJSONArray("starts");
             for (int i = 0; starts != null && i < starts.length(); i++) {
                 JSONObject s = starts.optJSONObject(i);
                 JSONObject o = s == null ? null : find(ctx, s.optString("id"));
-                if (o != null) out.add(quick(ctx, START + i + ":" + s.optString("id"), s.optString("label"), o));
+                if (o != null) out.add(quick(ctx, START + i + ":" + s.optString("id"), s.optString("label"), o, numberOf(items, nos, s.optString("id"))));
             }
-            // In the collection's own view (2026-12): its sort, with each
-            // one's number as on its page.
-            JSONArray items = c.optJSONArray("items"), shown = c.optJSONArray("shown"), nos = c.optJSONArray("nos");
             for (int n = 0; items != null && n < items.length(); n++) {
                 int i = shown != null && shown.length() == items.length() ? shown.optInt(n, n) : n;
                 String id = items.optString(i);
@@ -327,12 +327,17 @@ final class Car {
             MediaBrowser.MediaItem.FLAG_BROWSABLE);
     }
 
-    // A quick start: what it does, then what it plays.
-    private static MediaBrowser.MediaItem quick(Context ctx, String mediaId, String label, JSONObject o) {
+    private static String numberOf(JSONArray items, JSONArray nos, String id) {
+        for (int i = 0; items != null && nos != null && i < items.length(); i++) if (id.equals(items.optString(i))) return nos.optString(i, "");
+        return "";
+    }
+
+    // A quick start: what it does, then what it plays, with its number.
+    private static MediaBrowser.MediaItem quick(Context ctx, String mediaId, String label, JSONObject o, String no) {
         MediaDescription.Builder d = new MediaDescription.Builder()
             .setMediaId(mediaId)
             .setTitle(label)
-            .setSubtitle(o.optString("title"));
+            .setSubtitle(no.isEmpty() ? o.optString("title") : no + " \u00b7 " + o.optString("title"));
         Bitmap b = art(ctx, o.optString("cover"), 160);
         if (b != null) d.setIconBitmap(b);
         return new MediaBrowser.MediaItem(d.build(), MediaBrowser.MediaItem.FLAG_PLAYABLE);
