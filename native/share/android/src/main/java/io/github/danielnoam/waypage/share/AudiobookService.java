@@ -72,6 +72,7 @@ public class AudiobookService extends Service {
         float rate = 1f;
         String title = "", subtitle = "", key = "", cover = "";
         Chapter[] chapters = new Chapter[0];
+        boolean fav;
         // Started from the car with the app closed: where it gets to is
         // kept for the app (Car.heardBook).
         boolean car;
@@ -192,6 +193,7 @@ public class AudiobookService extends Service {
             if (SLEEP_MORE.equals(action)) sleepMore();
             else if (NEXT_CH.equals(action)) chapter(1);
             else if (PREV_CH.equals(action)) chapter(-1);
+            else if (Car.FAV.equals(action) && job != null) { job.fav = Car.toggleFav(AudiobookService.this, job.key, job.fav); report(true); }
         }
         @Override public void toQueueItem(long id) {
             if (job == null || id < 0 || id >= job.chapters.length) return;
@@ -526,6 +528,9 @@ public class AudiobookService extends Service {
             ps.addCustomAction(new PlaybackState.CustomAction.Builder(PREV_CH, "Previous " + what, R.drawable.waypage_prev_item).build());
             ps.addCustomAction(new PlaybackState.CustomAction.Builder(NEXT_CH, "Next " + what, R.drawable.waypage_next_item).build());
         }
+        boolean fav = Car.isFav(this, job.key, job.fav);
+        ps.addCustomAction(new PlaybackState.CustomAction.Builder(Car.FAV, fav ? Car.word(this, "unfav", "Unfavourite") : Car.word(this, "fav", "Favourite"),
+            fav ? R.drawable.waypage_fav_on : R.drawable.waypage_fav).build());
         ps.addCustomAction(new PlaybackState.CustomAction.Builder(SLEEP_MORE, sleepLabel(), R.drawable.waypage_sleep).build());
         if (ch >= 0) ps.setActiveQueueItemId(ch);
         session.setPlaybackState(ps.build());

@@ -1571,11 +1571,14 @@ async function startAloud(from, spot) {
 // What the phone shows of the reading (1.26.0), on the lock screen and
 // over Bluetooth in a car or on earbuds: the clip as the track, its
 // collection as the artist and album, and its place in the collection.
+// Its number in its collection, as on the collection's page (2026-12;
+// was its place in the list), and the highest; none for a decimal one.
 function mediaInfo(p) {
   const list = p.folder ? folderPages(p.folder) : [];
-  const at = list.indexOf(p);
+  const whole = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
+  const track = list.includes(p) ? whole(p.folderNo) : 0;
   return { title: p.title, subtitle: p.folder || siteOf(p), album: p.folder || siteOf(p),
-    track: at >= 0 ? at + 1 : 0, tracks: at >= 0 ? list.length : 0, cover: thumbUrl(p) || "" };
+    track, tracks: track ? Math.max(...list.map((q) => whole(q.folderNo))) : 0, cover: thumbUrl(p) || "", fav: !!p.fav };
 }
 
 // Going on with the app put away (1.23.0). At the end of a clip the app

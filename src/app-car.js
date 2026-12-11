@@ -41,7 +41,7 @@ async function carBook(a) {
   return {
     id: a.id, title: a.title, by: a.byline || "", cover: thumbUrl(a) || "",
     parts: await partsToPlay(a), chapters: carChapters(a), part, pos: Math.round(pos * 1000),
-    rate: speedOf(a), at: (a.listen && a.listen.tAt) || 0, done: dur ? Math.min(1, t / dur) : 0,
+    rate: speedOf(a), at: (a.listen && a.listen.tAt) || 0, done: dur ? Math.min(1, t / dur) : 0, fav: !!a.fav,
   };
 }
 
@@ -75,7 +75,7 @@ async function carClip(p) {
   if (!got) return null;
   const info = mediaInfo(p);
   return {
-    id: p.id, title: p.title, by: info.subtitle || "", album: info.album || "", cover: thumbUrl(p) || "",
+    id: p.id, title: p.title, by: info.subtitle || "", album: info.album || "", cover: thumbUrl(p) || "", track: info.track, tracks: info.tracks, fav: info.fav,
     items: got.items, blocks: got.map, start: carStart(got.items, p.at || 0),
     lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
     at: p.readAt || 0, done: p.at || 0,
@@ -90,7 +90,11 @@ async function carClip(p) {
 // buttons past its ends) go through the collection.
 // All (issue #400): every other one too, up to CAR_ALL in all, carrying
 // only its quick starts, since each clip goes to the car with its text.
-const CAR_FOLDERS = 8, CAR_STARRED = 20, CAR_ALL = 60, CAR_AHEAD = 8;
+// The two listened to or read last carry CAR_LONG ahead (2026-12): with
+// the app asleep the car can't get more, and a long drive ran out of the
+// eight at the end of the eighth clip, so the reading just stopped. The
+// app, when it's awake, moves the stretch on as each clip ends.
+const CAR_FOLDERS = 8, CAR_STARRED = 20, CAR_ALL = 60, CAR_AHEAD = 8, CAR_LONG = 40;
 const carTextOk = (p) => p && !p.file && !p.link && !p.preview && !p.note;
 const carOk = (p) => carBookOk(p) || carTextOk(p);
 const carAt = (p) => Math.max(p.readAt || 0, p.folderAt || p.savedAt || 0, (p.listen && p.listen.tAt) || 0);
@@ -102,34 +106,46 @@ function carFolders() {
   const starred = by.filter((f) => folderFav(f.name)).slice(0, CAR_STARRED);
   const recent = by.filter((f) => !starred.includes(f)).slice(0, CAR_FOLDERS);
   const rest = by.filter((f) => !starred.includes(f) && !recent.includes(f)).slice(0, Math.max(0, CAR_ALL - starred.length - recent.length));
+  const lead = by.slice(0, 2);
   return [...starred, ...recent, ...rest].map((f) => {
-    const { all } = f, cont = folderNextIndex(all), whole = !rest.includes(f);
+    const { all } = f, cont = folderNextIndex(all), whole = !rest.includes(f), ahead = lead.includes(f) ? CAR_LONG : CAR_AHEAD;
     // The newest is the highest number (2026-11-27), as on the collection's page.
     const newest = all.length - 1;
+    // Last read, as on the collection's page (2026-12).
+    const last = all.reduce((b, p, k) => ((p.readAt || 0) > ((all[b] && all[b].readAt) || 0) ? k : b), -1);
     const keep = whole ? new Set([0, 1, newest - 1, newest]) : new Set([cont >= 0 ? cont : 0, newest]);
-    for (let k = Math.max(0, cont - 1); whole && cont >= 0 && k < cont + CAR_AHEAD; k++) keep.add(k);
-    return { name: f.name, all, cont, newest, pick: all.filter((p, k) => keep.has(k)), starred: starred.includes(f), recent: recent.includes(f) };
+    if (last >= 0) keep.add(last);
+    for (let k = Math.max(0, cont - 1); whole && cont >= 0 && k < cont + ahead; k++) keep.add(k);
+    return { name: f.name, all, cont, newest, last, pick: all.filter((p, k) => keep.has(k)), starred: starred.includes(f), recent: recent.includes(f) };
   });
 }
-const carSigOf = (p) => carBookOk(p) ? [p.id, p.title, placeOf(p), speedOf(p), p.thumb || ""] : [p.id, p.title, p.at || 0, p.finished ? 1 : 0, p.editedAt || p.savedAt, p.thumb || ""];
+const carSigOf = (p) => carBookOk(p) ? [p.id, p.title, placeOf(p), speedOf(p), p.thumb || "", p.fav ? 1 : 0, p.folderNo]
+  : [p.id, p.title, p.at || 0, p.finished ? 1 : 0, p.editedAt || p.savedAt, p.thumb || "", p.fav ? 1 : 0, p.folderNo];
 
 async function carFolderList(f, list, have) {
   // `at`: each one's place in the whole collection, so Next and Previous
-  // never jump a gap.
-  const items = [], at = [];
+  // never jump a gap; `gone`, the places of ones the car can't play
+  // (too long, or no text), which they go past.
+  const items = [], at = [], nos = [], gone = [];
   for (const p of f.pick) {
     const book = carBookOk(p), id = (book ? "b:" : "c:") + p.id;
     if (!have.has(id)) {
       const got = book ? await carBook(p) : await carClip(p);
-      if (!got) continue;
+      if (!got) { gone.push(f.all.indexOf(p)); continue; }
       got.hide = true;
       (book ? list.books : list.clips).push(got);
       have.add(id);
     }
     items.push(id);
     at.push(f.all.indexOf(p));
+    nos.push(p.folderNo == null ? "" : showNo(p.folderNo));
   }
   if (!items.length) return null;
+  // Shown as the collection's page shows it (2026-12): its sort, and
+  // covers or a list. Next and Previous keep the numbers' order.
+  const rank = new Map(folderShown(f.all, f.name).map((p, k) => [p, k]));
+  const by = (k) => rank.get(f.all[at[k]]) ?? 0;
+  const shown = items.map((_, k) => k).sort((x, y) => by(x) - by(y));
   const idOf = (p) => p && (carBookOk(p) ? "b:" : "c:") + p.id;
   const started = f.all.some((p) => p.readAt || p.finished || (p.at || 0) > 0.02);
   // All read: Start plays it again from its first.
@@ -137,11 +153,13 @@ async function carFolderList(f, list, have) {
   const starts = [];
   const add = (label, id) => { if (id && items.includes(id) && !starts.some((s) => s.id === id)) starts.push({ label, id }); };
   add(started && f.cont >= 0 ? t("Continue") : t("Start"), cont);
+  add(t("Last read"), f.last >= 0 ? idOf(f.all[f.last]) : null);
   add(t("Newest"), newest);
   const series = isSeriesFolder(f.name);
   return {
     name: f.name, by: (series ? t("Series") + " · " : "") + readCount(f.all),
-    cover: shownCover(folderPages(f.name)) || "", items, at, starts,
+    cover: shownCover(folderPages(f.name)) || "", items, at, starts, nos, shown, gone,
+    look: folderLook(f.name) === "covers" ? "grid" : "list",
   };
 }
 
@@ -153,12 +171,13 @@ async function carWrite() {
     const books = locked ? [] : carBooks(), clips = locked ? [] : carClips(), folders = locked ? [] : carFolders();
     const sig = JSON.stringify([locked, load(GO_ON_KEY, false), load(RATE_KEY, 1), load(VOICE_KEY, {}), enginePicks(), load(MIX_KEY, false), aloudVolume(),
       books.map((a) => [a.id, a.title, placeOf(a), speedOf(a), a.thumb || ""]), clips.map((p) => [p.id, p.title, p.at || 0, p.editedAt || p.savedAt, p.thumb || ""]),
-      folders.map((f) => [f.name, f.starred, f.recent, isSeriesFolder(f.name), f.cont, f.newest, f.all.length, f.pick.map(carSigOf)]), i18n.lang]);
+      folders.map((f) => [f.name, f.starred, f.recent, isSeriesFolder(f.name), f.cont, f.newest, f.last, f.all.length, f.pick.map(carSigOf), folderLook(f.name), folderView(f.name)]),
+      books.map((a) => (a.fav ? 1 : 0)), clips.map((p) => (p.fav ? 1 : 0)), i18n.lang]);
     if (sig === carSig) return;
     const list = { locked, goOn: !!load(GO_ON_KEY, false), books: [], clips: [], continue: [], collections: [],
       starred: folders.filter((f) => f.starred).map((f) => f.name), recent: folders.filter((f) => f.recent).map((f) => f.name),
       words: { continue: t("Continue"), books: t("Audiobooks"), clips: t("Up next"), collections: t("Collections/Series"),
-        all: t("All"), allBy: "", starred: t("Starred"), recent: t("Recent"), loading: t("Loading…") } };
+        all: t("All"), allBy: "", starred: t("Starred"), recent: t("Recent"), loading: t("Loading…"), fav: t("Favourite"), unfav: t("Unfavourite") } };
     for (const a of books) list.books.push(await carBook(a));
     for (const p of clips) { const c = await carClip(p); if (c) list.clips.push(c); }
     // The book and the clip last listened to or read, the latest first.
@@ -177,11 +196,17 @@ async function carWrite() {
 }
 const carSoon = (ms = 4000) => { clearTimeout(carTimer); carTimer = setTimeout(() => carWrite().catch(() => {}), ms); };
 
-// What the car played with the app closed.
+// What the car played with the app closed, and what it starred.
 async function carPlaces() {
   if (!CAR.on) return;
-  const got = await CAR.places();
+  const got = await CAR.places(), favs = await CAR.favs();
   let changed = false;
+  for (const [id, w] of Object.entries(favs || {})) {
+    const p = state.pages.find((x) => x.id === id);
+    if (!p || !w || !!p.fav === !!w.fav) continue;
+    if (w.fav) { p.fav = true; p.favAt = w.at || Date.now(); } else { delete p.fav; delete p.favAt; }
+    changed = true;
+  }
   for (const [id, w] of Object.entries(got || {})) {
     const p = state.pages.find((x) => x.id === id);
     if (!p || !w || !w.at) continue;
@@ -208,6 +233,7 @@ async function carPlaces() {
   await C.store.writeIndex(state.pages).catch(() => {});
   if (C.sync.on) syncSoon();
   if (typeof renderLibrary === "function") renderLibrary();
+  if (state.folder && typeof renderFolder === "function") renderFolder();
 }
 
 if (CAR.on) {
@@ -216,4 +242,7 @@ if (CAR.on) {
     else carPlaces().then(() => carSoon(6000)).catch(() => {});
   });
   setTimeout(() => carPlaces().then(() => carSoon(0)).catch(() => {}), 5000);
+  // A clip done or a star set in the car while the app is awake: taken now,
+  // and the car's lists move on with it.
+  CAR.onChange(() => carPlaces().then(() => carSoon(1500)).catch(() => {}));
 }

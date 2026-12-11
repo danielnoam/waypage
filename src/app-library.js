@@ -1846,6 +1846,7 @@ async function setFavourite(list, on) {
   renderLibrary();
   if (state.folder) renderFolder();
   updateWidgets();
+  if (typeof carSoon === "function") carSoon();
 }
 const webCopy = (p) => !p.file && !p.preview && /^https?:/.test(p.url || "");
 const menuRow = (label, onclick, cls) => el("button", { class: "row", type: "button", onclick }, el("span", { class: "row-label" + (cls ? " " + cls : "") }, label));

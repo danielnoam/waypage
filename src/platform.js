@@ -1313,6 +1313,10 @@
     get on() { return !!plugin("Car"); },
     async list(o) { const P = plugin("Car"); if (!P) return false; try { await P.list({ json: JSON.stringify(o) }); return true; } catch (e) { return false; } },
     async places() { const P = plugin("Car"); if (!P) return {}; try { const r = await P.places(); return JSON.parse((r && r.json) || "{}"); } catch (e) { return {}; } },
+    // What the car starred or unstarred: { id: { fav, at } }, taken once.
+    async favs() { const P = plugin("Car"); if (!P || !P.favs) return {}; try { const r = await P.favs(); return JSON.parse((r && r.json) || "{}"); } catch (e) { return {}; } },
+    // A clip finished or a star set in the car, with the app awake.
+    onChange(fn) { const P = plugin("Car"); if (P && P.addListener) P.addListener("changed", fn); },
   };
 
   window.Waypage = window.Waypage || {};
@@ -1366,8 +1370,8 @@
       onSleep(fn) { sleepHeard.add(fn); },
       // parts: [{ uri, offset, length }] in the app; [{ src: async () => url }] elsewhere.
       // chapters: [{ title, part, pos }] for a car's queue; cover: the book's picture.
-      async play({ parts, part = 0, pos = 0, rate = 1, title = "", subtitle = "", key = "", chapters = [], cover = "" }) {
-        if (A()) return A().play({ parts: parts.map((p) => ({ uri: p.uri, offset: p.offset == null ? -1 : p.offset, length: p.length == null ? -1 : p.length })), part, pos: Math.round(pos), rate, title, subtitle, key, chapters, cover });
+      async play({ parts, part = 0, pos = 0, rate = 1, title = "", subtitle = "", key = "", chapters = [], cover = "", fav = false }) {
+        if (A()) return A().play({ parts: parts.map((p) => ({ uri: p.uri, offset: p.offset == null ? -1 : p.offset, length: p.length == null ? -1 : p.length })), part, pos: Math.round(pos), rate, title, subtitle, key, chapters, cover, fav });
         job = { parts, part, rate, key };
         tell({ key, part, pos, dur: 0, state: "loading" });
         await webLoad(part, pos, true);

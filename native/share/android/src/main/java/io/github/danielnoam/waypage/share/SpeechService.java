@@ -53,6 +53,8 @@ public class SpeechService extends Service {
         boolean car;
         int[] blocks;
         int track, tracks;
+        // A favourite, as the app or the car's list had it when it started.
+        boolean fav;
         float rate = 1f;
         // Allow mixing (1.42.0): no audio focus, so other apps play on.
         boolean mix;
@@ -124,6 +126,7 @@ public class SpeechService extends Service {
             if (SLEEP_MORE.equals(action)) sleepMore();
             else if (NEXT_CLIP.equals(action)) clip(1);
             else if (PREV_CLIP.equals(action)) clip(-1);
+            else if (Car.FAV.equals(action) && job != null) { job.fav = Car.toggleFav(SpeechService.this, job.key, job.fav); report(); }
         }
         @Override public void toQueueItem(long id) {}
     };
@@ -644,8 +647,16 @@ public class SpeechService extends Service {
             .setState(!playing ? PlaybackState.STATE_PAUSED : loading ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PLAYING, msFor(charsBefore(index)), playing && !thinking ? 1f : 0f)
             .addCustomAction(new PlaybackState.CustomAction.Builder(PREV_CLIP, "Previous clip", R.drawable.waypage_prev_item).build())
             .addCustomAction(new PlaybackState.CustomAction.Builder(NEXT_CLIP, "Next clip", R.drawable.waypage_next_item).build())
+            .addCustomAction(favAction())
             .addCustomAction(new PlaybackState.CustomAction.Builder(SLEEP_MORE, sleepLabel(), R.drawable.waypage_sleep).build())
             .build();
+    }
+
+    // The star: filled for a favourite, in the app's words.
+    private PlaybackState.CustomAction favAction() {
+        boolean on = job != null && Car.isFav(this, job.key, job.fav);
+        return new PlaybackState.CustomAction.Builder(Car.FAV, on ? Car.word(this, "unfav", "Unfavourite") : Car.word(this, "fav", "Favourite"),
+            on ? R.drawable.waypage_fav_on : R.drawable.waypage_fav).build();
     }
 
     // Speech has no clock until it's spoken, so the place and the length are
