@@ -1613,10 +1613,8 @@ function syncFilesSection() {
     C.platform.knowsConnection ? pickRow({ label: t("Files move on"), get: () => load(FILES_DATA_KEY, "wifi"), set: (v) => { store(FILES_DATA_KEY, v); filesRun(); },
       options: [{ value: "wifi", label: t("Wi-Fi only"), note: t("Uploads and downloads wait for Wi-Fi") },
         { value: "any", label: t("Any connection"), note: t("Uses mobile data too") }] }) : null,
-    el("div", { class: "row" }, el("span", { class: "choice-text" },
-      el("span", { class: "choice-label" }, t("On GitHub")),
-      el("span", { class: "choice-note" }, s ? t("Sending {title}, {done} of {total}", { title: s.title, done: formatSize(s.done), total: formatSize(s.total) })
-        : list.length ? tn(list.length, "1 file, {size}", "{n} files, {size}", { size: formatSize(total) }) : t("Nothing yet")))));
+    navRow(t("On GitHub"), s ? t("Sending {title}, {done} of {total}", { title: s.title, done: formatSize(s.done), total: formatSize(s.total) })
+      : list.length ? tn(list.length, "1 file, {size}", "{n} files, {size}", { size: formatSize(total) }) : t("Nothing yet"), () => openSection("syncFiles", false, true)));
   return section(t("Files"), t("Books, PDFs and comics you read from outside go up to your {repo} repo, so your other devices can open them too. Another device downloads one when you open it. A file is never deleted from GitHub because it's missing on a device: only Delete everywhere, in a file's menu, does that. Audiobooks, Kiwix packs and watched folders never sync, and a file can be up to 2 GB.", { repo: C.sync.account.split("/")[1] || "waypage-data" }),
     el("div", { class: "group" }, ...rows.filter(Boolean)),
     fileSync.error && on ? el("p", { class: "footnote warn" }, fileSync.error) : null);
@@ -1690,7 +1688,7 @@ async function fileGet(e, open) {
   fileSync.gets.set(e.fp, got);
   renderLibrary();
   try {
-    const cached = await C.sync.getFile(e.fp, (done, total) => { got.done = done; got.total = total > 0 ? total : e.size; renderLibraryLater(); });
+    const cached = await C.sync.getFile(e.fp, (done, total) => { got.done = done; got.total = total > 0 ? total : e.size; renderLibraryLater(); if (state.section === "syncFiles") renderSection(); });
     const ref = await C.platform.keepMade(cached, e.name || e.fp + "." + (e.ext || "bin"), "app");
     if (!ref) throw new Error(t("Couldn't keep the file."));
     const file = await C.platform.files.blob(ref, e.size);
@@ -1711,6 +1709,7 @@ async function fileGet(e, open) {
     return false;
   } finally {
     fileSync.gets.delete(e.fp);
+    if (state.section === "syncFiles") renderSection();
     renderLibrary();
     if (sideShown()) renderSide();
   }
@@ -1771,4 +1770,39 @@ async function deleteAwayEverywhere(e) {
   renderLibrary();
   if (sideShown()) renderSide();
   toast(t("Deleted everywhere"));
+}
+// Every synced file in one list (2026-12, Daniel's ask): which are on
+// this device, which wait to go up, and Delete everywhere for each.
+function syncFilesSections() {
+  if (!filesOn()) return [section(null, null, el("p", { class: "footnote" }, t("Turn on Sync files to see them here.")))];
+  const here = new Map(state.pages.filter((p) => p.link && p.file && p.file.fp && !p.note).map((p) => [p.file.fp, p]));
+  const all = Object.entries(C.sync.files.files).map(([fp, e]) => ({ ...e, fp })).sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
+  const waiting = filesToSend();
+  const s = fileSync.sending;
+  const kind = (e) => (e.ext || "").toUpperCase();
+  const row = (e) => {
+    const p = here.get(e.fp), g = fileSync.gets.get(e.fp);
+    const note = g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
+      : [kind(e), formatSize(e.size), p ? t("On this device") : t("Not on this device")].filter(Boolean).join(" · ");
+    return el("div", { class: "row file-row" },
+      el("button", { class: "choice-text file-open", type: "button", onclick: () => { if (p) { closeSettings(); openPage(p.id); } else fileGet(e, true).then(() => { if (state.section === "syncFiles") renderSection(); }); } },
+        el("span", { class: "choice-label", dir: "auto" }, e.title || e.name), el("span", { class: "choice-note" }, note)),
+      el("button", { class: "card-retry warn", type: "button", onclick: () => deleteListedEverywhere(e, p) }, t("Delete")));
+  };
+  const sending = (p) => el("div", { class: "row" }, el("span", { class: "choice-text" },
+    el("span", { class: "choice-label", dir: "auto" }, p.title),
+    el("span", { class: "choice-note" }, s && s.title === p.title ? t("Sending, {done} of {total}", { done: formatSize(s.done), total: formatSize(s.total) })
+      : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync"))));
+  const total = all.reduce((n, e) => n + e.size, 0);
+  return [
+    waiting.length ? section(t("Going up"), null, el("div", { class: "group" }, ...waiting.map(sending))) : null,
+    section(all.length ? tn(all.length, "1 file on GitHub, {size}", "{n} files on GitHub, {size}", { size: formatSize(total) }) : t("On GitHub"), null,
+      all.length ? el("div", { class: "group" }, ...all.map(row)) : el("p", { class: "footnote" }, t("Nothing yet"))),
+    fileSync.error ? el("p", { class: "footnote warn" }, fileSync.error) : null,
+  ].filter(Boolean);
+}
+async function deleteListedEverywhere(e, p) {
+  if (p) { await deleteFileEverywhere(p, "keys"); renderSection(); return; }
+  await deleteAwayEverywhere(e);
+  renderSection();
 }

@@ -1,6 +1,15 @@
 // Hebrew. Keys are the English text; a missing key shows in English.
 // Plurals: one, two (optional), other. Keep {placeholders} and edge spaces.
 Keel.i18n.strings("he", {
+  "Going up": "בדרך למעלה",
+  "Not on this device": "לא במכשיר הזה",
+  "On this device": "במכשיר הזה",
+  "Sending, {done} of {total}": "נשלח, {done} מתוך {total}",
+  "Synced files": "קבצים מסונכרנים",
+  "Turn on Sync files to see them here.": "כדי לראות אותם כאן, צריך להפעיל סנכרון קבצים.",
+  "Waits for Wi-Fi": "מחכה ל-Wi-Fi",
+  "Waits for the next sync": "מחכה לסנכרון הבא",
+  "{n} files on GitHub, {size}": { one: "קובץ אחד ב-GitHub, {size}", other: "{n} קבצים ב-GitHub, {size}" },
   "Any connection": "כל חיבור",
   "Books, PDFs and comics": "ספרים, קובצי PDF וקומיקס",
   "Books, PDFs and comics you read from outside go up as you add them.": "ספרים, קובצי PDF וקומיקס שנקראים מבחוץ עולים כשמוסיפים אותם.",
