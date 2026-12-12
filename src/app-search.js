@@ -305,6 +305,50 @@ function scrollHints(m) {
   m.addEventListener("scroll", paint, { passive: true });
   paint();
 }
+// A sideways row (feed, newsletter and tag chips, collections, covers)
+// hides its scroll bar, so a mouse had no way along it (2026-12, Daniel).
+// With a mouse the wheel moves it sideways and a drag pulls it; at its
+// end the wheel goes back to the page. Touch is left as it was.
+const SIDE_ROWS = ".filters, .lib-tags, .folder-strip, .dz-covers, .cover-grid, .seg.scroll";
+const sideRoom = (s) => s.scrollWidth - s.clientWidth;
+document.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  const s = e.target.closest && e.target.closest(SIDE_ROWS);
+  if (!s || sideRoom(s) < 2) return;
+  const rtl = getComputedStyle(s).direction === "rtl";
+  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? s.clientWidth : 1);
+  const at = Math.abs(s.scrollLeft);
+  if ((dy < 0 && at <= 0) || (dy > 0 && at >= sideRoom(s) - 1)) return;
+  e.preventDefault();
+  s.scrollBy({ left: rtl ? -dy : dy });
+}, { passive: false });
+let sideDrag = null;
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" || e.button !== 0) return;
+  const s = e.target.closest(SIDE_ROWS);
+  if (s && sideRoom(s) > 1) sideDrag = { s, x: e.clientX, left: s.scrollLeft, on: false };
+});
+document.addEventListener("pointermove", (e) => {
+  const d = sideDrag;
+  if (!d) return;
+  if (!(e.buttons & 1)) { sideDrag = null; return; }
+  const dx = e.clientX - d.x;
+  if (!d.on && Math.abs(dx) < 6) return;
+  if (!d.on) { d.on = true; d.s.classList.add("side-dragging"); }
+  d.s.scrollLeft = d.left - dx;
+});
+document.addEventListener("pointerup", () => {
+  const d = sideDrag;
+  sideDrag = null;
+  if (!d || !d.on) return;
+  d.s.classList.remove("side-dragging");
+  // The button let go at the end of a drag isn't a tap on it.
+  const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+  addEventListener("click", eat, { capture: true, once: true });
+  setTimeout(() => removeEventListener("click", eat, true));
+});
+// A cover's picture would start the browser's own drag instead.
+document.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest(SIDE_ROWS) && !e.target.closest("[draggable=true]")) e.preventDefault(); });
 function dropdown(o) {
   let value = o.value;
   const face = el("span", { class: "dropdown-face" });
