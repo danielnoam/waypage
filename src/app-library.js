@@ -3700,7 +3700,7 @@ function watchGroup() {
   const list = watches();
   const count = (w) => state.pages.filter((p) => p.watched === w.tree).length;
   const rows = list.map((w) => el("div", { class: "row watch-row" },
-    el("span", { class: "row-label" }, w.name),
+    el("span", { class: "row-label" }, inDrive(w) ? svgDrive() : null, w.name),
     el("span", { class: "row-value" }, w.lost ? t("Can't open it") : count(w) === 1 ? t("1 file") : t("{w} files", { w: count(w) })),
     el("button", { class: "row-x row-refresh" + (watching ? " looking" : ""), type: "button", ...(watching ? { disabled: "" } : {}), "aria-label": t("Look in {name} now", { name: w.name }), title: t("Look now"), onclick: () => lookInFolder(true, w) },
       el("span", { class: "visually-hidden" }, t("Look now")),
@@ -3756,6 +3756,9 @@ function watchIntoPick(w) {
       else renderSection();
     } });
 }
+// A folder picked through the Google Drive app (2026-12, Daniel's ask).
+const inDrive = (w) => /^content:\/\/com\.google\.android\.apps\.docs\./.test(w.tree || "");
+const svgDrive = () => { const s = el("span", { class: "watch-drive", role: "img", "aria-label": t("In Google Drive"), title: t("In Google Drive") }); s.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8.2 3h7.6l6.2 11-3.8 6.5H5.8L2 14z"></path><path d="M8.2 3l6.3 11H22M2 14h12.5M5.8 20.5 12 9.5"></path></svg>'; return s; };
 const svgRefresh = () => { const s = el("span", { class: "row-x-icon", "aria-hidden": "true" }); s.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"></path><path d="M20 4v5h-5"></path></svg>'; return s; };
 const svgBin = () => { const s = el("span", { class: "row-x-icon", "aria-hidden": "true" }); s.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS.remove + "</svg>"; return s; };
 const svgX = () => { const s = el("span", { class: "row-x-icon", "aria-hidden": "true" }); s.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>'; return s; };

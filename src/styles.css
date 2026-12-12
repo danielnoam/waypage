@@ -609,6 +609,7 @@ html.native .screen-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top
 .row-value { flex-shrink: 0; color: var(--muted); font-size: var(--fs-meta); }
 /* A row with a Stop (×) at its end: the watched folders (1.4.0). */
 .watch-row { padding-inline-end: 0; }
+.watch-drive { display: inline-flex; vertical-align: -3px; margin-inline-end: 8px; color: var(--muted); }
 .row-x { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-inline-start: var(--s-1); border: 0; border-radius: var(--r-full); background: none; color: var(--muted); }
 .row-x:hover { color: var(--ink); background: var(--press); }
 .row-refresh.looking .row-x-icon { display: inline-flex; animation: spin 0.8s linear infinite; }
