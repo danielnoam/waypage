@@ -1581,7 +1581,7 @@ const filesWait = () => load(FILES_DATA_KEY, "wifi") === "wifi" && C.platform.me
 // This device's files that can go up and aren't on GitHub yet.
 function filesToSend() {
   const known = C.sync.files, seen = new Set();
-  return state.pages.filter((p) => C.sync.fileSyncable(p) && !known.files[p.file.fp] && !known.gone[p.file.fp] && !seen.has(p.file.fp) && seen.add(p.file.fp));
+  return state.pages.filter((p) => C.sync.fileSyncable(p) && !known.files[p.file.fp] && !(known.gone[p.file.fp] >= (p.savedAt || 0)) && !seen.has(p.file.fp) && seen.add(p.file.fp));
 }
 // Files on GitHub that no entry here has.
 function filesAway() {
@@ -1749,7 +1749,7 @@ async function filesDropGone() {
   if (state.folder) renderFolder();
 }
 async function deleteFileEverywhere(p, where) {
-  if (where !== "keys" && !confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: p.title }))) return;
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: p.title }))) return;
   try { await C.sync.goneFile(p.file.fp); }
   catch (e) { toast((e && e.message) || t("Couldn't reach GitHub. Try again.")); return; }
   forgetWatched([p]);
@@ -1762,30 +1762,6 @@ async function deleteFileEverywhere(p, where) {
   renderLibrary();
   if (state.folder) renderFolder();
   toast(t("Deleted everywhere"));
-}
-// Removing a file that's on GitHub asks which (2026-12, Daniel's test):
-// only here, where it stays on GitHub to download again, or everywhere.
-let fileRemoving = null;
-MENUS.fileRemove = { label: t("Remove from Waypage"), build: () => fileRemoveSheet() };
-function askFileRemove(p) {
-  fileRemoving = p;
-  openMenu("fileRemove");
-}
-function fileRemoveSheet() {
-  const p = fileRemoving;
-  if (!p) return el("div");
-  const row = (label, note, cls, onclick) => el("button", { class: "row", type: "button", onclick },
-    el("span", { class: "choice-text" }, el("span", { class: "choice-label" + (cls ? " " + cls : "") }, label), el("span", { class: "choice-note" }, note)));
-  const after = async () => { if (state.open === p) history.back(); };
-  return el("div", { class: "page-controls" },
-    el("div", { class: "menu-head" },
-      el("p", { class: "menu-title", dir: "auto" }, p.title),
-      el("p", { class: "meta" }, [(p.file.ext || "").toUpperCase(), formatSize(p.file.size || 0), t("On GitHub")].filter(Boolean).join(" · "))),
-    el("div", { class: "group" },
-      row(t("Remove from this device"), p.file.got ? t("Frees {size} here. It stays on GitHub, to download again from Files.", { size: formatSize(p.file.size || 0) })
-        : t("The file itself stays where it is, and on GitHub to download again from Files."), "", async () => { await back(); await deletePage(p, "keys", true); after(); }),
-      row(t("Delete everywhere"), t("From GitHub and every device that downloaded it. A copy you added yourself on a device stays there."), "warn",
-        async () => { await back(); await deleteFileEverywhere(p, "keys"); after(); })));
 }
 // Delete everywhere from an On GitHub card: nothing here to remove.
 async function deleteAwayEverywhere(e) {

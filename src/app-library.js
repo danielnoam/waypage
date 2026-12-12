@@ -2078,14 +2078,8 @@ function releaseLinks(list) {
   for (const x of state.pages) if (!list.includes(x)) links.delete(x.link);
   for (const l of links) C.platform.files.release(l);
 }
-async function deletePage(p, where, asked) {
-  // A file that's on GitHub (2026-12): only here, or everywhere.
-  if (!asked && where !== "reader" && fileOnGitHub(p)) {
-    if (where !== "keys") await back();
-    askFileRemove(p);
-    return;
-  }
-  if (!asked && !confirm(p.link ? t("Remove “{title}” from Waypage? {linkedStays}", { title: p.title, linkedStays: linkedStays([p]) })
+async function deletePage(p, where) {
+  if (!confirm(p.link ? t("Remove “{title}” from Waypage? {linkedStays}", { title: p.title, linkedStays: linkedStays([p]) })
     : t("Delete “{title}” from {HERE}?{alsoSynced}", { title: p.title, HERE: HERE, alsoSynced: alsoSynced() }))) return;
   forgetWatched([p]);
   noteGone([p]);

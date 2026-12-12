@@ -2233,7 +2233,8 @@
     const N = fileNative();
     if (!cfg || !N || !fileSyncable(p)) return null;
     const fp = p.file.fp, known = filesKnown();
-    if (known.files[fp] || known.gone[fp]) return null;
+    // Deleted everywhere before this copy was added: not sent again.
+    if (known.files[fp] || known.gone[fp] >= (p.savedAt || 0)) return null;
     const id = await fileRelease();
     const ext = (str(p.file.ext, 12) || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
     const name = fp + "." + ext;
@@ -2253,7 +2254,7 @@
       if (heard && heard.remove) heard.remove();
     }
     const entry = { name: str(p.file.name, 200) || name, title: str(p.title, 300), kind: str(p.file.kind, 12), ext, size: p.file.size, asset: Number(asset.id), at: Date.now() };
-    return editFiles((doc) => { if (!doc.gone[fp]) doc.files[fp] = entry; }, "File: " + (p.title || name).slice(0, 60));
+    return editFiles((doc) => { if (!(doc.gone[fp] >= (p.savedAt || 0))) { delete doc.gone[fp]; doc.files[fp] = entry; } }, "File: " + (p.title || name).slice(0, 60));
   }
   async function findAsset(id, name) {
     for (let page = 1; page < 12; page++) {
