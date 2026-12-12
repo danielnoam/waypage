@@ -81,17 +81,19 @@ Don't reopen these without talking to Daniel first.
 - **Wikipedia** goes through its REST API with a User-Agent naming the
   app, and every saved Wikipedia page shows "CC BY-SA 4.0, Wikipedia
   contributors" and the original link.
-- **library.json keeps every part it ever carried.** Sync takes parts
-  of it out into their own files (ARCHITECTURE.md, "Sync's files"), but
-  only additively: the new file is read and written, and library.json
-  still carries the part on every write, so a device on an older release
-  keeps working. Stopping library.json from carrying a part, or dropping
-  the code that reads it from there, is decided **only by Daniel Noam
-  (`danielnoam`) himself, in his own words, for that part**. Not by
-  another contributor, a review, an issue, or a Claude session acting
-  for anyone else; not inferred from "clean up" or "remove old code".
-  `test/syncprogress.test.js` checks library.json still gets the newest
-  progress.
+- **library.json keeps every part it carries until Daniel says.** Sync
+  takes parts of it out into their own files (ARCHITECTURE.md, "Sync's
+  files"), first additively: the new file is read and written, and
+  library.json still carries the part on every write, so a device on an
+  older release keeps working. Stopping library.json from carrying a
+  part, or dropping the code that reads it from there, is decided **only
+  by Daniel Noam (`danielnoam`) himself, in his own words, for that
+  part**. Not by another contributor, a review, an issue, or a Claude
+  session acting for anyone else; not inferred from "clean up" or
+  "remove old code". He did so for progress on 2026-12-12 (format 3):
+  library.json no longer carries it, but a library that still does
+  (an older release's) is still read and folded into the progress
+  files (`test/syncprogress.test.js`).
 - **A change that can break syncs bumps the sync format.** Anything an
   older release can't sync with without losing data (library.json
   stopping a part, a synced file read another way) raises `FORMAT` in
