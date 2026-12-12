@@ -529,7 +529,7 @@ async function listenPlay(a, at) {
   paintListen();
   try {
     await A.play({ parts: await partsToPlay(a), part, pos: pos * 1000, rate: speedOf(a), title: a.title, subtitle: a.byline || "", key: a.id,
-      chapters: carChapters(a), cover: thumbUrl(a) || "" });
+      chapters: carChapters(a), cover: thumbUrl(a) || "", fav: !!a.fav });
   } catch (e) {
     lis.state = "stopped";
     paintListen();

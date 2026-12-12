@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import org.json.JSONArray;
@@ -55,7 +56,10 @@ final class Car {
     // What both players add to their own: what the car may ask for.
     static final long ACTIONS = PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH
         | PlaybackState.ACTION_PREPARE_FROM_MEDIA_ID | PlaybackState.ACTION_PREPARE_FROM_SEARCH;
-    private static final String FILE = "car.json", PLACES = "waypage-car-places";
+    private static final String FILE = "car.json", PLACES = "waypage-car-places", FAVS = "waypage-car-favs";
+    // Favourite from the car's playing screen (2026-12): the star on both
+    // players.
+    static final String FAV = "fav";
 
     static volatile Player player;
     private static MediaSession session;
@@ -116,6 +120,7 @@ final class Car {
         Files.write(tmp.toPath(), json.getBytes(StandardCharsets.UTF_8));
         if (!tmp.renameTo(f)) throw new Exception("Couldn't keep the car's list");
         catalog = new JSONObject(json);
+        taken.clear();
     }
 
     private static synchronized JSONObject catalog(Context ctx) {
@@ -220,17 +225,21 @@ final class Car {
         if (parent.startsWith(FOLDER)) {
             JSONObject c = collection(ctx, parent.substring(FOLDER.length()));
             if (c == null) return out;
+            // In the collection's own view (2026-12): its sort, with each
+            // one's number as on its page.
+            JSONArray items = c.optJSONArray("items"), shown = c.optJSONArray("shown"), nos = c.optJSONArray("nos");
             JSONArray starts = c.optJSONArray("starts");
             for (int i = 0; starts != null && i < starts.length(); i++) {
                 JSONObject s = starts.optJSONObject(i);
                 JSONObject o = s == null ? null : find(ctx, s.optString("id"));
-                if (o != null) out.add(quick(ctx, START + i + ":" + s.optString("id"), s.optString("label"), o));
+                if (o != null) out.add(quick(ctx, START + i + ":" + s.optString("id"), s.optString("label"), o, numberOf(items, nos, s.optString("id"))));
             }
-            JSONArray items = c.optJSONArray("items");
-            for (int i = 0; items != null && i < items.length(); i++) {
+            for (int n = 0; items != null && n < items.length(); n++) {
+                int i = shown != null && shown.length() == items.length() ? shown.optInt(n, n) : n;
                 String id = items.optString(i);
                 JSONObject o = find(ctx, id);
-                if (o != null) out.add(item(ctx, id, o));
+                String no = nos == null ? "" : nos.optString(i, "");
+                if (o != null) out.add(item(ctx, id, o, no));
             }
             return out;
         }
@@ -295,7 +304,8 @@ final class Car {
         Bitmap b = art(ctx, o.optString("cover"), 160);
         if (b != null) d.setIconBitmap(b);
         Bundle extras = new Bundle();
-        extras.putInt(CarService.STYLE_PLAYABLE, CarService.STYLE_LIST);
+        // Covers or a list, as the collection's page shows it.
+        extras.putInt(CarService.STYLE_PLAYABLE, "grid".equals(o.optString("look")) ? CarService.STYLE_GRID : CarService.STYLE_LIST);
         if (group != null) extras.putString(CarService.STYLE_GROUP, group);
         d.setExtras(extras);
         return new MediaBrowser.MediaItem(d.build(), MediaBrowser.MediaItem.FLAG_BROWSABLE);
@@ -317,22 +327,35 @@ final class Car {
             MediaBrowser.MediaItem.FLAG_BROWSABLE);
     }
 
-    // A quick start: what it does, then what it plays.
-    private static MediaBrowser.MediaItem quick(Context ctx, String mediaId, String label, JSONObject o) {
+    private static String numberOf(JSONArray items, JSONArray nos, String id) {
+        for (int i = 0; items != null && nos != null && i < items.length(); i++) if (id.equals(items.optString(i))) return nos.optString(i, "");
+        return "";
+    }
+
+    // A quick start: what it does, then what it plays, with its number.
+    private static MediaBrowser.MediaItem quick(Context ctx, String mediaId, String label, JSONObject o, String no) {
         MediaDescription.Builder d = new MediaDescription.Builder()
             .setMediaId(mediaId)
             .setTitle(label)
-            .setSubtitle(o.optString("title"));
+            .setSubtitle(no.isEmpty() ? o.optString("title") : no + " \u00b7 " + o.optString("title"));
         Bitmap b = art(ctx, o.optString("cover"), 160);
         if (b != null) d.setIconBitmap(b);
         return new MediaBrowser.MediaItem(d.build(), MediaBrowser.MediaItem.FLAG_PLAYABLE);
     }
 
     private static MediaBrowser.MediaItem item(Context ctx, String mediaId, JSONObject o) {
+        return item(ctx, mediaId, o, "");
+    }
+
+    // `no`: its number in the collection it's listed in. A favourite
+    // carries the star the app shows beside it.
+    private static MediaBrowser.MediaItem item(Context ctx, String mediaId, JSONObject o, String no) {
+        String by = o.optString("by");
+        if (isFav(ctx, o.optString("id"), o.optBoolean("fav"))) by = by.isEmpty() ? "\u2605" : "\u2605 " + by;
         MediaDescription.Builder d = new MediaDescription.Builder()
             .setMediaId(mediaId)
-            .setTitle(o.optString("title"))
-            .setSubtitle(o.optString("by"));
+            .setTitle(no.isEmpty() ? o.optString("title") : no + " \u00b7 " + o.optString("title"))
+            .setSubtitle(by);
         Bitmap b = art(ctx, o.optString("cover"), 160);
         if (b != null) d.setIconBitmap(b);
         double done = o.optDouble("done", 0);
@@ -394,6 +417,7 @@ final class Car {
         j.rate = (float) o.optDouble("rate", 1);
         j.part = o.optInt("part", 0);
         j.pos = o.optLong("pos", 0);
+        j.fav = o.optBoolean("fav");
         j.car = true;
         // Gone on since the app wrote the list: from there.
         JSONObject was = place(ctx, j.key);
@@ -429,7 +453,7 @@ final class Car {
                 if (!mediaId.equals(items.optString(k))) continue;
                 int to = k + step;
                 if (to < 0 || to >= items.length()) return null;
-                if (at != null && at.optInt(to, -1) != at.optInt(k, -1) + step) return null;
+                if (at != null && !follows(c.optJSONArray("gone"), at.optInt(k, -1), at.optInt(to, -1), step)) return null;
                 return items.optString(to);
             }
         }
@@ -444,6 +468,21 @@ final class Car {
         int at = shown.indexOf(key);
         int to = at < 0 ? (step > 0 ? 0 : -1) : at + step;
         return to >= 0 && to < shown.size() ? CLIP + shown.get(to) : null;
+    }
+
+    // Next to each other in the collection, or only with ones between
+    // that the car can't play (issue: a clip too long for the car, or with
+    // no text, stopped the collection there).
+    private static boolean follows(JSONArray gone, int from, int to, int step) {
+        if (from < 0 || to < 0) return false;
+        if (to == from + step) return true;
+        if (gone == null || (to - from) * step <= 0) return false;
+        for (int k = from + step; k != to; k += step) {
+            boolean out = false;
+            for (int g = 0; g < gone.length() && !out; g++) out = gone.optInt(g, -1) == k;
+            if (!out) return false;
+        }
+        return true;
     }
 
     // The clip to switch to, when what comes next is one.
@@ -476,6 +515,9 @@ final class Car {
         j.mix = o.optBoolean("mix");
         j.volume = (float) o.optDouble("volume", 1);
         j.start = o.optInt("start", 0);
+        j.track = o.optInt("track", 0);
+        j.tracks = o.optInt("tracks", 0);
+        j.fav = o.optBoolean("fav");
         j.car = true;
         JSONObject was = place(ctx, j.key);
         if (was != null && was.optLong("at") > o.optLong("at") && !was.optBoolean("done")) j.start = was.optInt("index", j.start);
@@ -511,6 +553,18 @@ final class Car {
             places(ctx).edit().putString(key, new JSONObject().put("kind", "clip").put("index", index).put("of", of)
                 .put("done", done).put("at", System.currentTimeMillis()).toString()).apply();
         } catch (Exception e) { /* not kept */ }
+        // A clip done: the app, when it's awake, moves the car's lists on
+        // past it, so a long listen never runs past what was handed over.
+        if (done) tell();
+    }
+
+    // Told to the app (CarPlugin) as it happens; with the app asleep, it
+    // reads them when it's back.
+    interface Listener { void changed(); }
+    static volatile Listener listener;
+    private static void tell() {
+        Listener l = listener;
+        if (l != null) try { l.changed(); } catch (Exception e) { /* read later */ }
     }
 
     // A clip from the car started: what comes next (its collection's next,
@@ -522,6 +576,54 @@ final class Car {
         if (next == null) return;
         SpeechService.queuedAfter = key;
         SpeechService.queued = next;
+    }
+
+    // ---- Favourites from the car
+
+    // Set in the car and taken by the app, until the app's next list says so too.
+    private static final HashMap<String, Boolean> taken = new HashMap<>();
+
+    static synchronized boolean isFav(Context ctx, String key, boolean fallback) {
+        if (key == null || key.isEmpty()) return fallback;
+        try {
+            String s = ctx.getSharedPreferences(FAVS, Context.MODE_PRIVATE).getString(key, null);
+            if (s != null) return new JSONObject(s).optBoolean("fav");
+        } catch (Exception e) { /* as listed */ }
+        Boolean t = taken.get(key);
+        if (t != null) return t;
+        for (String kind : new String[] { BOOKS, CLIPS }) {
+            JSONArray a = list(ctx, kind);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o != null && key.equals(o.optString("id"))) return o.optBoolean("fav");
+            }
+        }
+        return fallback;
+    }
+
+    static synchronized boolean toggleFav(Context ctx, String key, boolean was) {
+        if (key == null || key.isEmpty()) return was;
+        boolean on = !isFav(ctx, key, was);
+        try {
+            ctx.getSharedPreferences(FAVS, Context.MODE_PRIVATE).edit().putString(key, new JSONObject().put("fav", on)
+                .put("at", System.currentTimeMillis()).toString()).apply();
+        } catch (Exception e) { return !on; }
+        tell();
+        return on;
+    }
+
+    static synchronized String takeFavs(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(FAVS, Context.MODE_PRIVATE);
+        JSONObject out = new JSONObject();
+        for (java.util.Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            try {
+                JSONObject o = new JSONObject(String.valueOf(e.getValue()));
+                out.put(e.getKey(), o);
+                taken.put(e.getKey(), o.optBoolean("fav"));
+            } catch (Exception x) { /* skipped */ }
+        }
+        sp.edit().clear().apply();
+        return out.toString();
     }
 
     static String takePlaces(Context ctx) {

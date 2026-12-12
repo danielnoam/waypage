@@ -1197,8 +1197,17 @@ parts, chapters and place, and the 10 latest unfinished clips with their
 text already cut into Narrate's pieces, voice, engine and speed, and
 the 8 collections or series read or added to last, in their order, with
 quick starts and only some of their clips (the first two, the newest,
-and from just before where it was left to 8 after; `at` gives each
-one's place, so Next never jumps a gap). Those carried only for a
+the last read, and from just before where it was left to 8 after, 40
+for the two listened to or read last; `at` gives each one's place, so
+Next never jumps a gap, except over `gone`, ones the car can't play).
+With the app asleep that stretch is all the car has: when it ran out
+the reading just stopped (fixed 2026-12 by the longer stretch, and by
+CarPlugin's "changed" event, which lets an awake app take the places
+and write the list again as each clip ends). Each collection also
+carries its numbers (`nos`), its page's sort (`shown`, for showing only;
+Next keeps the numbers' order) and its look (`grid` or `list`). The star
+on both players' screens (`Car.FAV`) keeps what the car set in its own
+SharedPreferences until the app takes it (`favs`). Those carried only for a
 collection are marked `hide` and stay off the Audiobooks and Up next
 tabs. The car's words come in the app's language (`words`). A job
 the car started is marked `car`; where it got to goes into

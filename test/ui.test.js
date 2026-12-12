@@ -8020,21 +8020,56 @@ c("bk1", { at: 0.01 })]);
           const c = { id: "car" + i, url: "", title: "Part " + i, site: "", savedAt: i, minutes: 1, mode: "full", at: i <= 4 ? 1 : 0, finished: i <= 4, readAt: i <= 4 ? 100 + i : 0, folder: "Serial", folderAt: i };
           all.push(c);
         }
+        // Two read since: Serial isn't one of the two that carry more.
+        for (const n of ["Later", "Latest"]) all.push({ id: "car" + n, url: "", title: n, site: "", savedAt: 1, minutes: 1, mode: "full", readAt: n === "Later" ? 500 : 600, folder: n, folderAt: 1 });
         await S.writeIndex(all);
         for (const c of all) await S.writePage(c.id, "<!doctype html><html><body><p>The " + c.title + " goes on a while.</p><p>And then it ends.</p></body></html>", c);
       });
       await q.reload();
       await q.waitForSelector("#saveUrl");
-      await until(q, () => state.pages.length === 20);
+      await until(q, () => state.pages.length === 22);
       const got = await q.evaluate(async () => {
         const list = { books: [], clips: [] };
-        const c = await carFolderList(carFolders()[0], list, new Set());
+        const c = await carFolderList(carFolders().find((f) => f.name === "Serial"), list, new Set());
         return { c, hidden: list.clips.every((x) => x.hide && x.items.length === 2) };
       });
-      assert.deepStrictEqual(got.c.starts.map((x) => [x.label, x.id]), [["Continue", "c:car5"], ["Newest", "c:car20"]]);
+      assert.deepStrictEqual(got.c.starts.map((x) => [x.label, x.id]), [["Continue", "c:car5"], ["Last read", "c:car4"], ["Newest", "c:car20"]]);
       assert.deepStrictEqual(got.c.at, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19]);
       assert.strictEqual(got.c.items[got.c.at.indexOf(3)], "c:car4");
       assert.ok(got.hidden);
+      assert.deepStrictEqual(got.c.nos, got.c.at.map((k) => String(k + 1)));
+      assert.strictEqual(got.c.look, "covers" === (await q.evaluate(() => folderLook("Serial"))) ? "grid" : "list");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+    await test("the car's collection listened to last carries 40 ahead, goes past a clip it can't play, and shows the page's sort and numbers (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store, all = [];
+        for (let i = 1; i <= 60; i++) all.push({ id: "lc" + i, url: "", title: "Part " + i, site: "", savedAt: i, minutes: 1, mode: "full", at: i <= 2 ? 1 : 0, finished: i <= 2, readAt: i <= 2 ? 100 + i : 0, folder: "Long", folderAt: i, folderNo: i + 10, fav: i === 4 });
+        await S.writeIndex(all);
+        // Part 5 has no text the car can read.
+        for (const c of all) await S.writePage(c.id, c.id === "lc5" ? "<!doctype html><html><body></body></html>" : "<!doctype html><html><body><p>The " + c.title + " goes on.</p></body></html>", c);
+        localStorage.setItem("waypage.collectionSort", JSON.stringify({ Long: { how: "number", back: true } }));
+        localStorage.setItem("waypage.collectionLook", JSON.stringify({ Long: "list" }));
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await until(q, () => state.pages.length === 60);
+      const got = await q.evaluate(async () => {
+        const list = { books: [], clips: [] };
+        const c = await carFolderList(carFolders()[0], list, new Set());
+        return { c, four: list.clips.find((x) => x.id === "lc4"), info: mediaInfo(state.pages.find((p) => p.id === "lc7")) };
+      });
+      // Continue is Part 3 (index 2): from index 1 up to 41, then the newest two.
+      assert.deepStrictEqual(got.c.at, [0, 1, 2, 3, ...Array.from({ length: 36 }, (_, k) => k + 5), 41, 58, 59]);
+      assert.deepStrictEqual(got.c.gone, [4]);
+      assert.strictEqual(got.c.look, "list");
+      assert.strictEqual(got.c.nos[0], "11");
+      // Newest first, as the page is sorted.
+      assert.deepStrictEqual(got.c.shown.slice(0, 3).map((k) => got.c.items[k]), ["c:lc60", "c:lc59", "c:lc42"]);
+      assert.strictEqual(got.four.fav, true);
+      assert.deepStrictEqual([got.info.track, got.info.tracks, got.info.fav], [17, 70, false]);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
