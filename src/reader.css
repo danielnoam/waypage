@@ -385,3 +385,27 @@ html.co-paged.co-pics .co-next { flex: none; box-sizing: border-box; width: var(
 .co-flt { font-size: 0; }
 .co-stars .co-flt::after { content: attr(data-stars); font-size: var(--reader-fs, var(--fs-body)); }
 .co-flt-cut { display: none !important; }
+/* A cut collapses into a ⋯ sign where it starts (2026-12): tapping it
+   opens what it hides, in the muted colour so it still reads as filtered,
+   and tapping again closes it. The dots are CSS: the button has no text,
+   so no offset moves. A whole block cut keeps only its sign. */
+.co-flt-sign {
+  position: relative; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 22px; min-width: 34px; margin: 0 6px 0 4px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  color: var(--muted); font: 600 var(--fs-label)/1 var(--sans);
+  vertical-align: middle; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.co-flt-sign::before { content: "\22EF"; }
+/* A 44 px target around the small pill. */
+.co-flt-sign::after { content: ""; position: absolute; inset: -11px -5px; }
+.co-flt-sign.co-flt-open { color: var(--accent); border-color: var(--accent); }
+.co-flt-whole > .co-flt-sign:first-child { margin-inline-start: 0; }
+.co-flt-whole:not(.co-flt-open) :is(img, picture, video, svg, iframe, figure, audio) { display: none !important; }
+.co-flt.co-flt-open { font-size: inherit; color: var(--muted); }
+.co-flt-cut.co-flt-open { display: revert !important; color: var(--muted); }
+.co-flt-cut.co-flt-open, .co-flt-whole.co-flt-open {
+  border-inline-start: 2px solid var(--line); padding-inline-start: var(--s-3);
+}
+.co-flt-cut.co-flt-open .co-flt-cut.co-flt-open { border: 0; padding-inline-start: 0; }

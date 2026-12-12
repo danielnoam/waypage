@@ -45,14 +45,14 @@
   // (backup.cleanMeta); anything else on a page stays on its device.
   const SYNCED = new Set(["id", "url", "title", "site", "byline", "licence", "savedAt", "minutes", "lang", "dir", "mode", "images",
     "at", "finished", "readAt", "readOn", "placeAt", "spot", "comic", "manga", "volume", "turn", "next", "prev", "requested", "tags", "folder", "folderAt", "folderNo", "source", "series", "fav", "favAt", "folderFav", "folderFavAt", "coverPick", "statusPick", "folderNoStatus", "file", "marks", "ink", "inkAt", "cut", "archived", "editedAt", "note", "published",
-    "noShare", "folderNoShare", "folderTagNew", "folderSeries", "folderIn", "movedAt", "live", "filter", "filterAt"]);
+    "noShare", "folderNoShare", "folderTagNew", "folderSeries", "folderIn", "movedAt", "live", "filter", "filterAt", "folderFilter", "folderFilterAt"]);
   // Where the reader is, which goes with whichever device moved it last:
   // placeAt (1.30.2), or readAt on entries from before it. Opening a clip
   // stamps readAt alone, so a device that opened one at an older place
   // no longer sends that place everywhere.
   const PLACE = ["at", "finished", "placeAt", "spot"];
   const placeTime = (p) => p.placeAt || p.readAt || 0;
-  const FOLDER = ["folder", "folderAt", "folderNo", "folderFav", "folderFavAt", "folderSeries", "folderIn", "movedAt"];
+  const FOLDER = ["folder", "folderAt", "folderNo", "folderFav", "folderFavAt", "folderSeries", "folderIn", "folderFilter", "folderFilterAt", "movedAt"];
   // Which copy of a page's text this is: when it was saved, or edited
   // since in Edit clips (1.22.0), so an edit goes up like a save again.
   const ver = (p) => Math.max(p.savedAt || 0, p.editedAt || 0);
@@ -226,6 +226,7 @@
     const readFrom = (r.readAt || 0) > (l.readAt || 0) ? r : l;
     const placeFrom = placeTime(r) > placeTime(l) ? r : l;
     const filterFrom = (r.filterAt || 0) > (l.filterAt || 0) ? r : l;
+    const seriesFilterFrom = (r.folderFilterAt || 0) > (l.folderFilterAt || 0) ? r : l;
     // A side whose text is still the base's changed only what's around it
     // (a rename, Archived): that change stays when the other side's text
     // wins, rather than riding back with the text.
@@ -242,6 +243,8 @@
       else if (k === "readOn" || k === "readAt") out[k] = readFrom[k];
       // A clip's filter words (2026-12) go with the time they were last changed.
       else if (k === "filter" || k === "filterAt") out[k] = filterFrom[k];
+      // A series' filter list (2026-12) the same way, by its own time.
+      else if (k === "folderFilter" || k === "folderFilterAt") out[k] = seriesFilterFrom[k];
       // Where you are goes with the side read last (1.21.0). Three ways
       // only when both were read at the same time: a library that went
       // back (an older copy on disk) read as a change made here, and sent
@@ -259,6 +262,7 @@
     // base had it: an older release wrote over it and this device lost its
     // copy too. A real change always stamps filterAt, so the base's stays.
     if (!("filterAt" in l) && !("filterAt" in r) && b.filter && b.filterAt) { out.filter = b.filter; out.filterAt = b.filterAt; }
+    if (!("folderFilterAt" in l) && !("folderFilterAt" in r) && b.folderFilter && b.folderFilterAt && out.folder === b.folder) { out.folderFilter = b.folderFilter; out.folderFilterAt = b.folderFilterAt; }
     for (const k of Object.keys(out)) if (out[k] === undefined || ((k === "tags" || k === "marks") && !out[k].length)) delete out[k];
     // A favourite's time goes with the mark.
     if (!out.fav) delete out.favAt;
@@ -515,7 +519,7 @@
   // library calls for, never above what this release knows.
   const FORMAT = 2;
   const hasFilter = (doc) => !!doc && ((doc.filter && ((doc.filter.words || []).length || (doc.filter.cuts || []).length))
-    || (doc.pages || []).some((p) => p && p.filter));
+    || (doc.pages || []).some((p) => p && (p.filter || p.folderFilter)));
   const needed = (doc) => Math.min(FORMAT, hasFilter(doc) ? 2 : 1);
   const formatOf = (doc) => (doc && Number.isInteger(doc.format) && doc.format > 0 ? doc.format : 1);
   class TooOld extends SyncError {}
