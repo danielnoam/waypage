@@ -229,6 +229,15 @@
     img.src = full;
   }
   function onClick(e) {
+    // A filter cut's ⋯ sign (2026-12) opens what it hides, and closes it.
+    const cutSign = e.target.closest && e.target.closest(".co-flt-sign");
+    if (cutSign && C.filter) {
+      e.preventDefault();
+      e.stopPropagation();
+      C.filter.setOpen(doc, cutSign.dataset.cut, !cutSign.classList.contains("co-flt-open"), filt);
+      spans = [];
+      return;
+    }
     // The click that follows a pen stroke is not a tap (1.56.0).
     if (inkHook && inkHook.click(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const held = onTapOnly && navigator.onLine && e.target.closest && e.target.closest(".co-placeholder");
@@ -350,7 +359,7 @@
     const nodes = [];
     let text = "";
     const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT,
-      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent, .co-flt, .co-flt-cut") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent, .co-flt:not(.co-flt-open), .co-flt-cut:not(.co-flt-open)") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
     for (let t = walk.nextNode(); t; t = walk.nextNode()) { nodes.push([t, text.length]); text += t.data; }
     // Lower case, any run of white space read as one space; map[i] is
     // where the i-th letter of that sits in the text.
@@ -679,8 +688,9 @@
   function spoken(c) {
     for (const x of c.querySelectorAll("sup")) if (/^\s*\[[^\]]*\]\s*$/.test(x.textContent)) x.remove();
     // Filtered words and blocks (filter.js) aren't said.
-    if (c.classList && c.classList.contains("co-flt-cut")) return "";
-    for (const x of c.querySelectorAll("style, script, button, .co-placeholder, .co-tr, .co-flt")) x.remove();
+    // An opened cut (its ⋯ sign tapped) is read like the rest.
+    if (c.classList && c.classList.contains("co-flt-cut") && !c.classList.contains("co-flt-open")) return "";
+    for (const x of c.querySelectorAll("style, script, button, .co-placeholder, .co-tr, .co-flt:not(.co-flt-open)")) x.remove();
     return c.textContent.replace(/\s+/g, " ");
   }
   const speechText = (el) => spoken(el.cloneNode(true)).trim();
@@ -782,8 +792,11 @@
     // A cut to the end of the page reaches chapters filled in later, and
     // new rules replace the old: those paint the whole page again.
     const all = !root || (filt && filt.page);
+    // A cut opened stays open through a repaint (a chapter filling in).
+    const open = all ? C.filter.opened(doc) : [];
     if (all) C.filter.clear(doc);
     if (filt) C.filter.paint(doc, filt, all ? null : root);
+    for (const k of open) C.filter.setOpen(doc, k, true, filt);
     spans = [];
   }
   function setFilter(c) { filt = c; paintFilter(); }
@@ -1328,7 +1341,7 @@
   // Narrate lights it, and the word being said in it underlined through
   // the CSS Custom Highlight API (::highlight(co-say), reader.css). `start`
   // and `end` count the block's text as read (speechText). say(-1) clears.
-  const SAID = "style, script, button, .co-placeholder, .co-tr, .co-flt";
+  const SAID = "style, script, button, .co-placeholder, .co-tr, .co-flt:not(.co-flt-open)";
   function rangeIn(el, start, end) {
     const unsaid = (t) => {
       const up = t.parentElement;
@@ -2503,7 +2516,9 @@
     // or the wheel, your own scroll, lets it go on.
     let tap = null;
     doc.addEventListener("pointerdown", (e) => {
-      tap = e.isPrimary ? { x: e.clientX, y: e.clientY, at: performance.now(), moved: false } : null;
+      // A filter cut's ⋯ sign is its own tap, not a pause.
+      const onSign = e.target.closest && e.target.closest(".co-flt-sign");
+      tap = e.isPrimary && !onSign ? { x: e.clientX, y: e.clientY, at: performance.now(), moved: false } : null;
     }, { passive: true });
     doc.addEventListener("pointermove", (e) => {
       if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap.moved = true;

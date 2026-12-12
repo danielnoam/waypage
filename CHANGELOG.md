@@ -2,6 +2,22 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.77.0] - 2026-12-12
+
+### Added
+- Android Auto: a Favourite star on the playing screen, for narrated clips and audiobooks. It shows filled for a favourite, and the app picks the change up when it opens. Starred clips show a ★ in the car's lists. Android only.
+- Filter: a cut (A/N and the like) now leaves a small ⋯ in its place; tap it to read what's hidden, and again to hide it.
+- Filter: words and cuts can be filtered for a whole collection (or series), from the Filter tab's "Applies to" or from a selection; clips added to it later take them too.
+- A backup keeps the global filter list, and restoring it brings the list back unless it changed here since.
+
+### Changed
+- **Update every device you sync to this version.** The next release changes how sync stores where you are in each clip (it moves out of the library file into the small progress files). A device left on an older version will ask you to Update before it syncs, and one on 1.71.0 or older won't ask at all and will stop seeing your places from other devices.
+- Android Auto: a collection shows each clip's number, as on its page, in the page's sort (Number, Chapter, Release date, Date added or Title, either way) and look (covers as a grid, or a list), with Last read beside Continue and Newest. The car and the lock screen's track number is now the clip's number in its collection. Android only.
+
+### Fixed
+- Android Auto: narrating a collection's clips one after another no longer stops after about eight of them with the app closed. The car now carries 40 clips ahead for the collections you listened to or read last, goes past a clip it can't narrate instead of stopping there, and moves on as each clip ends when the app is awake. Android only.
+- Word filters are no longer lost when a phone on an older Waypage syncs: a library with filters asks those phones to update first, and if one syncs anyway, the next sync here brings the filters back.
+
 ## [1.76.0] - 2026-12-10
 
 ### Added
