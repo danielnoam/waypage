@@ -108,6 +108,26 @@ const NOW = 1e12;
     } finally { C.filter = keep; }
   });
 
+  await test("a collection's filter list (2026-12) goes through cleanMeta, clean and merge, the later change winning", () => {
+    const SER = { global: true, mode: "", words: ["s"], cuts: [{ find: "A/N", to: "page" }] };
+    const ch = (more) => page("a1b2", { folder: "Trip", folderFilter: SER, folderFilterAt: 700, ...more });
+    const m = B.cleanMeta(ch(), "a1b2");
+    assert.deepStrictEqual(m.folderFilter, SER);
+    assert.strictEqual(m.folderFilterAt, 700);
+    assert.strictEqual(B.cleanMeta(page("a1b2", { folderFilter: SER, folderFilterAt: 700 }), "a1b2").folderFilter, undefined, "not outside a collection");
+    assert.deepStrictEqual(B.cleanMeta(ch({ folderSeries: true }), "a1b2").folderFilter, SER, "a series is a collection too");
+    const base = S.clean(lib([S.share(m)]));
+    assert.deepStrictEqual(base.pages[0].folderFilter, SER);
+    const newer = { ...SER, words: ["s", "t"] };
+    const r = S.merge(base, lib([S.share(B.cleanMeta(ch({ title: "renamed" }), "a1b2"))]), S.clean(lib([ch({ folderFilter: newer, folderFilterAt: 800 })])), NOW);
+    assert.deepStrictEqual(r.pages[0].folderFilter.words, ["s", "t"]);
+    assert.strictEqual(r.pages[0].title, "renamed");
+    // An older release wrote it away: this side's copy stays.
+    const r2 = S.merge(base, lib([S.share(m)]), lib([oldApp((({ folderFilter, folderFilterAt, ...p }) => p)(m))]), NOW);
+    assert.deepStrictEqual(r2.pages[0].folderFilter, SER);
+    assert.strictEqual(S.needed(lib([ch()])), 2);
+  });
+
   await test("a backup carries the global list, taken back only when newer", async () => {
     F.setGlobal({ on: true, mode: "stars", words: ["spoiler"], cuts: [{ find: "A/N", to: "para" }] });
     const at = F.global().at;
