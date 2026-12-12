@@ -1,0 +1,2 @@
+### Changed
+- Sync keeps where you are (reading, listening, files read from outside, and when you last opened Feeds) only in its small progress files, no longer also in the whole library file. The library file is smaller, and syncing a new clip, a tag or a feed no longer sends every clip's place along with it. A device that hasn't updated asks you to Update or Sync anyway the first time it syncs after this. Update every device: one on 1.71.0 or older syncs without asking and stops seeing places from your other devices.

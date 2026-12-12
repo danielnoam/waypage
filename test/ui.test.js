@@ -3161,6 +3161,7 @@ function zipOf(files) {
           if (/contents\/pages\/new1\.html/.test(url)) { seen.push(["down", placeNow()]); return ok(null, "<!doctype html><html><body><p>New.</p></body></html>"); }
           if (/contents\/pages\/mine1\.html/.test(url) && method === "PUT") { seen.push(["up", placeNow()]); return ok({ content: { sha: "s3" } }); }
           if (/contents\/library\.json/.test(url) && method === "PUT") return ok({ content: { sha: "lib2" } });
+          if (/contents\/progress\//.test(url) && method === "PUT") return ok({ content: { sha: "p1" } });
           return new Response("{}", { status: 404 });
         };
         await syncNow(true);
@@ -3272,7 +3273,7 @@ function zipOf(files) {
           if (/\/repos\/me\/waypage-data$/.test(url)) return ok({ name: "waypage-data" });
           if (/contents\/library\.json/.test(url) && method === "GET") return ok({ sha: "lib1", content: b64(JSON.stringify(remote)) });
           if (/contents\/library\.json/.test(url) && method === "PUT") { wrote = JSON.parse(decodeURIComponent(escape(atob(JSON.parse(opts.body).content)))); return ok({ content: { sha: "lib2" } }); }
-          if (method === "PUT") { if (!/contents\/stats\//.test(url)) puts.push(decodeURIComponent(String(url).split("/contents/")[1])); return ok({ content: { sha: "x" + puts.length } }); }
+          if (method === "PUT") { if (!/contents\/(stats|progress)\//.test(url)) puts.push(decodeURIComponent(String(url).split("/contents/")[1])); return ok({ content: { sha: "x" + puts.length } }); }
           if (/contents\/pages\/note2\.html/.test(url)) return ok(null, "<!doctype html><html><body><div class=\"co-body\"></div></body></html>");
           if (/contents\/notes\/note2\/note\.json/.test(url)) return ok(null, JSON.stringify({ v: 1, sheets: [{ bg: "paper" }, { bg: "paper" }] }));
           if (/contents\/notes\/note2\/ink\.json/.test(url)) return ok(null, JSON.stringify({ v: 1, size: 0, pages: { 2: [{ id: "s9", t: "p", c: "ink", w: 0.002, p: [0.1, 0.1, 0.5, 0.2, 0.2, 0.5, 0.3, 0.1, 0.5] }] } }));
@@ -3337,7 +3338,7 @@ function zipOf(files) {
           if (/\/repos\/me\/waypage-data$/.test(url)) return ok({ name: "waypage-data" });
           if (/contents\/library\.json/.test(url) && method === "GET") return ok({ sha: "lib1", content: b64(JSON.stringify(remote)) });
           if (/contents\/library\.json/.test(url) && method === "PUT") { wrote = JSON.parse(decodeURIComponent(escape(atob(JSON.parse(opts.body).content)))); return ok({ content: { sha: "lib2" } }); }
-          if (method === "PUT") { if (!/contents\/stats\//.test(url)) puts.push(String(url).split("/contents/")[1]); return ok({ content: { sha: "x" } }); }
+          if (method === "PUT") { if (!/contents\/(stats|progress)\//.test(url)) puts.push(String(url).split("/contents/")[1]); return ok({ content: { sha: "x" } }); }
           return new Response("{}", { status: 404 });
         };
         await syncNow(true);
@@ -3445,20 +3446,23 @@ function zipOf(files) {
         };
         await syncNow(true);
         const p = (id) => state.pages.find((x) => x.id === id);
-        // Only places differ, so they go in this device's places file, not library.json (2026-11).
+        // Only places differ, so they go in the progress files (2026-11). This
+        // library.json still carries places (before format 3), so they're
+        // folded into the shared file and library.json goes up without them
+        // even on mobile data, once (2026-12).
         const sent = window.sentPlaces.places, s = (id) => sent[id];
         return {
           had1: [p("had1").at, p("had1").spot, (p("had1").tags || []).length],
           new1: !!p("new1"),
           puts: puts.sort(),
           readPages: reads.filter((r) => r.startsWith("pages/")).length,
-          up: [!!s("had1"), s("had2").at, s("had2").finished, s("had2").spot, !!s("mine1"), !!window.sentLib],
+          up: [s("had1").at, s("had2").at, s("had2").finished, s("had2").spot, !!s("mine1"), window.sentLib.format, window.sentLib.pages.some((x) => x.at !== undefined || x.placeAt !== undefined)],
           base: localStorage.getItem("waypage.syncBase"),
         };
       });
-      const dev = got.puts[0].slice(9, 21);
-      assert.deepStrictEqual(got, { had1: [0.7, "7/0c", 0], new1: false, puts: ["progress/" + dev + ".json", "stats/" + dev + ".json"], readPages: 0,
-        up: [false, 0.8, true, "8/10c", false, false], base: null }, JSON.stringify(got));
+      const dev = got.puts[2].slice(6, 18);
+      assert.deepStrictEqual(got, { had1: [0.7, "7/0c", 0], new1: false, puts: ["library.json", "progress/sharedplaces.json", "stats/" + dev + ".json"], readPages: 0,
+        up: [0.7, 0.8, true, "8/10c", false, 3, false], base: null }, JSON.stringify(got));
       await q.context().close();
     });
 
@@ -3492,9 +3496,14 @@ c("bk1", { at: 0.01 })]);
           }
           if (path === "library.json" && method === "GET") return ok({ sha: "lib1", content: b64(JSON.stringify(remote)) });
           if (path === "library.json" && method === "PUT") { remote = JSON.parse(decodeURIComponent(escape(atob(JSON.parse(opts.body).content)))); return ok({ content: { sha: "lib1" } }); }
+          // The progress files, kept (2026-12: library.json carries no places).
+          if (path.startsWith("progress/") && method === "PUT") { progress[path.slice(9)] = JSON.parse(opts.body).content; return ok({ content: { sha: "p" + path.length + Object.keys(progress).length } }); }
+          if (path === "progress") return Object.keys(progress).length ? ok(Object.entries(progress).map(([name, c]) => ({ name, sha: "p" + c.length, type: "file" }))) : new Response("{}", { status: 404 });
+          if (path.startsWith("progress/") && progress[path.slice(9)]) return ok({ sha: "p" + progress[path.slice(9)].length, content: progress[path.slice(9)] });
           if (method === "PUT") return ok({ content: { sha: "x" } });
           return new Response("{}", { status: 404 });
         };
+        const progress = {};
         await syncNow(true);
         const first = activity && { app: activity.app, schema: activity.schema, ids: activity.items.map((i) => i.id + ":" + i.kind) };
         const written = calls.slice();
@@ -3512,7 +3521,7 @@ c("bk1", { at: 0.01 })]);
       assert.deepStrictEqual(got.first, { app: "waypage", schema: 1, ids: ["art1:article"] }, JSON.stringify(got));
       assert.deepStrictEqual(got.written, ["PUT activity/reading.json"]);
       assert.strictEqual(got.again, 0, "nothing changed, nothing written ");
-      assert.deepStrictEqual(got.off.filter((x) => !/^PUT (library\.json|stats\/)/.test(x)), ["DELETE activity/reading.json"], JSON.stringify(got.off));
+      assert.deepStrictEqual(got.off.filter((x) => !/^PUT (library\.json|stats\/|progress\/)/.test(x)), ["DELETE activity/reading.json"], JSON.stringify(got.off));
       assert.deepStrictEqual(got.offAgain, []);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
