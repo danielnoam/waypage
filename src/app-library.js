@@ -3554,12 +3554,15 @@ async function lookInFolder(said, only) {
     else if (added && said !== false) toast(tn(added, "Added 1 file from {from}", "Added {n} files from {from}", { from: list.length === 1 ? names : got.filter((g) => g.added).map((g) => g.name).join(", ") }));
     else if (said && !gone) toast(t("Nothing new in {names}.", { names: names }));
     if (added || gone || got.some((g) => g.joined)) { renderLibrary(); updateWidgets(); }
+    const held = got.find((g) => g.held);
+    if (held && !state.menu) { watchHeld = held.held; openMenu("watchGone"); }
     return { added, gone };
   })();
-  try { return await watching; } finally { watching = null; if (state.section === "library") renderSection(); }
+  try { return await watching; } finally { watching = null; if (watchShown()) renderSection(); }
 }
 async function lookInOne(w, said, scan) {
   const out = { name: w.name, added: 0, gone: 0, joined: 0, failed: [], lost: false };
+  const cloud = inCloud(w);
   {
     const got = await scan;
     // A folder that can't be read (a memory card out, the permission
@@ -3576,18 +3579,26 @@ async function lookInOne(w, said, scan) {
     const refs = new Set(there.map((f) => f.ref));
     // Files removed from Waypage stay out while they're in the folder.
     if (w.skip && w.skip.some((ref) => !refs.has(ref))) { w.skip = w.skip.filter((ref) => refs.has(ref)); saveWatch(w); }
-    const gone = state.pages.filter((p) => p.watched === w.tree && !refs.has(p.link));
+    const gone = state.pages.filter((p) => p.watched === w.tree && !refs.has(srcOf(p)));
+    // A sudden big drop (2026-12): a cloud folder can answer offline with
+    // part of its list, and with copies kept those would be the only ones.
+    // Nothing goes until asked; "Remove them" looks again with `force`.
+    const mine = state.pages.filter((p) => p.watched === w.tree).length;
+    if (gone.length >= 5 && gone.length * 4 >= mine && !watchForce.delete(w.tree)) {
+      out.held = { tree: w.tree, name: w.name, gone: gone.length, there: there.length };
+      gone.length = 0;
+    }
     if (gone.length) {
-      for (const p of gone) await C.store.removePage(p.id);
+      for (const p of gone) { if (p.src) C.platform.dropKept(p.link); await C.store.removePage(p.id); }
       state.pages = state.pages.filter((p) => !gone.includes(p));
       await C.store.writeIndex(state.pages);
       if (state.folder) renderFolder();
     }
-    const known = new Set(state.pages.filter((p) => p.link).map((p) => p.link));
+    const known = new Set(state.pages.map(srcOf).filter(Boolean));
     // A file already brought in by hand (1.1.3) isn't brought in again:
     // one read from where it is joins the folder, a copy stays a copy.
     let joined = 0;
-    for (const f of there) {
+    for (const f of cloud ? [] : there) {
       if (known.has(f.ref)) continue;
       const had = state.pages.find((p) => p.file && !p.watched && p.file.name === f.name && p.file.size === f.size);
       if (!had) continue;
@@ -3614,22 +3625,44 @@ async function lookInOne(w, said, scan) {
     out.joined = joined;
     const fresh = there.filter((f) => !known.has(f.ref) && !(w.skip || []).includes(f.ref))
       .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" }));
+    // A cloud folder's files from before copies were kept get one now.
+    const byRef = new Map(there.map((f) => [f.ref, f]));
+    const uncopied = cloud ? state.pages.filter((p) => p.watched === w.tree && !p.src && byRef.has(p.link)) : [];
     let added = 0;
     const failed = [];
     // Each file is a step on one card in the library and Downloads,
     // with Pause and Stop, like a run of saves (1.1.3).
-    const run = fresh.length ? Object.assign(startRun(null, t("Watched folder"), fresh.length), { label: w.name, files: true }) : null;
+    const run = fresh.length + uncopied.length ? Object.assign(startRun(null, t("Watched folder"), fresh.length + uncopied.length), { label: w.name, files: true }) : null;
     if (run) runChanged();
+    for (const p of uncopied) {
+      if (!(await gate(run))) break;
+      const f = byRef.get(p.link);
+      Object.assign(run, { now: t("Keeping a copy of {name}", { name: f.name }), part: null });
+      updateRunCard(run);
+      try {
+        const local = await cloudCopy(w, f.path);
+        Object.assign(p, { src: p.link, link: local });
+        await C.store.writeIndex(state.pages);
+        run.saved++;
+      } catch (e) {
+        failed.push(f.name + ": " + (e && e.message ? e.message : t("couldn't read it")));
+        run.failed++;
+      }
+    }
     for (const f of fresh) {
       if (!(await gate(run))) break;
       Object.assign(run, { now: t("Opening {name}", { name: f.name }), part: null });
       updateRunCard(run);
+      let local = null;
       try {
-        const file = await C.platform.files.blob(f.ref, f.size);
+        // A cloud folder's file is copied here first and read from the copy.
+        if (cloud) local = await cloudCopy(w, f.path);
+        const file = await C.platform.files.blob(local || f.ref, f.size);
         const kind = await C.files.kindOf(file);
-        if (!C.files.KINDS[kind]) { run.total--; continue; }
-        const meta = await C.files.bring(file, kind, { link: f.ref, has: (name, size) => hasFile(name, size, f.ref), onProgress: fileProgress(run, f.name) });
-        if (meta.already) { run.total--; continue; }
+        if (!C.files.KINDS[kind]) { if (local) C.platform.dropKept(local); run.total--; continue; }
+        const meta = await C.files.bring(file, kind, { link: local || f.ref, has: (name, size) => hasFile(name, size, f.ref), onProgress: fileProgress(run, f.name) });
+        if (meta.already) { if (local) C.platform.dropKept(local); run.total--; continue; }
+        if (local) meta.src = f.ref;
         meta.watched = w.tree;
         meta.file.path = f.path.slice(0, 500);
         // The collection picked for the folder (1.28.0), else its subfolder's name.
@@ -3642,6 +3675,7 @@ async function lookInOne(w, said, scan) {
         added++;
         run.saved++;
       } catch (e) {
+        if (local) C.platform.dropKept(local);
         if (!(e instanceof C.files.FileError)) console.error(e);
         failed.push(f.name + ": " + (e && e.message ? e.message : t("couldn't read it")));
         run.failed++;
@@ -3698,13 +3732,23 @@ function signedGroup() {
   return sec;
 }
 
-function watchGroup() {
+// Library's watched folders, or with `drive` the Google Drive section's
+// Folders in Drive (2026-12): the same folders, split by where they are.
+function watchGroup(drive) {
   if (!C.platform.files.canWatch) return null;
-  const list = watches();
+  const list = watches().filter((w) => !!inDrive(w) === !!drive);
   const count = (w) => state.pages.filter((p) => p.watched === w.tree).length;
+  const kept = (w) => state.pages.filter((p) => p.watched === w.tree && p.src).reduce((n, p) => n + ((p.file && p.file.size) || 0), 0);
+  const value = (w) => {
+    if (w.lost) return t("Can't open it");
+    const files = count(w) === 1 ? t("1 file") : t("{w} files", { w: count(w) });
+    return !inCloud(w) ? files : inDrive(w) ? files + " · " + formatSize(kept(w)) : t("In the cloud") + " · " + files;
+  };
+  if (drive && !list.length) return section(t("Folders in Drive"), t("Pick a folder in your Google Drive and Waypage keeps a copy of every book in it on this phone, to read with no connection. A book added in Drive comes in when Waypage looks; one removed there leaves. Removing a book here never touches Drive."),
+    el("div", { class: "group" }, el("button", { class: "row", type: "button", onclick: pickWatched }, el("span", { class: "row-label accent" }, t("Add a Drive folder")))));
   const rows = list.map((w) => el("div", { class: "row watch-row" },
     el("span", { class: "row-label" }, inDrive(w) ? svgDrive() : null, w.name),
-    el("span", { class: "row-value" }, w.lost ? t("Can't open it") : count(w) === 1 ? t("1 file") : t("{w} files", { w: count(w) })),
+    el("span", { class: "row-value" }, value(w)),
     el("button", { class: "row-x row-refresh" + (watching ? " looking" : ""), type: "button", ...(watching ? { disabled: "" } : {}), "aria-label": t("Look in {name} now", { name: w.name }), title: t("Look now"), onclick: () => lookInFolder(true, w) },
       el("span", { class: "visually-hidden" }, t("Look now")),
       svgRefresh()),
@@ -3724,14 +3768,52 @@ function watchGroup() {
       saveWatch(now);
       if (v) syncSoon();
     })] : []));
-  rows.push(el("button", { class: "row", type: "button", onclick: pickWatched }, el("span", { class: "row-label accent" }, list.length ? t("Watch another folder") : t("Watch a folder"))));
+  rows.push(el("button", { class: "row", type: "button", onclick: pickWatched }, el("span", { class: "row-label accent" }, drive ? t("Add a Drive folder") : list.length ? t("Watch another folder") : t("Watch a folder"))));
   const lost = list.filter((w) => w.lost).map((w) => w.name);
-  const sec = section(list.length === 1 ? t("Watched folder") : t("Watched folders"), t("Pick a folder, like Books, and Waypage adds what's in it each time it opens, or when you tap the arrow. New files go into the collection picked under each folder, or one named after their folder, and a file you delete there leaves Waypage too. Each file is read from where it is; with Sync files on it also goes up to GitHub, and stays there until you delete it everywhere."),
+  const sec = section(drive ? t("Folders in Drive") : list.length === 1 ? t("Watched folder") : t("Watched folders"),
+    drive ? t("Pick a folder in your Google Drive and Waypage keeps a copy of every book in it on this phone, to read with no connection. A book added in Drive comes in when Waypage looks; one removed there leaves. Removing a book here never touches Drive.")
+      : t("Pick a folder, like Books, and Waypage adds what's in it each time it opens, or when you tap the arrow. New files go into the collection picked under each folder, or one named after their folder, and a file you delete there leaves Waypage too. A file on the phone is read from where it is; one in a cloud folder, like OneDrive, is copied here to read offline. With Sync files on it also goes up to GitHub, and stays there until you delete it everywhere."),
     el("div", { class: "group" }, ...rows),
     lost.length ? el("p", { class: "footnote warn" }, t("Waypage can't open {join} any more. Pick it again to carry on.", { join: i18n.join(lost, { type: "disjunction" }) })) : null);
-  sec.id = "watchSection";
+  sec.id = drive ? "driveWatchSection" : "watchSection";
   return sec;
 }
+// Folders not on the phone itself (Drive, OneDrive, Dropbox, Nextcloud):
+// their files are copied into Waypage's own storage, under Files/cloud,
+// and `src` keeps the file's address in the folder (2026-12, Daniel's
+// ask), so they open with no connection and there's one copy here.
+const LOCAL_TREES = /^content:\/\/(com\.android\.externalstorage\.documents|com\.android\.providers\.(downloads|media)\.documents)\//;
+const inCloud = (w) => !!(w && /^content:\/\/[^/]+\/tree\//.test(w.tree || "") && !LOCAL_TREES.test(w.tree));
+const srcOf = (p) => p.src || p.link;
+const treeId = (tree) => { let h = 5381; for (const c of tree) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
+async function cloudCopy(w, path) {
+  const F = C.platform.plugin("Files"), FS = C.platform.plugin("Filesystem");
+  const rel = "Files/cloud/" + treeId(w.tree);
+  const dir = decodeURIComponent((await FS.getUri({ path: rel, directory: "DATA" })).uri.replace(/^file:\/\//, ""));
+  await F.copyFiles({ from: { tree: w.tree }, to: { dir }, paths: [path] });
+  return (await FS.getUri({ path: rel + "/" + path, directory: "DATA" })).uri;
+}
+// A look that would take away a big part of a folder at once asks first.
+const watchForce = new Set();
+let watchHeld = null;
+MENUS.watchGone = { label: t("Watched folder"), build: () => {
+  const h = watchHeld || { name: "", gone: 0, there: 0 };
+  const go = (yes) => async () => {
+    await back();
+    if (!yes) return;
+    watchForce.add(h.tree);
+    lookInFolder(true, { tree: h.tree });
+  };
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title" }, tn(h.gone, "1 file is gone from {name}?", "{n} files are gone from {name}?", { name: h.name })),
+      el("p", { class: "meta" }, tn(h.there, "{name} listed only 1 file. If you're offline or it's still loading, they may just be missing for now. Waypage hasn't removed anything.", "{name} listed only {n} files. If you're offline or it's still loading, they may just be missing for now. Waypage hasn't removed anything.", { name: h.name }))),
+    el("div", { class: "group" },
+      menuChoice(t("Keep them"), t("Nothing is removed. Waypage looks again next time."), "accent", go(false)),
+      menuChoice(t("Remove them"), t("They leave Waypage, with any copies on this phone."), "warn", go(true))));
+} };
+const menuChoice = (label, note, cls, onclick) => el("button", { class: "row", type: "button", onclick },
+  el("span", { class: "choice-text" }, el("span", { class: "choice-label" + (cls ? " " + cls : "") }, label), el("span", { class: "choice-note" }, note)));
 const WATCH_NEW = "\u0000new";
 function watchIntoPick(w) {
   const names = allFolders();
@@ -3785,26 +3867,51 @@ async function pickWatched() {
     if (had.lost) { delete had.lost; saveWatch(had); }
     else toast(t("Already watching {name}.", { name: got.name }));
   } else store(WATCHES_KEY, [...list, { tree: got.ref, name: got.name }]);
-  if (state.section === "library") renderSection();
+  if (watchShown()) renderSection();
+  if (inDrive({ tree: got.ref }) && state.section === "library") toast(t("{name} is in Google Drive, so it's under Settings › Google Drive.", { name: got.name }));
   await lookInFolder(true, { tree: got.ref });
 }
 // A file removed from Waypage that's still in its watched folder isn't
 // added back the next time Waypage looks.
 function forgetWatched(list) {
   for (const w of watches()) {
-    const refs = list.filter((p) => p.watched === w.tree && p.link).map((p) => p.link);
+    const refs = list.filter((p) => p.watched === w.tree && p.link).map(srcOf);
     if (!refs.length) continue;
     w.skip = [...new Set([...(w.skip || []), ...refs])];
     saveWatch(w);
   }
 }
-async function stopWatching(w) {
-  for (const p of state.pages) if (p.watched === w.tree) delete p.watched;
+const watchShown = () => state.section === "library" || state.section === "drive";
+// A cloud folder's copies are kept or removed, as asked; nothing changes
+// in the folder itself.
+let watchStopping = null;
+async function stopWatching(w, drop) {
+  const mine = state.pages.filter((p) => p.watched === w.tree);
+  if (drop === undefined && mine.some((p) => p.src)) { watchStopping = w; openMenu("watchStop"); return; }
+  if (drop) {
+    for (const p of mine) { if (p.src) C.platform.dropKept(p.link); await C.store.removePage(p.id); }
+    state.pages = state.pages.filter((p) => !mine.includes(p));
+  } else for (const p of mine) { delete p.watched; delete p.src; }
   await C.store.writeIndex(state.pages);
   store(WATCHES_KEY, watches().filter((x) => x.tree !== w.tree));
-  if (state.section === "library") renderSection();
-  toast(t("Stopped watching {name}. Its files stay in your library.", { name: w.name }));
+  if (watchShown()) renderSection();
+  if (drop) { renderLibrary(); updateWidgets(); }
+  toast(drop ? t("Stopped watching {name}. Its files left Waypage.", { name: w.name }) : t("Stopped watching {name}. Its files stay in your library.", { name: w.name }));
 }
+MENUS.watchStop = { label: t("Stop watching"), build: () => {
+  const w = watchStopping || { name: "", tree: "" };
+  const mine = state.pages.filter((p) => p.watched === w.tree);
+  const size = mine.reduce((n, p) => n + (p.src && p.file ? p.file.size || 0 : 0), 0);
+  const go = (drop) => async () => { await back(); if (drop !== null) stopWatching(w, drop); };
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title" }, t("Stop watching {name}?", { name: w.name })),
+      el("p", { class: "meta" }, tn(mine.length, "1 file, {size} on this phone. Nothing changes in the folder itself.", "{n} files, {size} on this phone. Nothing changes in the folder itself.", { size: formatSize(size) }))),
+    el("div", { class: "group" },
+      menuChoice(t("Keep the files"), t("They stay in your library as files on this phone."), "accent", go(false)),
+      menuChoice(t("Remove them"), t("They leave Waypage, with their copies on this phone. They stay in the folder."), "warn", go(true)),
+      menuChoice(t("Cancel"), t("Keep watching it."), "", go(null))));
+} };
 
 // Storage's Actions (1.47.0, was Backup): backing up, then making room.
 function backupGroup(more = []) {

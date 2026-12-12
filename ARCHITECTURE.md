@@ -722,6 +722,17 @@ and a clip's `turn` overrides the ComicInfo `manga` flag. A file naming its
 series gets `series` and `volume`, and `fileSeries` (app-library.js) puts it
 into that collection in volume order.
 
+Cloud folders (2026-12, Daniel's ask): a watched folder whose tree isn't
+the phone's own storage (`inCloud`: Google Drive, OneDrive, Dropbox,
+Nextcloud) has each file copied by `cloudCopy` (FilesPlugin.copyFiles)
+into DATA/Files/cloud/<tree hash>/, read from there, so it opens offline
+and is the one copy on the phone. The entry's `link` is the copy and
+`src` the file in the folder; `srcOf` is what a look matches on. Drive
+folders show under Settings › Google Drive (`watchGroup(true)`), others
+stay under Library. A look that would remove five or more files and a
+quarter of a folder at once asks first (`MENUS.watchGone`), since a cloud
+folder can answer offline with part of its list.
+
 ## Kiwix packs
 
 A Kiwix pack (2026-11) is a whole site in one `.zim` file: Wikipedia,

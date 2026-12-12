@@ -1320,7 +1320,7 @@ function driveValue() {
 
 function driveSections() {
   if (!C.drive.on) {
-    return [section(t("Back up to Google Drive"), t("A copy of your library in your own Google Drive, made by itself as often as you pick and whenever you ask, to bring back on a new phone or after a mistake. Waypage can only see the backups it makes, in a Waypage folder in your Drive; nothing else there is opened or read."),
+    return [watchGroup(true), section(t("Back up to Google Drive"), t("A copy of your library in your own Google Drive, made by itself as often as you pick and whenever you ask, to bring back on a new phone or after a mistake. Waypage can only see the backups it makes, in a Waypage folder in your Drive; nothing else there is opened or read."),
       el("div", { class: "group" },
         el("button", { class: "row", type: "button", onclick: (e) => driveConnect(e.currentTarget) },
           el("span", { class: "row-label accent" }, t("Connect Google Drive")))))];
@@ -1347,6 +1347,7 @@ function driveSections() {
       el("span", { class: "visually-hidden" }, t("Delete")),
       svgBin()))) : [];
   return [
+    watchGroup(true),
     section(t("Backups"), t("A copy of your library in a Waypage folder in your Drive, which is all Waypage can see there. {x}Drive keeps the last {KEEP} backups{x2}; an older one is deleted when a new one is made.", { x: C.platform.native ? (C.drive.background ? t("Automatic backups run on Wi-Fi, even with Waypage closed, when Android finds a good moment. ") : t("Automatic backups run on Wi-Fi while Waypage is open. ")) : t("This browser signs in to Google for an hour at a time, so an automatic backup asks first. "), KEEP: C.drive.KEEP, x2: C.drive.auto && C.drive.every < 7 ? t(", and one from a week before them") : "" }),
       el("div", { class: "group" },
         el("button", { class: "row", type: "button", ...driveBusy(), onclick: () => driveBackUp(false) },
@@ -1734,7 +1735,7 @@ function awayCard(e) {
 // A copy sync downloaded is Waypage's own: removed, the file goes too
 // (it's still on GitHub).
 function dropFileCopy(p) {
-  if (p && p.link && p.file && p.file.got) C.platform.dropKept(p.link);
+  if (p && p.link && p.file && (p.file.got || p.src)) C.platform.dropKept(p.link);
 }
 // Deleted everywhere on another device: the copies sync downloaded here
 // go. A file of your own read from outside stays, and stays out of sync.
