@@ -2217,9 +2217,11 @@ span.update-text { cursor: default; }
 .lib-tools-end .dropdown.sort-wrap { margin-inline-end: 0; }
 
 /* ---- 0.27.11: the collection as a book page ---- */
-/* Favourite, Edit and ⋯ share the right; the title stays centred while
-   it fits. */
-#folderView .screen-bar { grid-template-columns: minmax(var(--s-9), 1fr) minmax(0, max-content) minmax(max-content, 1fr); }
+/* Favourite, Edit and ⋯ share the end; the title sits at the start, after
+   Back. Edit's Cancel/Done bar keeps it centred. */
+#folderView .screen-bar { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: var(--s-2); }
+#folderView .screen-bar:not(.editing) #folderTitle { justify-self: start; max-width: 100%; }
+#folderView .screen-bar.editing { grid-template-columns: minmax(var(--s-9), 1fr) minmax(0, max-content) minmax(max-content, 1fr); column-gap: 0; }
 #folderView .bar-tools { display: flex; align-items: center; }
 #folderFav[aria-pressed="true"] { color: var(--accent); }
 #folderFav[aria-pressed="true"] svg { fill: currentColor; }
