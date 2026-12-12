@@ -795,25 +795,36 @@ web copy stay links, as before.
   each once and keeps its print on this device (`waypage.sync.prints`, 600).
 - **Sync's files** (2026-11): library.json is taken apart a part at a
   time, so a small change sends a small file rather than the whole
-  library. Each step is additive: newer devices read and write the new
-  file; library.json keeps the field, and every write of it for anything
-  else carries the newest values, so a device from before the step still
-  works, only later. Stopping a field in library.json is its own step,
-  decided once every device has the release that reads the new file.
-  Only Daniel decides when library.json stops carrying a part
-  (CONTRIBUTING.md). What's done and what isn't:
-  1. **Progress** (done): `progress/<device>.json`, `{ v: 1, places: {
-     key: entry }, seen }`. A key is a clip id, or `fp:<fingerprint>` for
-     a file read from outside; an entry holds where you are (`at`,
+  library. Each step starts additive: newer devices read and write the
+  new file; library.json keeps the field, and every write of it for
+  anything else carries the newest values, so a device from before the
+  step still works, only later. Stopping a field in library.json is its
+  own step, with a sync format bump. Only Daniel decides when
+  library.json stops carrying a part (CONTRIBUTING.md). What's done and
+  what isn't:
+  1. **Progress** (done; out of library.json since format 3, Daniel
+     2026-12-12): files in `progress/`, each `{ v: 1, places: { key:
+     entry }, seen }`. A key is a clip id, or `fp:<fingerprint>` for a
+     file read from outside; an entry holds where you are (`at`,
      `finished`, `readAt`, `readOn`, `placeAt`, `spot`, and `v`, the text
      version a spot names) and where you are listening (`listen`: `t`,
-     `tAt`, `dur`); `seen` is when Feeds was last looked at. Each device
-     writes only its own (`sendPlaces`, when progress is the only
-     difference from GitHub), keeping just what library.json hasn't
-     caught up with. Every file goes onto library.json before the merge
-     (`placesOver`: the newest place, the latest listen, the latest
-     seen). Device id from stats.js; without one, as before
-     (`syncprogress.test.js`).
+     `tAt`, `dur`); `seen` is when Feeds was last looked at.
+     `sharedplaces.json` holds every place; `<device>.json`, written only
+     by its device (`sendPlaces`), the places newer than the shared one.
+     A device folds everything into the shared file (`foldPlaces`) when
+     its own passes `FOLD_AT` (40) or library.json still carries places
+     (written before format 3, or by an older release); a fold that
+     races another takes the newer of each. Every file goes onto
+     library.json before the merge (`placesOver`: shared first, then the
+     newest place, the latest listen, the latest seen; a page with no
+     place takes any). Then `sendUp` sends the places first and
+     library.json without them (`lean`), so library.json never drops one
+     no file has. The shared file is named like a device's on purpose:
+     1.72.0 to 1.76.0 read it as one and keep every place. A sync that
+     can't read `progress/` stops (a merge against a library with no
+     places would wipe this device's). Device id from stats.js; without
+     one, library.json carries places as before and the next device
+     folds them (`syncprogress.test.js`).
   2. **Not split, on purpose:** highlights and drawings (`marks`, `ink`)
      are edited on several devices at once and need the three-way merge
      against one shared base that library.json gives them; a file per
@@ -823,7 +834,8 @@ web copy stay links, as before.
      little. Feeds and newsletters' list, the same: one list, one merge,
      rare changes. Their `seen` mark, the frequent part, is in step 1.
   What stays in library.json: each clip's entry (what it is, its
-  collection, tags, favourite), `deleted` and `files`.
+  collection, tags, favourite, highlights, drawings), the feeds list,
+  `deleted` and `files`.
 - **Sync format** (2026-11, sync.js `FORMAT`): library.json says the
   format it was written in (`format`, the highest any device wrote) and
   the release that wrote it (`app`). It goes up ONLY with a change an
@@ -839,7 +851,9 @@ web copy stay links, as before.
   never stops the newer release from reading the old shape. The number
   written is what the library needs (`needed`), at most `FORMAT`: 2 when
   it carries word filters (the global list or any clip's), else 1, so a
-  library with no filters never asks anyone to update (2026-12).
+  library with no filters never asks anyone to update (2026-12). 3 when
+  it carries no progress (every write from a device with an id, from
+  format 3 on, Daniel 2026-12-12).
   Releases from before the guard know none of it, so a part leaves
   library.json only once every device has a release with it
   (`syncformat.test.js`).
@@ -1799,7 +1813,8 @@ area.
   with `writeIndexOnly` and `placeSoon`, not `writeIndex`: a sync after
   every pause in reading sent library.json up every few seconds.
   A field moved to its own file (Sync's files) still has to ride every
-  library.json write, or a device from before the move loses it.
+  library.json write, or a device from before the move loses it, until
+  Daniel stops it (progress, format 3).
   A change that does stop an older release from syncing safely bumps
   `FORMAT` in sync.js in the same change (Sync format).
 - **A Blob writes a string byte above 127 as two:** binary formats (the

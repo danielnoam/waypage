@@ -81,11 +81,13 @@ const NOW = 1e12;
   });
 
   await test("a library with filters needs format 2, one without stays at 1", () => {
-    assert.strictEqual(S.FORMAT, 2);
+    assert.ok(S.FORMAT >= 2);
     assert.strictEqual(S.needed(lib([page("a1b2")])), 1);
     assert.strictEqual(S.needed(lib([withFilter("a1b2")])), 2);
     assert.strictEqual(S.needed(lib([], { filter: { words: ["x"], cuts: [] } })), 2);
     assert.strictEqual(S.needed(lib([], { filter: { words: [], cuts: [] } })), 1);
+    // Without progress in it (2026-12), any library needs format 3.
+    assert.strictEqual(S.needed(lib([withFilter("a1b2")]), true), 3);
   });
 
   await test("the merge off the main thread loads filter.js, and stops without it", () => {

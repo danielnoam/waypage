@@ -513,10 +513,14 @@
   // list or a clip's own) says 2 and stops it; one with none stays 1, so
   // nobody who never filters is asked to update. `needed` is the format a
   // library calls for, never above what this release knows.
-  const FORMAT = 2;
+  // Format 3 (2026-12, Daniel's word): library.json no longer carries
+  // progress (`lean`), which lives only in the progress files. A release
+  // from before them would read every clip as unread and lose its places,
+  // so every library this release writes without them says 3.
+  const FORMAT = 3;
   const hasFilter = (doc) => !!doc && ((doc.filter && ((doc.filter.words || []).length || (doc.filter.cuts || []).length))
     || (doc.pages || []).some((p) => p && p.filter));
-  const needed = (doc) => Math.min(FORMAT, hasFilter(doc) ? 2 : 1);
+  const needed = (doc, leaned) => Math.min(FORMAT, leaned ? 3 : hasFilter(doc) ? 2 : 1);
   const formatOf = (doc) => (doc && Number.isInteger(doc.format) && doc.format > 0 ? doc.format : 1);
   class TooOld extends SyncError {}
   let anyway = 0;
@@ -560,9 +564,9 @@
     keep(BASE_KEY, b);
   }
 
-  function stamp(doc, raw) {
+  function stamp(doc, raw, leaned) {
     const had = formatOf(raw);
-    const out = { ...doc, format: Math.max(needed(doc), had) };
+    const out = { ...doc, format: Math.max(needed(doc, leaned), had) };
     const by = FORMAT >= had ? C.version : raw && raw.app;
     if (typeof by === "string" && by) out.app = by.slice(0, 20); else delete out.app;
     return out;
@@ -598,40 +602,69 @@
     return next;
   }
 
-  // ---- Progress in its own files (2026-11) ----
-  // The first part taken out of library.json (ARCHITECTURE.md, "Sync's
-  // files"): progress/<device>.json, each device writing only its own,
-  // so reading on, listening on or opening Feeds sends a few KB instead
-  // of the whole library. It holds, by clip id or `fp:<fingerprint>` for
-  // a file read from outside, where you are (at, finished, readAt,
-  // readOn, placeAt, spot, and v, the text version a spot names) and
-  // where you are listening (listen: t, tAt, dur), plus `seen`, when
-  // Feeds was last looked at. library.json still has all of it: every
-  // write of it for anything else carries the newest, so a device from
-  // before this still reads it, only later. Only Daniel decides when
-  // library.json stops carrying a part (CONTRIBUTING.md). Read and
-  // written only where the device has an id (stats.js).
+  // ---- Progress in its own files (2026-11, alone since 2026-12) ----
+  // The part taken out of library.json (ARCHITECTURE.md, "Sync's files"):
+  // where you are in each clip (at, finished, readAt, readOn, placeAt,
+  // spot, and v, the text version a spot names), where you are listening
+  // (listen: t, tAt, dur), both by clip id or `fp:<fingerprint>` for a
+  // file read from outside, and `seen`, when Feeds was last looked at.
+  // Two kinds of file in progress/, the same shape:
+  // - sharedplaces.json, every place, written by any device when it folds
+  //   (`fold`): its own file has grown past FOLD_AT, or library.json still
+  //   carries places (one written before format 3, or by an older release
+  //   with Sync anyway). Named like a device's file, so a release from
+  //   1.72.0 to 1.76.0 reads it as one and keeps every place.
+  // - <device>.json, each device writing only its own: the places newer
+  //   than sharedplaces.json, so reading on sends a few KB.
+  // library.json carries none of it since format 3 (Daniel, 2026-12-12):
+  // a device that can't read the files doesn't sync clips (a merge against
+  // a library with no places would wipe this device's). Read and written
+  // only where the device has an id (stats.js); without one, library.json
+  // carries them as before, and the next device that has one folds them.
   const PLACES_KEY = "waypage.syncProgressFiles"; // { etag, list: { device: sha }, got: { device: file }, sent }
+  const SHARED = "sharedplaces";
+  const FOLD_AT = 40;
   const PLACE_KEYS = READING.concat("spot");
   const LISTEN_KEYS = ["t", "tAt", "dur"];
-  const placesDevice = () => (C.stats && /^[a-z0-9]{12}$/.test(C.stats.device || "") ? C.stats.device : null);
+  const placesDevice = () => (C.stats && /^[a-z0-9]{12}$/.test(C.stats.device || "") && C.stats.device !== SHARED ? C.stats.device : null);
   const listenTime = (p) => (p && p.listen && p.listen.tAt) || 0;
+  const hasReading = (p) => PLACE_KEYS.some((k) => p[k] !== undefined);
+  const hasListen = (p) => !!p.listen && LISTEN_KEYS.some((k) => p.listen[k] !== undefined);
+  const hasPlace = (p) => !!p && (hasReading(p) || hasListen(p));
   const placeEntry = (p) => {
     const o = { v: ver(p) };
     for (const k of PLACE_KEYS) if (p[k] !== undefined) o[k] = p[k];
-    if (p.listen) { o.listen = {}; for (const k of LISTEN_KEYS) if (p.listen[k] !== undefined) o.listen[k] = p.listen[k]; }
+    if (hasListen(p)) { o.listen = {}; for (const k of LISTEN_KEYS) if (p.listen[k] !== undefined) o.listen[k] = p.listen[k]; }
     return o;
   };
-  // An entry or page without its progress, to tell whether anything else differs.
+  // An entry or page without its progress.
   const bare = (p) => {
+    if (!hasPlace(p)) return p;
     const o = { ...p };
     for (const k of PLACE_KEYS) delete o[k];
-    if (o.listen) { o.listen = { ...o.listen }; for (const k of LISTEN_KEYS) delete o.listen[k]; }
+    if (o.listen) { o.listen = { ...o.listen }; for (const k of LISTEN_KEYS) delete o.listen[k]; if (!Object.keys(o.listen).length) delete o.listen; }
     return o;
   };
+  // A library as library.json holds it from format 3: no progress.
+  function lean(doc) {
+    if (!doc) return doc;
+    const out = { ...doc, pages: doc.pages.map(bare) };
+    if (doc.outside) { out.outside = {}; for (const [fp, o] of Object.entries(doc.outside)) out.outside[fp] = bare(o); }
+    delete out.feedsSeen;
+    return out;
+  }
+  // Whether a library still carries any progress.
+  const carries = (doc) => !!doc && (!!doc.feedsSeen || (doc.pages || []).some(hasPlace) || Object.values(doc.outside || {}).some(hasPlace));
+  // Every place a library has, { places, seen }.
+  function placesOf(doc) {
+    const places = {};
+    for (const p of doc.pages) if (hasPlace(p)) places[p.id] = placeEntry(p);
+    for (const [fp, o] of Object.entries(doc.outside || {})) if (hasPlace(o)) places["fp:" + fp] = placeEntry(o);
+    return { places, seen: doc.feedsSeen || 0 };
+  }
   // A file as read: { places, seen }; anything else is dropped.
   const progressFile = (d) => ({ places: (d && d.places && typeof d.places === "object" && !Array.isArray(d.places)) ? d.places : {}, seen: d && typeof d.seen === "number" ? d.seen : 0 });
-  // Every device's progress file, each read again only when its sha moved.
+  // Every progress file, each read again only when its sha moved.
   async function readPlaces() {
     const known = load(PLACES_KEY, {}) || {};
     known.list = known.list || {};
@@ -661,30 +694,36 @@
     keep(PLACES_KEY, known);
     return known;
   }
+  // Whether entry `e` says something newer than `p` (an entry or a page).
+  const newer = (e, p) => !p || placeTime(e) > placeTime(p) || (hasReading(e) && !hasReading(p)) || listenTime(e) > listenTime(p) || (hasListen(e) && !hasListen(p));
   // One entry onto a page or an outside entry: the place moved last wins,
   // as in mergeEntry, a spot only onto the same version of the text; the
-  // listening place heard last wins, as in mergeListen.
+  // listening place heard last wins, as in mergeListen. A page with no
+  // place at all (library.json since format 3) takes any.
   function entryOnto(p, e, outside) {
     let next = p;
-    if (placeTime(e) > placeTime(p)) {
+    if (placeTime(e) > placeTime(p) || (hasReading(e) && !hasReading(p))) {
       next = { ...p };
       for (const k of READING) { if (e[k] === undefined) delete next[k]; else next[k] = e[k]; }
       if (e.spot !== undefined && (outside || e.v === ver(next))) next.spot = e.spot; else delete next.spot;
     }
-    if (e.listen && (e.listen.tAt || 0) > listenTime(p)) {
+    if (e.listen && (listenTime(e) > listenTime(p) || (hasListen(e) && !hasListen(p)))) {
       next = next === p ? { ...p } : next;
       next.listen = { ...(p.listen || {}) };
       for (const k of LISTEN_KEYS) { if (e.listen[k] === undefined) delete next.listen[k]; else next.listen[k] = e.listen[k]; }
     }
     return next;
   }
-  // Every progress file onto library.json as GitHub has it.
+  // Every progress file onto library.json as GitHub has it, the shared
+  // one first.
   function placesOver(data, known) {
     const pages = data.pages.slice();
     const by = new Map(pages.map((p, i) => [p.id, i]));
     const outside = data.outside ? { ...data.outside } : null;
     let seen = data.feedsSeen || 0;
-    for (const f of Object.values(known.got || {})) {
+    const got = known.got || {};
+    const files = (got[SHARED] ? [got[SHARED]] : []).concat(Object.entries(got).filter(([d]) => d !== SHARED).map(([, f]) => f));
+    for (const f of files) {
       const file = progressFile(f);
       seen = Math.max(seen, file.seen);
       for (const [id, e] of Object.entries(file.places)) {
@@ -699,51 +738,72 @@
     if (seen) out.feedsSeen = seen;
     return out;
   }
-  // The progress that makes `doc` differ from GitHub's, { places, seen },
-  // or null when anything else differs too (then library.json is
-  // written, as before).
-  function placesOnly(doc, theirs) {
-    for (const k of new Set([...Object.keys(doc), ...Object.keys(theirs)])) if (!["pages", "outside", "feedsSeen"].includes(k) && !same(doc[k], theirs[k])) return null;
-    if ((theirs.feedsSeen || 0) > (doc.feedsSeen || 0)) return null;
-    if (doc.pages.length !== theirs.pages.length) return null;
-    const places = {};
-    const by = new Map(theirs.pages.map((p) => [p.id, p]));
-    for (const p of doc.pages) {
-      const r = by.get(p.id);
-      if (!r) return null;
-      if (same(p, r)) continue;
-      if (!same(bare(p), bare(r))) return null;
-      places[p.id] = placeEntry(p);
-    }
-    const a = doc.outside || {}, b = theirs.outside || {};
-    for (const fp of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (same(a[fp], b[fp])) continue;
-      if (!a[fp] || !b[fp] || !same(bare(a[fp]), bare(b[fp]))) return null;
-      places["fp:" + fp] = placeEntry(a[fp]);
-    }
-    return { places, seen: doc.feedsSeen || 0 };
+  // The places `doc` has that GitHub's (`theirs`, files and all) doesn't.
+  function placesChanged(doc, theirs) {
+    const out = {};
+    const by = new Map(((theirs && theirs.pages) || []).map((p) => [p.id, p]));
+    for (const p of doc.pages) if (hasPlace(p) && !same(placeEntry(p), by.has(p.id) ? placeEntry(by.get(p.id)) : null)) out[p.id] = placeEntry(p);
+    const b = (theirs && theirs.outside) || {};
+    for (const [fp, o] of Object.entries(doc.outside || {})) if (hasPlace(o) && !same(placeEntry(o), b[fp] ? placeEntry(b[fp]) : null)) out["fp:" + fp] = placeEntry(o);
+    return out;
   }
-  // This device's file: what it had, and what's new, less what
-  // library.json itself says by now (`raw`, GitHub's own library).
-  async function sendPlaces(fresh, raw, known) {
+  // Every place `doc` has into sharedplaces.json; one another device
+  // folded meanwhile is taken in, the newer of each.
+  async function foldPlaces(doc, known) {
+    const all = placesOf(doc);
+    let places = all.places, seen = all.seen;
+    for (let tries = 0; ; tries++) {
+      const file = { v: 1, places };
+      if (seen) file.seen = seen;
+      const now = progressFile(known.got[SHARED]);
+      if (known.list[SHARED] && same(now.places, places) && now.seen === seen) return;
+      halt();
+      try {
+        known.list[SHARED] = await write("progress/" + SHARED + ".json", JSON.stringify(file), known.list[SHARED] || null, "Progress: all " + Object.keys(places).length);
+        known.got[SHARED] = file;
+        delete known.etag;
+        keep(PLACES_KEY, known);
+        return;
+      } catch (e) {
+        if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
+        const f = await readJson("progress/" + SHARED + ".json");
+        const theirs = progressFile(f && f.data);
+        known.list[SHARED] = f && f.sha;
+        places = { ...places };
+        for (const [id, e2] of Object.entries(theirs.places)) {
+          if (doc.deleted && doc.deleted[id]) continue;
+          if (!places[id] || newer(e2, places[id])) places[id] = e2;
+        }
+        seen = Math.max(seen, theirs.seen);
+      }
+    }
+  }
+  // This device's file: what it had and what's new here, less what
+  // sharedplaces.json says by now; folded into it when there's a lot,
+  // or when library.json (`raw`) still carries places.
+  async function sendPlaces(doc, theirs, raw, known) {
     const dev = placesDevice();
     const had = progressFile((known.got || {})[dev]);
-    const pages = new Map(raw.pages.map((p) => [p.id, p]));
-    const ahead = (id, e) => {
-      const p = id.startsWith("fp:") ? raw.outside && raw.outside[id.slice(3)] : pages.get(id);
-      return !!p && (placeTime(e) > placeTime(p) || (e.listen && (e.listen.tAt || 0) > listenTime(p)));
-    };
-    const places = {};
-    for (const [id, e] of Object.entries({ ...had.places, ...fresh.places })) if (ahead(id, e)) places[id] = e;
-    const seen = Math.max(had.seen, fresh.seen);
-    const doc = { v: 1, places };
-    if (seen > (raw.feedsSeen || 0)) doc.seen = seen;
-    const text = JSON.stringify(doc);
+    const shared = progressFile((known.got || {})[SHARED]);
+    const all = placesOf(doc);
+    const fresh = placesChanged(doc, theirs);
+    let places = {};
+    for (const [id, e] of Object.entries({ ...had.places, ...fresh })) if (all.places[id] && newer(e, shared.places[id])) places[id] = all.places[id];
+    let seen = Math.max(had.seen, all.seen);
+    if (carries(raw) || Object.keys(places).length > FOLD_AT) {
+      await foldPlaces(doc, known);
+      places = {};
+      seen = 0;
+    }
+    const file = { v: 1, places };
+    if (seen > progressFile(known.got[SHARED]).seen) file.seen = seen;
+    if (!known.list[dev] && !Object.keys(places).length && !file.seen) return;
+    const text = JSON.stringify(file);
     const h = hashOf(text);
     if (known.sent === h && known.list[dev]) return;
     halt();
     known.list[dev] = await put("progress/" + dev + ".json", text, known.list[dev] || null, "Progress: " + Object.keys(places).length);
-    known.got[dev] = doc;
+    known.got[dev] = file;
     known.sent = h;
     // The listing moved with this write; read it again next time.
     delete known.etag;
@@ -760,12 +820,17 @@
     if (!cfg || cfg.paused) return null;
     const f = await readLibrary();
     if (!f || !f.text) { peeked = null; return null; }
-    if (peeked && peeked.sha === f.sha) return { ...peeked, changed: false };
-    let data;
-    try { data = JSON.parse(f.text); } catch (e) { return null; }
-    const pages = data && Array.isArray(data.pages) ? data.pages : [];
-    peeked = { sha: f.sha, pages, text: f.text };
-    return { ...peeked, changed: true };
+    let changed = false;
+    if (!peeked || peeked.sha !== f.sha) {
+      let data;
+      try { data = JSON.parse(f.text); } catch (e) { return null; }
+      peeked = { sha: f.sha, pages: data && Array.isArray(data.pages) ? data.pages : [], text: f.text };
+      changed = true;
+    }
+    // Where you are is in the progress files (format 3).
+    let pages = peeked.pages;
+    if (placesDevice()) try { pages = placesOver({ pages }, await readPlaces()).pages; } catch (e) { /* the library alone */ }
+    return { ...peeked, pages, changed };
   }
   // Whether the library on GitHub differs from what this device last
   // synced; cheap when nothing moved.
@@ -1522,18 +1587,31 @@
     const sentNow = new Map();
     let merged, remote;
     // Other devices' places (and this one's) before the merge, so they
-    // read as GitHub's.
-    let places = null;
-    if (placesDevice() && !noClips) try { places = await readPlaces(); } catch (e) { if (e instanceof Paused) throw e; places = null; }
+    // read as GitHub's. Since format 3 library.json has none, so a sync
+    // that can't read them stops: the merge would take every clip here
+    // for one GitHub has as unread.
+    const places = placesDevice() ? await readPlaces() : null;
     for (let tries = 0; ; tries++) {
       remote = first !== undefined ? first : await readLibraryJson();
       first = undefined;
       if (remote && (!remote.data || !Array.isArray(remote.data.pages))) throw new SyncError(t("The library.json on GitHub isn't Waypage's. Move it away and sync again."));
       const raw = remote ? remote.data : null;
       if (raw) gate(raw);
-      // A format GitHub doesn't say yet goes up even with nothing else new.
-      const behind = (doc) => !!raw && formatOf(raw) < needed(doc);
       if (remote && places) remote = { ...remote, data: placesOver(raw, places) };
+      // What goes up (format 3): the places into the progress files first,
+      // so library.json never drops one that no file has; then library.json
+      // without them, when anything else differs, when it doesn't say this
+      // format yet, or when it still carries places.
+      const sendUp = async (doc, theirs, message) => {
+        if (places) {
+          await sendPlaces(doc, theirs, raw, places);
+          doc = lean(doc);
+          theirs = theirs && lean(theirs);
+        }
+        if (remote && formatOf(raw) >= needed(doc, !!places) && !(places && carries(raw)) && await sameOff(doc, theirs)) return;
+        halt();
+        await writeLibrary(JSON.stringify(stamp(doc, raw, !!places)), remote && remote.sha, message);
+      };
       await breathe();
       // What GitHub would hold of each page, so the two compare like for
       // like; then the merge, off the main thread where it can be.
@@ -1569,9 +1647,7 @@
         if (!remote) break;
         const doc = { ...remoteDoc, feeds: merged.feeds, feedsGone: merged.feedsGone };
         if (merged.feedsSeen) doc.feedsSeen = merged.feedsSeen;
-        if (!behind(doc) && await sameOff(doc, remoteDoc)) break;
-        halt();
-        try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Feeds: " + (merged.feeds || []).length + withPrint(printDoc(doc))); break; } catch (e) {
+        try { await sendUp(doc, remoteDoc, "Feeds: " + (merged.feeds || []).length + withPrint(printDoc(doc))); break; } catch (e) {
           if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
         }
         continue;
@@ -1595,11 +1671,7 @@
         if (!remote) break;
         const doc = placesOnto(remoteDoc, merged);
         if (merged.outside) doc.outside = merged.outside;
-        if (!behind(doc) && await sameOff(doc, remoteDoc)) break;
-        const fresh = !behind(doc) && places && placesOnly(doc, remoteDoc);
-        if (fresh) { await sendPlaces(fresh, raw, places); break; }
-        halt();
-        try { await writeLibrary(JSON.stringify(stamp(doc, raw)), remote.sha, "Places: " + merged.pages.length + " pages"); break; } catch (e) {
+        try { await sendUp(doc, remoteDoc, "Places: " + merged.pages.length + " pages"); break; } catch (e) {
           if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
         }
         continue;
@@ -1690,12 +1762,8 @@
         for (const [k, s] of (f.packs || []).entries()) await remove("pages/" + id + "/pack-" + k, s).catch(() => {});
       }
       await breathe();
-      if (remote && !behind(merged) && await sameOff(merged, remoteDoc)) { keep(SENT_KEY, null); break; }
-      const fresh = remote && !behind(merged) && places && placesOnly(merged, remoteDoc);
-      if (fresh) { await sendPlaces(fresh, raw, places); keep(SENT_KEY, null); break; }
-      halt();
       try {
-        await writeLibrary(JSON.stringify(stamp(merged, raw)), remote && remote.sha, libraryNote(merged.pages.length, printDoc(merged)));
+        await sendUp(merged, remoteDoc, libraryNote(merged.pages.length, printDoc(merged)));
         keep(SENT_KEY, null);
         break;
       } catch (e) {
@@ -2162,7 +2230,7 @@
     FORMAT, needed, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
     // Sync anyway (2026-11): this run of the app syncs a library of that format.
     set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
-    merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
+    merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressChanged: placesChanged, progressOf: placesOf, lean, carries, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
     share, clean, same, urlKey, sameUrl, peek, poll, parseHistory, history, target, printOf, libraryPrint, distinct, revertPlan, revertChanges, inkDiff, noteFilesIn, noteFilesKeep, noteFolders, noteListing, noteTitle, readText, readBytes,
     // This device's name in the commits it writes, and a one-off line for
     // the sync after a put-back (cleared when that sync ends).
