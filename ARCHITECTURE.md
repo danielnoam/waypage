@@ -893,6 +893,27 @@ web copy stay links, as before.
   at once when it's brought in (`outsideKnown`, from the last library
   seen). An entry's `ids` are that file's clip ids on each device; stats
   add them up under this device's own (`stats.same`, kept here only).
+- **Files themselves** (2026-12, `what.files`, off by default; Android
+  only, the FilesSync plugin): a book, PDF or comic read from outside goes
+  up whole as an asset of a draft release ("Waypage files") in the data
+  repo, named by its fingerprint, and `files/index.json` lists them
+  (`{ v, files: { fp: { name, title, kind, ext, size, asset, at } }, gone }`,
+  `sync.mergeFiles`: the newer entry, a later deletion winning). Not
+  committed: GitHub refuses a committed file over 100 MB and a deleted one
+  stays in history; an asset is up to 2 GB and deleting it frees the space.
+  Upload and download are native because uploads.github.com answers no
+  browser and an asset's download is redirected to a host a page can't
+  read, which refuses GitHub's token (the redirect is followed without
+  it). After each sync `filesRun` (app-sync.js) sends what isn't up, one
+  at a time, Wi-Fi only unless changed; another device lists the rest in
+  Files under On GitHub (`filesAway`) and downloads one when it's tapped
+  (or all, with Right away) into Waypage's own files, as a file read from
+  outside with `file.got`, so its place and highlights land by fingerprint.
+  A file missing on a device never removes it: only Delete everywhere
+  (`goneFile`) does, and other devices then drop only their downloaded
+  copies. library.json doesn't change, so older releases see nothing.
+  Never audiobooks (Daniel's call), Kiwix packs, streamed books, notes or
+  watched folders (`fileSyncable`; `syncfiles.test.js`).
 - **Anki** (2026-11, an extension; `syncAnki`, a switch per device in
   `what.anki`, shown only while the extension is on): `anki/decks.json` and
   `anki/cards.json` are shared, merged record by record (`anki.mergeIn`):

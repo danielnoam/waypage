@@ -309,6 +309,13 @@ function renderLibrary() {
       else keep("h:files", () => partHead("files", label), "link" + label);
       for (const p of some(mine)) keep("p:" + p.id, () => pageCard(p), pageSig(p));
     }
+    // Files on GitHub that this device hasn't downloaded (2026-12).
+    const away = part === "files" && !ts.length ? filesAway() : [];
+    if (away.length) {
+      const label = t("On GitHub") + " · " + away.length;
+      keep("h:away", () => sectionHead(label), label);
+      for (const e of away) keep("f:" + e.fp, () => awayCard(e), awaySig(e));
+    }
   }
   if (more) keep("more", () => el("div", { class: "lib-more", "aria-hidden": "true" }));
   if (n && !pages.length && ts.length) {
