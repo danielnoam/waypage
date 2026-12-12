@@ -42,7 +42,7 @@ test("deletions are forgotten after 90 days", () => {
   assert.deepStrictEqual(m.gone, {});
 });
 test("a broken list reads as nothing, bad entries dropped", () => {
-  assert.deepStrictEqual(S.cleanFiles("x"), { v: 1, files: {}, gone: {} });
+  assert.deepStrictEqual(S.cleanFiles("x"), { v: 1, files: {}, gone: {}, bin: {} });
   const c = S.cleanFiles({ files: { nope: e(1), [fp("a")]: { at: 1 }, [fp("b")]: e(1) }, gone: { [fp("c")]: "x" } });
   assert.deepStrictEqual(Object.keys(c.files), [fp("b")]);
   assert.deepStrictEqual(c.gone, {});
@@ -61,6 +61,25 @@ test("only books, PDFs and comics read from outside can go up", () => {
   assert.ok(!S.fileSyncable(f({}, { link: null })), "a copy is a clip, it syncs as one");
   assert.ok(!S.fileSyncable(f({ fp: "" })), "needs its fingerprint");
   assert.ok(!S.fileSyncable(f({ size: S.FILE_MAX + 1 })), "at most 2 GB");
+});
+test("the bin holds a file once, however often it was deleted", () => {
+  const a = { bin: { [fp("a")]: e(now - 50, { gone: now - 40 }) } };
+  const b = { bin: { [fp("a")]: e(now - 20, { gone: now - 10 }) } };
+  const m = S.mergeFiles(a, b, now);
+  assert.deepStrictEqual(Object.keys(m.bin), [fp("a")]);
+  assert.strictEqual(m.bin[fp("a")].gone, now - 10, "the later deletion");
+});
+test("a file added again after its deletion leaves the bin", () => {
+  const m = S.mergeFiles({ bin: { [fp("a")]: e(now - 50, { gone: now - 40 }) }, gone: { [fp("a")]: now - 40 } }, { files: { [fp("a")]: e(now - 5) } }, now);
+  assert.ok(m.files[fp("a")]);
+  assert.ok(!m.bin[fp("a")]);
+});
+test("a bin entry isn't dropped by age in a merge, so its asset is never left behind", () => {
+  const m = S.mergeFiles({ bin: { [fp("a")]: e(1, { gone: 2 }) } }, {}, now);
+  assert.ok(m.bin[fp("a")]);
+});
+test("cleanFiles drops a bin entry with no deletion time", () => {
+  assert.deepStrictEqual(S.cleanFiles({ bin: { [fp("a")]: e(1) } }).bin, {});
 });
 test("off until turned on", () => {
   assert.strictEqual(S.what.files, false);

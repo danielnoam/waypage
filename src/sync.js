@@ -33,6 +33,7 @@
   const NOTE_BASE_MAX = 50 * 1024 * 1024;
   const LOCAL = /^images\//;
   const KEEP_DELETED = 90 * 24 * 3600 * 1000;
+  const BIN_DAYS = 30;
 
   // Fields that are this device's own: its pictures, their sizes, and a
   // collection's cover (each device finds its own).
@@ -2147,14 +2148,24 @@
   const fileSyncable = (p) => !!(p && p.link && p.file && FP.test(p.file.fp || "") && !p.note && !p.remote && !p.audio && !p.watched
     && !NO_FILE_SYNC.has(p.file.kind) && (p.file.size || 0) > 0 && p.file.size <= FILE_MAX);
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const fileEntry = (f) => f && typeof f.at === "number" && typeof f.asset === "number" && typeof f.size === "number"
+    ? { name: str(f.name, 200), title: str(f.title, 300), kind: str(f.kind, 12), ext: str(f.ext, 12), size: f.size, asset: f.asset, at: f.at } : null;
+  // The bin holds a file deleted everywhere for BIN_DAYS, keyed by its
+  // fingerprint like the list, so one file is in it once however often
+  // it was added and deleted. Its asset stays until the bin lets it go.
   function cleanFiles(doc) {
-    const out = { v: 1, files: {}, gone: {} };
+    const out = { v: 1, files: {}, gone: {}, bin: {} };
     if (!doc || typeof doc !== "object") return out;
     for (const [fp, at] of Object.entries(doc.gone || {})) if (FP.test(fp) && typeof at === "number") out.gone[fp] = at;
     for (const [fp, f] of Object.entries(doc.files || {})) {
-      if (!FP.test(fp) || !f || typeof f.at !== "number" || typeof f.asset !== "number" || typeof f.size !== "number") continue;
-      if (out.gone[fp] >= f.at) continue;
-      out.files[fp] = { name: str(f.name, 200) || fp, title: str(f.title, 300), kind: str(f.kind, 12), ext: str(f.ext, 12), size: f.size, asset: f.asset, at: f.at };
+      const e = FP.test(fp) && fileEntry(f);
+      if (!e || out.gone[fp] >= e.at) continue;
+      out.files[fp] = Object.assign(e, { name: e.name || fp });
+    }
+    for (const [fp, f] of Object.entries(doc.bin || {})) {
+      const e = FP.test(fp) && fileEntry(f);
+      if (!e || typeof f.gone !== "number" || (out.files[fp] && out.files[fp].at >= f.gone)) continue;
+      out.bin[fp] = Object.assign(e, { name: e.name || fp, gone: f.gone });
     }
     return out;
   }
@@ -2162,11 +2173,15 @@
   // a deletion wins over an entry from before it. Deletions are kept 90
   // days, so a device that comes back late doesn't send one up again.
   function mergeFiles(a, b, now = Date.now()) {
-    const x = cleanFiles(a), y = cleanFiles(b), out = { v: 1, files: {}, gone: {} };
+    const x = cleanFiles(a), y = cleanFiles(b), out = { v: 1, files: {}, gone: {}, bin: {} };
     for (const g of [x.gone, y.gone]) for (const [fp, at] of Object.entries(g)) if (now - at < KEEP_DELETED && !(out.gone[fp] >= at)) out.gone[fp] = at;
     for (const f of [x.files, y.files]) for (const [fp, e] of Object.entries(f)) {
       if (out.gone[fp] >= e.at) continue;
       if (!out.files[fp] || out.files[fp].at < e.at) out.files[fp] = e;
+    }
+    for (const b of [x.bin, y.bin]) for (const [fp, e] of Object.entries(b)) {
+      if (out.files[fp] && out.files[fp].at >= e.gone) continue;
+      if (!out.bin[fp] || out.bin[fp].gone < e.gone) out.bin[fp] = e;
     }
     return out;
   }
@@ -2181,7 +2196,7 @@
     for (let tries = 0; ; tries++) {
       halt();
       const r = await readFiles();
-      const doc = mergeFiles(r.doc, { files: {}, gone: {} });
+      const doc = mergeFiles(r.doc, {});
       edit(doc);
       const out = cleanFiles(doc);
       try {
@@ -2191,20 +2206,19 @@
       } catch (e) { if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e; }
     }
   }
-  // The list as GitHub has it now, kept for the Files place; an asset
-  // whose file was deleted everywhere is taken away. Part of a sync.
-  async function syncFiles() {
+  // The list as GitHub has it now, kept for the Files place; a file in
+  // the bin past BIN_DAYS loses its asset and leaves the bin. Part of a sync.
+  async function syncFiles(now = Date.now()) {
     halt();
     const r = await readFiles();
     keep(FILES_KEY, { sha: r.sha, doc: r.doc });
-    const gone = Object.keys(r.doc.gone);
-    const left = (cfg.filesLeft || []).filter((x) => gone.includes(x.fp));
-    for (const x of left.slice()) {
-      try { await dropAsset(x.asset); left.splice(left.indexOf(x), 1); } catch (e) { if (e instanceof Paused) throw e; }
+    const old = Object.entries(r.doc.bin).filter(([fp, e]) => now - e.gone >= BIN_DAYS * 864e5 && !r.doc.files[fp]);
+    const dropped = [];
+    for (const [fp, e] of old) {
+      try { await dropAsset(e.asset); dropped.push([fp, e.gone]); } catch (err) { if (err instanceof Paused) throw err; }
     }
-    if (left.length) cfg.filesLeft = left; else delete cfg.filesLeft;
-    keep(CFG_KEY, cfg);
-    return r.doc;
+    if (!dropped.length) return r.doc;
+    return editFiles((doc) => { for (const [fp, at] of dropped) if (doc.bin[fp] && doc.bin[fp].gone === at) delete doc.bin[fp]; }, "Files emptied from the bin");
   }
   const releases = () => API + "/repos/" + cfg.owner + "/" + cfg.repo + "/releases";
   // The draft release the files go in, made the first time. A release
@@ -2286,14 +2300,24 @@
       if (heard && heard.remove) heard.remove();
     }
   }
-  // Delete everywhere: off the list for every device, and its asset gone.
+  // Delete everywhere: off the list for every device, into the bin.
   async function goneFile(fp) {
     if (!cfg || !FP.test(fp)) return;
-    let asset = null;
-    await editFiles((doc) => { if (doc.files[fp]) asset = doc.files[fp].asset; delete doc.files[fp]; doc.gone[fp] = Date.now(); }, "File deleted everywhere");
-    if (asset == null) return;
-    try { await dropAsset(asset); }
-    catch (e) { cfg.filesLeft = (cfg.filesLeft || []).concat([{ fp, asset }]); keep(CFG_KEY, cfg); }
+    await editFiles((doc) => {
+      const at = Date.now();
+      if (doc.files[fp]) doc.bin[fp] = Object.assign({}, doc.files[fp], { gone: at });
+      delete doc.files[fp]; doc.gone[fp] = at;
+    }, "File deleted everywhere");
+  }
+  // Out of the bin and back on every device's list.
+  async function restoreFile(fp) {
+    if (!cfg || !FP.test(fp)) return;
+    await editFiles((doc) => {
+      const e = doc.bin[fp];
+      if (!e) return;
+      delete doc.bin[fp]; delete doc.gone[fp];
+      if (!doc.files[fp]) { const f = Object.assign({}, e, { at: Date.now() }); delete f.gone; doc.files[fp] = f; }
+    }, "File brought back");
   }
 
   // A library file from GitHub, down to what Waypage writes.
@@ -2341,7 +2365,7 @@
     FORMAT, needed, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
     // Sync anyway (2026-11): this run of the app syncs a library of that format.
     set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
-    FILE_MAX, fileSyncable, cleanFiles, mergeFiles, sendFile, getFile, goneFile, get files() { return filesKnown(); }, get canSyncFiles() { return !!fileNative(); },
+    FILE_MAX, fileSyncable, cleanFiles, mergeFiles, sendFile, getFile, goneFile, restoreFile, syncFiles, BIN_DAYS, get files() { return filesKnown(); }, get canSyncFiles() { return !!fileNative(); },
     merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
     share, clean, same, urlKey, sameUrl, peek, poll, parseHistory, history, target, printOf, libraryPrint, distinct, revertPlan, revertChanges, inkDiff, noteFilesIn, noteFilesKeep, noteFolders, noteListing, noteTitle, readText, readBytes,
     // This device's name in the commits it writes, and a one-off line for

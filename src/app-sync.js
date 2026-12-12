@@ -1748,7 +1748,7 @@ async function filesDropGone() {
   if (state.folder) renderFolder();
 }
 async function deleteFileEverywhere(p, where) {
-  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: p.title }))) return;
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there. For 30 days you can bring it back from Synced files.", { title: p.title }))) return;
   try { await C.sync.goneFile(p.file.fp); }
   catch (e) { toast((e && e.message) || t("Couldn't reach GitHub. Try again.")); return; }
   forgetWatched([p]);
@@ -1764,7 +1764,7 @@ async function deleteFileEverywhere(p, where) {
 }
 // Delete everywhere from an On GitHub card: nothing here to remove.
 async function deleteAwayEverywhere(e) {
-  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: e.title || e.name }))) return;
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there. For 30 days you can bring it back from Synced files.", { title: e.title || e.name }))) return;
   try { await C.sync.goneFile(e.fp); }
   catch (x) { toast((x && x.message) || t("Couldn't reach GitHub. Try again.")); return; }
   renderLibrary();
@@ -1794,12 +1794,31 @@ function syncFilesSections() {
     el("span", { class: "choice-note" }, s && s.title === p.title ? t("Sending, {done} of {total}", { done: formatSize(s.done), total: formatSize(s.total) })
       : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync"))));
   const total = all.reduce((n, e) => n + e.size, 0);
+  const bin = Object.entries(C.sync.files.bin || {}).map(([fp, e]) => ({ ...e, fp })).sort((a, b) => b.gone - a.gone);
+  const binRow = (e) => {
+    const left = Math.max(1, Math.ceil((e.gone + C.sync.BIN_DAYS * 864e5 - Date.now()) / 864e5));
+    return el("div", { class: "row file-row" },
+      el("span", { class: "choice-text" },
+        el("span", { class: "choice-label", dir: "auto" }, e.title || e.name),
+        el("span", { class: "choice-note" }, [kind(e), formatSize(e.size), tn(left, "Gone for good in 1 day", "Gone for good in {n} days")].filter(Boolean).join(" · "))),
+      el("button", { class: "card-retry", type: "button", onclick: () => bringBack(e) }, t("Bring back")));
+  };
   return [
     waiting.length ? section(t("Going up"), null, el("div", { class: "group" }, ...waiting.map(sending))) : null,
     section(all.length ? tn(all.length, "1 file on GitHub, {size}", "{n} files on GitHub, {size}", { size: formatSize(total) }) : t("On GitHub"), null,
       all.length ? el("div", { class: "group" }, ...all.map(row)) : el("p", { class: "footnote" }, t("Nothing yet"))),
+    bin.length ? section(t("Deleted everywhere"), null, el("div", { class: "group" }, ...bin.map(binRow)),
+      el("p", { class: "footnote" }, t("Kept for 30 days, then gone from GitHub for good."))) : null,
     fileSync.error ? el("p", { class: "footnote warn" }, fileSync.error) : null,
   ].filter(Boolean);
+}
+async function bringBack(e) {
+  try { await C.sync.restoreFile(e.fp); }
+  catch (x) { toast((x && x.message) || t("Couldn't reach GitHub. Try again.")); return; }
+  renderLibrary();
+  if (sideShown()) renderSide();
+  if (state.section === "syncFiles") renderSection();
+  toast(t("Brought back"));
 }
 async function deleteListedEverywhere(e, p) {
   if (p) { await deleteFileEverywhere(p, "keys"); renderSection(); return; }

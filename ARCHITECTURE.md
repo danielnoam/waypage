@@ -911,7 +911,9 @@ web copy stay links, as before.
   outside with `file.got`, so its place and highlights land by fingerprint.
   A file missing on a device never removes it: only Delete everywhere
   (`goneFile`) does, and other devices then drop only their downloaded
-  copies. library.json doesn't change, so older releases see nothing.
+  copies. It goes to the list's `bin` (keyed by fingerprint, so a file is
+  in it once) for 30 days with its asset kept, `restoreFile` brings it
+  back, and `syncFiles` deletes the asset once the 30 days are up. library.json doesn't change, so older releases see nothing.
   Never audiobooks (Daniel's call), Kiwix packs, streamed books, notes or
   watched folders (`fileSyncable`; `syncfiles.test.js`).
 - **Anki** (2026-11, an extension; `syncAnki`, a switch per device in
