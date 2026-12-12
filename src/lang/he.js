@@ -57,6 +57,7 @@ Keel.i18n.strings("he", {
   "Sync {n} files?": { one: "לסנכרן קובץ אחד?", other: "לסנכרן {n} קבצים?" },
   "{n} files, {size}": { one: "קובץ אחד, {size}", other: "{n} קבצים, {size}" },
   "They stay on GitHub, to download again.": { one: "הוא נשאר ב-GitHub, להורדה חוזרת.", other: "הם נשארים ב-GitHub, להורדה חוזרת." },
+  "In Google Drive": "ב-Google Drive",
   "Any of these colours": "אחד מהצבעים האלה",
   "Has one of them": "יש לה אחד מהם",
   "any of {n} colours": "אחד מ-{n} צבעים",
