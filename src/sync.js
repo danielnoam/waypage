@@ -2145,7 +2145,7 @@
   const RELEASE_TAG = "waypage-files";
   const NO_FILE_SYNC = new Set(["audio", "zim"]);
   // Whether this entry's file can go up at all.
-  const fileSyncable = (p) => !!(p && p.link && p.file && FP.test(p.file.fp || "") && !p.note && !p.remote && !p.audio && !p.watched
+  const fileSyncable = (p) => !!(p && p.link && p.file && FP.test(p.file.fp || "") && !p.note && !p.remote && !p.audio
     && !NO_FILE_SYNC.has(p.file.kind) && (p.file.size || 0) > 0 && p.file.size <= FILE_MAX);
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
   const fileEntry = (f) => f && typeof f.at === "number" && typeof f.asset === "number" && typeof f.size === "number"

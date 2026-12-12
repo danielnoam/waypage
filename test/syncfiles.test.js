@@ -56,7 +56,7 @@ test("only books, PDFs and comics read from outside can go up", () => {
   assert.ok(!S.fileSyncable(f({}, { audio: { parts: [] } })), "never an audiobook folder");
   assert.ok(!S.fileSyncable(f({ kind: "zim" })), "never a Kiwix pack");
   assert.ok(!S.fileSyncable(f({}, { remote: { kind: "abs" } })), "never a streamed book");
-  assert.ok(!S.fileSyncable(f({}, { watched: "w1" })), "never a watched folder's");
+  assert.ok(S.fileSyncable(f({}, { watched: "w1" })), "a watched folder's too (its switch is in app-sync)");
   assert.ok(!S.fileSyncable(f({}, { note: { paper: "plain" } })), "never a note");
   assert.ok(!S.fileSyncable(f({}, { link: null })), "a copy is a clip, it syncs as one");
   assert.ok(!S.fileSyncable(f({ fp: "" })), "needs its fingerprint");

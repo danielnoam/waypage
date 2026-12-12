@@ -1581,7 +1581,8 @@ const filesWait = () => load(FILES_DATA_KEY, "wifi") === "wifi" && C.platform.me
 // This device's files that can go up and aren't on GitHub yet.
 function filesToSend() {
   const known = C.sync.files, seen = new Set();
-  return state.pages.filter((p) => C.sync.fileSyncable(p) && !known.files[p.file.fp] && !(known.gone[p.file.fp] >= (p.savedAt || 0)) && !seen.has(p.file.fp) && seen.add(p.file.fp));
+  const off = new Set(watches().filter((w) => w.noSync).map((w) => w.tree));
+  return state.pages.filter((p) => C.sync.fileSyncable(p) && !(p.watched && off.has(p.watched)) && !known.files[p.file.fp] && !(known.gone[p.file.fp] >= (p.savedAt || 0)) && !seen.has(p.file.fp) && seen.add(p.file.fp));
 }
 // Files on GitHub that no entry here has.
 function filesAway() {

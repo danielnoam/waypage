@@ -3712,11 +3712,21 @@ function watchGroup() {
       el("span", { class: "visually-hidden" }, t("Stop watching")),
       svgX())));
   // Under each folder, the collection its new files go into (1.28.0).
+  // And whether its files go up with Sync files (2026-12, Daniel's ask):
+  // on unless turned off, for a folder something else already syncs.
+  const syncs = filesOn();
   for (const [i, w] of [...list.entries()].reverse()) rows.splice(i + 1, 0, el("div", { class: "row watch-into" },
-    el("span", { class: "row-label" }, t("New files go into")), watchIntoPick(w)));
+    el("span", { class: "row-label" }, t("New files go into")), watchIntoPick(w)),
+    ...(syncs ? [switchRow(t("Sync its files"), t("Up to GitHub with Sync files, for your other devices"), !w.noSync, (v) => {
+      const now = watches().find((x) => x.tree === w.tree);
+      if (!now) return;
+      if (v) delete now.noSync; else now.noSync = true;
+      saveWatch(now);
+      if (v) syncSoon();
+    })] : []));
   rows.push(el("button", { class: "row", type: "button", onclick: pickWatched }, el("span", { class: "row-label accent" }, list.length ? t("Watch another folder") : t("Watch a folder"))));
   const lost = list.filter((w) => w.lost).map((w) => w.name);
-  const sec = section(list.length === 1 ? t("Watched folder") : t("Watched folders"), t("Pick a folder, like Books, and Waypage adds what's in it each time it opens, or when you tap the arrow. New files go into the collection picked under each folder, or one named after their folder, and a file you delete there leaves Waypage too. Each file is read from where it is, so it doesn't sync."),
+  const sec = section(list.length === 1 ? t("Watched folder") : t("Watched folders"), t("Pick a folder, like Books, and Waypage adds what's in it each time it opens, or when you tap the arrow. New files go into the collection picked under each folder, or one named after their folder, and a file you delete there leaves Waypage too. Each file is read from where it is; with Sync files on it also goes up to GitHub, and stays there until you delete it everywhere."),
     el("div", { class: "group" }, ...rows),
     lost.length ? el("p", { class: "footnote warn" }, t("Waypage can't open {join} any more. Pick it again to carry on.", { join: i18n.join(lost, { type: "disjunction" }) })) : null);
   sec.id = "watchSection";

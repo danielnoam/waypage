@@ -914,8 +914,10 @@ web copy stay links, as before.
   copies. It goes to the list's `bin` (keyed by fingerprint, so a file is
   in it once) for 30 days with its asset kept, `restoreFile` brings it
   back, and `syncFiles` deletes the asset once the 30 days are up. library.json doesn't change, so older releases see nothing.
-  Never audiobooks (Daniel's call), Kiwix packs, streamed books, notes or
-  watched folders (`fileSyncable`; `syncfiles.test.js`).
+  Never audiobooks (Daniel's call), Kiwix packs, streamed books or notes
+  (`fileSyncable`; `syncfiles.test.js`). A watched folder's files go up
+  too unless its "Sync its files" switch is off (`noSync` on the watch,
+  checked in `filesToSend`), for a folder something else already syncs.
 - **Anki** (2026-11, an extension; `syncAnki`, a switch per device in
   `what.anki`, shown only while the extension is on): `anki/decks.json` and
   `anki/cards.json` are shared, merged record by record (`anki.mergeIn`):
