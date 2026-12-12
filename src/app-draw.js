@@ -303,11 +303,20 @@ function renderLibrary() {
       else keep("h:notes", () => partHead("notes", label), "link" + label);
       for (const p of some(notes)) keep("p:" + p.id, () => pageCard(p), pageSig(p));
     }
+    // Files on GitHub that this device hasn't downloaded (2026-12) count
+    // as Files too, so the part is there with none here.
+    const away = apart && (!part || part === "files") ? filesAway() : [];
+    if (!part && !mine.length && away.length) keep("h:files", () => partHead("files", t("Files") + " · " + away.length), "link" + away.length);
     if (mine.length && (!part || part === "files")) {
-      const label = t("Files") + " · " + mine.length;
+      const label = t("Files") + " · " + (mine.length + (part ? 0 : away.length));
       if (part || (!folders.length && !clips.length && !notes.length)) keep("h:files", () => sectionHead(label), label);
       else keep("h:files", () => partHead("files", label), "link" + label);
       for (const p of some(mine)) keep("p:" + p.id, () => pageCard(p), pageSig(p));
+    }
+    if (part === "files" && away.length) {
+      const label = t("On GitHub") + " · " + away.length;
+      keep("h:away", () => sectionHead(label), label);
+      for (const e of away) keep("f:" + e.fp, () => awayCard(e), awaySig(e));
     }
   }
   if (more) keep("more", () => el("div", { class: "lib-more", "aria-hidden": "true" }));

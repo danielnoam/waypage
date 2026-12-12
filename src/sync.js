@@ -33,6 +33,7 @@
   const NOTE_BASE_MAX = 50 * 1024 * 1024;
   const LOCAL = /^images\//;
   const KEEP_DELETED = 90 * 24 * 3600 * 1000;
+  const BIN_DAYS = 30;
 
   // Fields that are this device's own: its pictures, their sizes, and a
   // collection's cover (each device finds its own).
@@ -1713,6 +1714,7 @@
       for (const x of extLists()) try { await syncList(x); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
       try { await syncActivity(getPages()); } catch (e) { if (e instanceof Paused) throw e; }
       if (what.transcripts) try { await syncTranscripts(getPages()); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
+      if (what.files && fileNative()) try { await syncFiles(); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
     };
     // Feeds the same way as clips: one changed here while this ran keeps
     // this device's version, which goes up next time. Those not synced
@@ -2121,6 +2123,203 @@
     keep(COVERS_KEY, upOnly ? [...sent] : [...sent].filter((n) => names.includes(n)));
   }
 
+  // ---- Files themselves (2026-12, off until turned on) ----
+  // A file read from outside (a book, a PDF, a comic) can go up whole, so
+  // another device can download it. Not into the repo: a committed file
+  // over 100 MB is refused and a deleted one stays in its history for
+  // ever. Each goes up as an asset of one draft release ("Waypage files",
+  // drafts are seen only by whoever can write the repo), named by its
+  // fingerprint, and files/index.json lists them: { v, files: { fp: { name,
+  // title, kind, ext, size, asset, at } }, gone: { fp: at } }. Nothing in
+  // library.json changes, so a release from before this sees nothing.
+  // Never audiobooks (Daniel, 2026-12: too big), Kiwix packs, streamed
+  // books, notes or watched folders. A file missing on a device never
+  // removes it from GitHub: only Delete everywhere does (`gone`).
+  // Uploading and downloading are native (FilesSync plugin): GitHub's
+  // upload host answers no browser, and an asset's download goes on to a
+  // host that doesn't let a page read it.
+  const FILES_PATH = "files/index.json";
+  const FILES_KEY = "waypage.syncFiles"; // { sha, doc } as last read
+  const FILE_MAX = 2 * 1024 * 1024 * 1024 - 1;
+  const RELEASE_NAME = "Waypage files";
+  const RELEASE_TAG = "waypage-files";
+  const NO_FILE_SYNC = new Set(["audio", "zim"]);
+  // Whether this entry's file can go up at all.
+  const fileSyncable = (p) => !!(p && p.link && p.file && FP.test(p.file.fp || "") && !p.note && !p.remote && !p.audio
+    && !NO_FILE_SYNC.has(p.file.kind) && (p.file.size || 0) > 0 && p.file.size <= FILE_MAX);
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const fileEntry = (f) => f && typeof f.at === "number" && typeof f.asset === "number" && typeof f.size === "number"
+    ? { name: str(f.name, 200), title: str(f.title, 300), kind: str(f.kind, 12), ext: str(f.ext, 12), size: f.size, asset: f.asset, at: f.at } : null;
+  // The bin holds a file deleted everywhere for BIN_DAYS, keyed by its
+  // fingerprint like the list, so one file is in it once however often
+  // it was added and deleted. Its asset stays until the bin lets it go.
+  function cleanFiles(doc) {
+    const out = { v: 1, files: {}, gone: {}, bin: {} };
+    if (!doc || typeof doc !== "object") return out;
+    for (const [fp, at] of Object.entries(doc.gone || {})) if (FP.test(fp) && typeof at === "number") out.gone[fp] = at;
+    for (const [fp, f] of Object.entries(doc.files || {})) {
+      const e = FP.test(fp) && fileEntry(f);
+      if (!e || out.gone[fp] >= e.at) continue;
+      out.files[fp] = Object.assign(e, { name: e.name || fp });
+    }
+    for (const [fp, f] of Object.entries(doc.bin || {})) {
+      const e = FP.test(fp) && fileEntry(f);
+      if (!e || typeof f.gone !== "number" || (out.files[fp] && out.files[fp].at >= f.gone)) continue;
+      out.bin[fp] = Object.assign(e, { name: e.name || fp, gone: f.gone });
+    }
+    return out;
+  }
+  // Two lists as one: the newer entry for a file, the later deletion, and
+  // a deletion wins over an entry from before it. Deletions are kept 90
+  // days, so a device that comes back late doesn't send one up again.
+  function mergeFiles(a, b, now = Date.now()) {
+    const x = cleanFiles(a), y = cleanFiles(b), out = { v: 1, files: {}, gone: {}, bin: {} };
+    for (const g of [x.gone, y.gone]) for (const [fp, at] of Object.entries(g)) if (now - at < KEEP_DELETED && !(out.gone[fp] >= at)) out.gone[fp] = at;
+    for (const f of [x.files, y.files]) for (const [fp, e] of Object.entries(f)) {
+      if (out.gone[fp] >= e.at) continue;
+      if (!out.files[fp] || out.files[fp].at < e.at) out.files[fp] = e;
+    }
+    for (const b of [x.bin, y.bin]) for (const [fp, e] of Object.entries(b)) {
+      if (out.files[fp] && out.files[fp].at >= e.gone) continue;
+      if (!out.bin[fp] || out.bin[fp].gone < e.gone) out.bin[fp] = e;
+    }
+    return out;
+  }
+  const filesKnown = () => cleanFiles((load(FILES_KEY, {}) || {}).doc);
+  async function readFiles() {
+    const r = await readJson(FILES_PATH).catch((e) => { if (e instanceof Paused || !(e instanceof SyntaxError)) throw e; return null; });
+    return { doc: cleanFiles(r && r.data), sha: r ? r.sha : null };
+  }
+  // Changes the list on GitHub with `edit(doc)`, read again and retried
+  // when another device wrote first. Resolves to the list as written.
+  async function editFiles(edit, message) {
+    for (let tries = 0; ; tries++) {
+      halt();
+      const r = await readFiles();
+      const doc = mergeFiles(r.doc, {});
+      edit(doc);
+      const out = cleanFiles(doc);
+      try {
+        const sha = await write(FILES_PATH, JSON.stringify(out), r.sha, message);
+        keep(FILES_KEY, { sha, doc: out });
+        return out;
+      } catch (e) { if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e; }
+    }
+  }
+  // The list as GitHub has it now, kept for the Files place; a file in
+  // the bin past BIN_DAYS loses its asset and leaves the bin. Part of a sync.
+  async function syncFiles(now = Date.now()) {
+    halt();
+    const r = await readFiles();
+    keep(FILES_KEY, { sha: r.sha, doc: r.doc });
+    const old = Object.entries(r.doc.bin).filter(([fp, e]) => now - e.gone >= BIN_DAYS * 864e5 && !r.doc.files[fp]);
+    const dropped = [];
+    for (const [fp, e] of old) {
+      try { await dropAsset(e.asset); dropped.push([fp, e.gone]); } catch (err) { if (err instanceof Paused) throw err; }
+    }
+    if (!dropped.length) return r.doc;
+    return editFiles((doc) => { for (const [fp, at] of dropped) if (doc.bin[fp] && doc.bin[fp].gone === at) delete doc.bin[fp]; }, "Files emptied from the bin");
+  }
+  const releases = () => API + "/repos/" + cfg.owner + "/" + cfg.repo + "/releases";
+  // The draft release the files go in, made the first time. A release
+  // holds 1000 assets; past that a second is made.
+  async function fileRelease() {
+    if (cfg.filesRelease) return cfg.filesRelease;
+    halt();
+    const r = await call(releases() + "?per_page=100");
+    if (!r.ok) throw await fail(r);
+    const had = (await r.json()).find((x) => x && x.name === RELEASE_NAME && x.draft && (x.assets || []).length < 990);
+    let id = had && had.id;
+    if (!id) {
+      const made = await call(releases(), { method: "POST", body: { tag_name: RELEASE_TAG, name: RELEASE_NAME, draft: true,
+        body: "Files Waypage syncs (Settings › GitHub sync › Files). Leave this draft as it is: publishing it would make nothing public in a private repo, but Waypage looks for the draft." } });
+      if (!made.ok) throw await fail(made);
+      id = (await made.json()).id;
+    }
+    cfg.filesRelease = id;
+    keep(CFG_KEY, cfg);
+    return id;
+  }
+  const fileNative = () => (C.platform && C.platform.plugin ? C.platform.plugin("FilesSync") : null);
+  // Sends one file (an entry `p` read from outside) and lists it. Resolves
+  // to the list, or null when it's already there or can't go.
+  async function sendFile(p, onProgress) {
+    const N = fileNative();
+    if (!cfg || !N || !fileSyncable(p)) return null;
+    const fp = p.file.fp, known = filesKnown();
+    // Deleted everywhere before this copy was added: not sent again.
+    if (known.files[fp] || known.gone[fp] >= (p.savedAt || 0)) return null;
+    const id = await fileRelease();
+    const ext = (str(p.file.ext, 12) || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+    const name = fp + "." + ext;
+    let asset = null;
+    const heard = onProgress && N.addListener ? await N.addListener("progress", (e) => { if (e && e.id === fp) onProgress(e.done, e.total); }) : null;
+    try {
+      halt();
+      asset = await N.upload({ id: fp, uri: p.link, size: p.file.size, token: cfg.token,
+        url: "https://uploads.github.com/repos/" + cfg.owner + "/" + cfg.repo + "/releases/" + id + "/assets?name=" + encodeURIComponent(name) });
+    } catch (e) {
+      // Sent before (the list wasn't written): use that one.
+      if (String(e && e.code) === "422") asset = await findAsset(id, name);
+      else if (String(e && e.code) === "404") { delete cfg.filesRelease; keep(CFG_KEY, cfg); throw new SyncError(t("Waypage's files release is gone from GitHub. It's made again on the next sync.")); }
+      else throw new SyncError(t("Couldn't send {name}: {why}", { name: p.title || p.file.name || name, why: (e && e.message) || e }));
+      if (!asset) throw new SyncError(t("Couldn't send {name}.", { name: p.title || name }));
+    } finally {
+      if (heard && heard.remove) heard.remove();
+    }
+    const entry = { name: str(p.file.name, 200) || name, title: str(p.title, 300), kind: str(p.file.kind, 12), ext, size: p.file.size, asset: Number(asset.id), at: Date.now() };
+    return editFiles((doc) => { if (!(doc.gone[fp] >= (p.savedAt || 0))) { delete doc.gone[fp]; doc.files[fp] = entry; } }, "File: " + (p.title || name).slice(0, 60));
+  }
+  async function findAsset(id, name) {
+    for (let page = 1; page < 12; page++) {
+      const r = await call(releases() + "/" + id + "/assets?per_page=100&page=" + page);
+      if (!r.ok) throw await fail(r);
+      const list = await r.json();
+      const hit = list.find((a) => a && a.name === name);
+      if (hit || list.length < 100) return hit || null;
+    }
+    return null;
+  }
+  async function dropAsset(asset) {
+    const r = await call(releases() + "/assets/" + asset, { method: "DELETE" });
+    if (!r.ok && r.status !== 404) throw await fail(r);
+  }
+  // Downloads a listed file into this device's cache; resolves to its uri.
+  async function getFile(fp, onProgress) {
+    const N = fileNative(), e = filesKnown().files[fp];
+    if (!cfg || !N || !e) throw new SyncError(t("That file isn't on GitHub any more."));
+    const heard = onProgress && N.addListener ? await N.addListener("progress", (x) => { if (x && x.id === fp) onProgress(x.done, x.total); }) : null;
+    try {
+      const got = await N.download({ id: fp, token: cfg.token, name: fp + "." + (e.ext || "bin"),
+        url: releases() + "/assets/" + e.asset });
+      return got.uri;
+    } catch (x) {
+      if (String(x && x.code) === "cancelled") throw x;
+      throw new SyncError(String(x && x.code) === "404" ? t("That file isn't on GitHub any more.") : t("Couldn't download it: {why}", { why: (x && x.message) || x }));
+    } finally {
+      if (heard && heard.remove) heard.remove();
+    }
+  }
+  // Delete everywhere: off the list for every device, into the bin.
+  async function goneFile(fp) {
+    if (!cfg || !FP.test(fp)) return;
+    await editFiles((doc) => {
+      const at = Date.now();
+      if (doc.files[fp]) doc.bin[fp] = Object.assign({}, doc.files[fp], { gone: at });
+      delete doc.files[fp]; doc.gone[fp] = at;
+    }, "File deleted everywhere");
+  }
+  // Out of the bin and back on every device's list.
+  async function restoreFile(fp) {
+    if (!cfg || !FP.test(fp)) return;
+    await editFiles((doc) => {
+      const e = doc.bin[fp];
+      if (!e) return;
+      delete doc.bin[fp]; delete doc.gone[fp];
+      if (!doc.files[fp]) { const f = Object.assign({}, e, { at: Date.now() }); delete f.gone; doc.files[fp] = f; }
+    }, "File brought back");
+  }
+
   // A library file from GitHub, down to what Waypage writes.
   function clean(doc) {
     const pages = [];
@@ -2166,6 +2365,7 @@
     FORMAT, needed, TooOld, formatOf, Missing, restoreMissing, set dropMissing(n) { dropOk = n; },
     // Sync anyway (2026-11): this run of the app syncs a library of that format.
     set anyway(need) { anyway = Math.max(anyway, Number(need) || 0); },
+    FILE_MAX, fileSyncable, cleanFiles, mergeFiles, sendFile, getFile, goneFile, restoreFile, syncFiles, BIN_DAYS, get files() { return filesKnown(); }, get canSyncFiles() { return !!fileNative(); },
     merge, mergeTags, mergeMarks, mergeInk, mergeListen, mergeOutside, cleanOutside, outsideOf, outsideOnto, mergeFeeds, oneCopyEach, outgoing, incoming, sendBatches, blobSha, progressOver: placesOver, progressOnly: placesOnly, connect, disconnect, run, SyncError, KEY_URL, NEW_REPO_URL, tokenIn, setupLink,
     share, clean, same, urlKey, sameUrl, peek, poll, parseHistory, history, target, printOf, libraryPrint, distinct, revertPlan, revertChanges, inkDiff, noteFilesIn, noteFilesKeep, noteFolders, noteListing, noteTitle, readText, readBytes,
     // This device's name in the commits it writes, and a one-off line for
@@ -2186,7 +2386,7 @@
     get progress() { return progress; },
     get links() { return !!(cfg && cfg.links); },
     // What this device syncs (1.47.0): clips, feeds, newsletters, stats, Anki.
-    get what() { return { clips: true, notes: true, feeds: true, newsletters: true, stats: true, anki: true, activity: false, transcripts: true, ...((cfg && cfg.what) || {}) }; },
+    get what() { return { clips: true, notes: true, feeds: true, newsletters: true, stats: true, anki: true, activity: false, transcripts: true, files: false, ...((cfg && cfg.what) || {}) }; },
     setWhat(k, v) {
       if (!cfg) return;
       cfg.what = { ...this.what, [k]: !!v };

@@ -1572,6 +1572,7 @@ const SECTIONS = {
     value: () => SETTINGS[1].options.find((o) => o.value === SETTINGS[1].get()).label },
   sync: { title: t("GitHub sync"), build: syncSections, value: () => (C.sync.on ? (C.sync.last.error ? t("Stopped") : t("On")) : t("Off")) },
   syncHistory: { title: t("Sync history"), build: historySections, value: () => "", parent: "sync" },
+  syncFiles: { title: t("Synced files"), build: () => syncFilesSections(), value: () => "", parent: "sync" },
   drive: { title: t("Google Drive"), build: driveSections, value: driveValue },
   notifications: { title: t("Notifications"), build: notesSections, value: notesValue },
   edit: { title: t("Find and replace"), build: editGroup, value: () => "", parent: "library" },

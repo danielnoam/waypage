@@ -184,6 +184,7 @@ async function syncNow(quiet = true) {
   if (joined && unsynced) return syncNow(quiet);
   if (state.section === "sync") renderSection();
   paintDownloads();
+  if (res && !res.light) filesRun();
   if (res && res.downloads.length) { syncQueue.push(...res.downloads.map((p) => p.id)); keepQueue(); fetchPictures(); }
   if (res && res.fromLinks.length) saveFromLinks(res.fromLinks);
   if (res && res.light) { if (!quiet) toast(t("Places and reading time synced. Clips wait for Wi-Fi.")); return res; }
@@ -362,7 +363,7 @@ async function fetchPictures() {
 // off, the three steps to a first device and a way in for the next one;
 // on, the state and a code that sets up another device.
 function syncSections() {
-  return C.sync.on ? [C.sync.oldToken ? syncNewToken() : null, syncState(), syncsList(), syncActivity(), syncWhat(), syncShare(), syncLeave()] : [syncSteps(), syncJoin()];
+  return C.sync.on ? [C.sync.oldToken ? syncNewToken() : null, syncState(), syncsList(), syncFilesSection(), syncActivity(), syncWhat(), syncShare(), syncLeave()] : [syncSteps(), syncJoin()];
 }
 async function connectSync(text, btn) {
   if (btn) { btn.disabled = true; btn.textContent = t("Connecting…"); }
@@ -1565,4 +1566,263 @@ function driveDue() {
   if (driveDueSaid) return;
   driveDueSaid = true;
   toast(t("Your Google Drive backup is due"), t("Back up"), () => driveBackUp(false));
+}
+
+// ---- Files themselves (2026-12, off until turned on) ----
+// A book, PDF or comic read from outside goes up whole (sync.js sendFile),
+// and another device lists it in Files as on GitHub until it's opened or,
+// with Right away, downloads it after a sync. Wi-Fi only unless changed.
+// Never audiobooks. The app on Android only (the FilesSync plugin).
+const FILES_DATA_KEY = "waypage.syncFilesData"; // "wifi" (default) or "any"
+const FILES_GET_KEY = "waypage.syncFilesGet";   // "open" (default) or "now"
+const fileSync = { sending: null, sent: 0, toSend: 0, error: "", gets: new Map() };
+const filesOn = () => C.sync.on && C.sync.what.files && C.sync.canSyncFiles;
+const filesWait = () => load(FILES_DATA_KEY, "wifi") === "wifi" && C.platform.metered;
+// This device's files that can go up and aren't on GitHub yet.
+function filesToSend() {
+  const known = C.sync.files, seen = new Set();
+  const off = new Set(watches().filter((w) => w.noSync).map((w) => w.tree));
+  return state.pages.filter((p) => C.sync.fileSyncable(p) && !(p.watched && off.has(p.watched)) && !known.files[p.file.fp] && !(known.gone[p.file.fp] >= (p.savedAt || 0)) && !seen.has(p.file.fp) && seen.add(p.file.fp));
+}
+// Files on GitHub that no entry here has.
+function filesAway() {
+  if (!filesOn()) return [];
+  const here = new Set(state.pages.filter((p) => p.link && p.file && p.file.fp).map((p) => p.file.fp));
+  return Object.entries(C.sync.files.files).filter(([fp]) => !here.has(fp)).map(([fp, e]) => ({ ...e, fp }))
+    .sort((a, b) => b.at - a.at);
+}
+const fileOnGitHub = (p) => !!(filesOn() && p && p.link && p.file && p.file.fp && C.sync.files.files[p.file.fp]);
+function syncFilesSection() {
+  const on = C.sync.what.files;
+  if (!C.sync.canSyncFiles) {
+    return section(t("Files"), null, el("div", { class: "group" }, el("div", { class: "row" },
+      el("span", { class: "choice-text" }, el("span", { class: "choice-label" }, t("Sync files")),
+        el("span", { class: "choice-note" }, t("In the Android app only, for now"))))));
+  }
+  const known = C.sync.files, list = Object.values(known.files);
+  const total = list.reduce((n, e) => n + e.size, 0);
+  const s = fileSync.sending;
+  const rows = [switchRow(t("Sync files"), on ? t("Books, PDFs and comics") : t("Off. Each file stays on the device it's on"), on, (v) => {
+    if (v) { renderSection(); openMenu("filesOn"); return; }
+    C.sync.setWhat("files", false);
+    renderSection();
+  })];
+  if (on) rows.push(
+    pickRow({ label: t("On other devices"), get: () => load(FILES_GET_KEY, "open"), set: (v) => { store(FILES_GET_KEY, v); if (v === "now") filesRun(); },
+      options: [{ value: "open", label: t("When you open one"), note: t("Shows in Files, downloads when you tap it") },
+        { value: "now", label: t("Right away"), note: t("Every synced file, after each sync") }] }),
+    C.platform.knowsConnection ? pickRow({ label: t("Files move on"), get: () => load(FILES_DATA_KEY, "wifi"), set: (v) => { store(FILES_DATA_KEY, v); filesRun(); },
+      options: [{ value: "wifi", label: t("Wi-Fi only"), note: t("Uploads and downloads wait for Wi-Fi") },
+        { value: "any", label: t("Any connection"), note: t("Uses mobile data too") }] }) : null,
+    navRow(t("On GitHub"), s ? t("Sending {title}, {done} of {total}", { title: s.title, done: formatSize(s.done), total: formatSize(s.total) })
+      : list.length ? tn(list.length, "1 file, {size}", "{n} files, {size}", { size: formatSize(total) }) : t("Nothing yet"), () => openSection("syncFiles", false, true)));
+  return section(t("Files"), t("Books, PDFs and comics you read from outside go up to your {repo} repo, so your other devices can open them too. Another device downloads one when you open it. A file is never deleted from GitHub because it's missing on a device: only Delete everywhere, in a file's menu, does that. Audiobooks, Kiwix packs and watched folders never sync, and a file can be up to 2 GB.", { repo: C.sync.account.split("/")[1] || "waypage-data" }),
+    el("div", { class: "group" }, ...rows.filter(Boolean)),
+    fileSync.error && on ? el("p", { class: "footnote warn" }, fileSync.error) : null);
+}
+// Turning it on says what goes up first.
+MENUS.filesOn = { label: t("Sync files"), build: () => filesOnSheet() };
+function filesOnSheet() {
+  const list = state.pages.filter(C.sync.fileSyncable);
+  const fps = new Set(list.map((p) => p.file.fp));
+  const size = list.filter((p) => fps.delete(p.file.fp)).reduce((n, p) => n + p.file.size, 0);
+  const n = new Set(list.map((p) => p.file.fp)).size;
+  const go = (yes) => async () => {
+    await back();
+    if (!yes) return;
+    C.sync.setWhat("files", true);
+    if (state.section === "sync") renderSection();
+    syncNow(true);
+  };
+  const row = (label, note, cls, onclick) => el("button", { class: "row", type: "button", onclick },
+    el("span", { class: "choice-text" }, el("span", { class: "choice-label" + (cls ? " " + cls : "") }, label), el("span", { class: "choice-note" }, note)));
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title" }, n ? tn(n, "Sync 1 file?", "Sync {n} files?") : t("Sync files?")),
+      el("p", { class: "meta" }, n ? t("{size} goes up to {repo}, on Wi-Fi unless you change it.", { size: formatSize(size), repo: C.sync.account.split("/")[1] || "waypage-data" })
+        : t("Books, PDFs and comics you read from outside go up as you add them."))),
+    el("div", { class: "group" },
+      row(n ? t("Sync them") : t("Turn it on"), t("Your other devices list them in Files and download each when you open it."), "accent", go(true)),
+      row(t("Not now"), t("Nothing goes up."), "", go(false))));
+}
+// Sends what isn't up yet, one at a time, then on a device that asked
+// for Right away downloads what isn't here. After each sync.
+let filesRunning = false;
+async function filesRun() {
+  if (filesRunning || !filesOn() || C.sync.paused || !navigator.onLine || filesWait()) return;
+  filesRunning = true;
+  fileSync.error = "";
+  try {
+    await filesDropGone();
+    for (const p of filesToSend()) {
+      if (!filesOn() || C.sync.paused || filesWait()) break;
+      fileSync.sending = { title: p.title, done: 0, total: p.file.size };
+      if (state.section === "sync") renderSection();
+      try {
+        await C.sync.sendFile(p, (done, total) => {
+          Object.assign(fileSync.sending || {}, { done, total: total || p.file.size });
+          if (state.section === "sync") renderSection();
+        });
+      } catch (e) { fileSync.error = (e && e.message) || String(e); console.error(e); break; }
+    }
+    fileSync.sending = null;
+    if (load(FILES_GET_KEY, "open") === "now") for (const e of filesAway()) {
+      if (!filesOn() || C.sync.paused || filesWait()) break;
+      if (!(await fileGet(e, false))) break;
+    }
+  } finally {
+    filesRunning = false;
+    fileSync.sending = null;
+    if (state.section === "sync") renderSection();
+    if (state.part === "files") renderLibrary();
+    if (sideShown()) renderSide();
+  }
+}
+// Downloads a file that's on GitHub into Waypage's own files and adds it
+// like one read from outside, so its place and highlights come with it.
+// Resolves to true when it's here.
+async function fileGet(e, open) {
+  if (fileSync.gets.has(e.fp)) return false;
+  if (!navigator.onLine) { if (open) toast(t("You're offline. Download it when you're back online.")); return false; }
+  if (open && filesWait() && !confirm(t("You're on mobile data. Download {name} ({size}) anyway?", { name: e.title || e.name, size: formatSize(e.size) }))) return false;
+  const got = { done: 0, total: e.size };
+  fileSync.gets.set(e.fp, got);
+  renderLibrary();
+  try {
+    const cached = await C.sync.getFile(e.fp, (done, total) => { got.done = done; got.total = total > 0 ? total : e.size; renderLibraryLater(); if (state.section === "syncFiles") renderSection(); });
+    const ref = await C.platform.keepMade(cached, e.name || e.fp + "." + (e.ext || "bin"), "app");
+    if (!ref) throw new Error(t("Couldn't keep the file."));
+    const file = await C.platform.files.blob(ref, e.size);
+    const kind = await C.files.kindOf(file);
+    const meta = await C.files.bring(file, kind, { link: ref, has: () => false });
+    meta.file.got = true;
+    if (e.title) meta.title = e.title;
+    fileSeries(meta);
+    outsideKnown(meta);
+    state.pages.unshift(meta);
+    await C.store.writeIndex(state.pages);
+    await loadThumbs();
+    C.store.keepStored();
+    if (open) openPage(meta.id);
+    return true;
+  } catch (x) {
+    if (open || !(x && x.code === "cancelled")) toast((x && x.message) || t("Couldn't download it."));
+    return false;
+  } finally {
+    fileSync.gets.delete(e.fp);
+    if (state.section === "syncFiles") renderSection();
+    renderLibrary();
+    if (sideShown()) renderSide();
+  }
+}
+const awaySig = (e) => { const g = fileSync.gets.get(e.fp); return [e.fp, e.title, e.size, g ? Math.round((g.done / (g.total || 1)) * 50) : -1].join("|"); };
+function awayCard(e) {
+  const g = fileSync.gets.get(e.fp);
+  const part = g && g.total ? Math.min(1, g.done / g.total) : 0;
+  return el("div", { class: "card page-card away" + (g ? " getting" : "") },
+    el("button", { class: "card-open", type: "button", "aria-label": t("Download {title}", { title: e.title || e.name }), onclick: () => fileGet(e, true) }),
+    el("span", { class: "card-thumb site-mark", "aria-hidden": "true" }, el("span", { class: "site-letter file-ext" }, (e.ext || "?").toUpperCase())),
+    el("span", { class: "card-body" },
+      el("span", { class: "card-title", dir: "auto" }, e.title || e.name),
+      el("span", { class: "card-status" }, g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
+        : [t("On GitHub"), formatSize(e.size)].join(" · "),
+        g ? null : " · ", g ? null : el("button", { class: "card-retry", type: "button", onclick: () => fileGet(e, true) }, t("Download")),
+        g ? null : " · ", g ? null : el("button", { class: "card-retry warn", type: "button", onclick: () => deleteAwayEverywhere(e) }, t("Delete"))),
+      g ? el("span", { class: "progress thin", role: "progressbar", "aria-label": t("Downloaded so far"), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(part * 100)) },
+        el("span", { class: "progress-fill", style: "transform: scaleX(" + part + ")" })) : null));
+}
+// A copy sync downloaded is Waypage's own: removed, the file goes too
+// (it's still on GitHub).
+function dropFileCopy(p) {
+  if (p && p.link && p.file && p.file.got) C.platform.dropKept(p.link);
+}
+// Deleted everywhere on another device: the copies sync downloaded here
+// go. A file of your own read from outside stays, and stays out of sync.
+async function filesDropGone() {
+  const gone = C.sync.files.gone;
+  const list = state.pages.filter((p) => p.link && p.file && p.file.got && gone[p.file.fp] && state.open !== p);
+  if (!list.length) return;
+  for (const p of list) { dropFileCopy(p); await C.store.removePage(p.id); }
+  state.pages = state.pages.filter((p) => !list.includes(p));
+  await C.store.writeIndex(state.pages);
+  renderLibrary();
+  if (state.folder) renderFolder();
+}
+async function deleteFileEverywhere(p, where) {
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there. For 30 days you can bring it back from Synced files.", { title: p.title }))) return;
+  try { await C.sync.goneFile(p.file.fp); }
+  catch (e) { toast((e && e.message) || t("Couldn't reach GitHub. Try again.")); return; }
+  forgetWatched([p]);
+  releaseLinks([p]); dropFileCopy(p);
+  await C.store.removePage(p.id);
+  state.pages = state.pages.filter((x) => x.id !== p.id);
+  await C.store.writeIndex(state.pages);
+  if (where === "reader") history.go(state.sheet ? -2 : -1);
+  else if (where !== "keys") await back(andFolder(1));
+  renderLibrary();
+  if (state.folder) renderFolder();
+  toast(t("Deleted everywhere"));
+}
+// Delete everywhere from an On GitHub card: nothing here to remove.
+async function deleteAwayEverywhere(e) {
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there. For 30 days you can bring it back from Synced files.", { title: e.title || e.name }))) return;
+  try { await C.sync.goneFile(e.fp); }
+  catch (x) { toast((x && x.message) || t("Couldn't reach GitHub. Try again.")); return; }
+  renderLibrary();
+  if (sideShown()) renderSide();
+  toast(t("Deleted everywhere"));
+}
+// Every synced file in one list (2026-12, Daniel's ask): which are on
+// this device, which wait to go up, and Delete everywhere for each.
+function syncFilesSections() {
+  if (!filesOn()) return [section(null, null, el("p", { class: "footnote" }, t("Turn on Sync files to see them here.")))];
+  const here = new Map(state.pages.filter((p) => p.link && p.file && p.file.fp && !p.note).map((p) => [p.file.fp, p]));
+  const all = Object.entries(C.sync.files.files).map(([fp, e]) => ({ ...e, fp })).sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
+  const waiting = filesToSend();
+  const s = fileSync.sending;
+  const kind = (e) => (e.ext || "").toUpperCase();
+  const row = (e) => {
+    const p = here.get(e.fp), g = fileSync.gets.get(e.fp);
+    const note = g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
+      : [kind(e), formatSize(e.size), p ? t("On this device") : t("Not on this device")].filter(Boolean).join(" · ");
+    return el("div", { class: "row file-row" },
+      el("button", { class: "choice-text file-open", type: "button", onclick: () => { if (p) { closeSettings(); openPage(p.id); } else fileGet(e, true).then(() => { if (state.section === "syncFiles") renderSection(); }); } },
+        el("span", { class: "choice-label", dir: "auto" }, e.title || e.name), el("span", { class: "choice-note" }, note)),
+      el("button", { class: "card-retry warn", type: "button", onclick: () => deleteListedEverywhere(e, p) }, t("Delete")));
+  };
+  const sending = (p) => el("div", { class: "row" }, el("span", { class: "choice-text" },
+    el("span", { class: "choice-label", dir: "auto" }, p.title),
+    el("span", { class: "choice-note" }, s && s.title === p.title ? t("Sending, {done} of {total}", { done: formatSize(s.done), total: formatSize(s.total) })
+      : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync"))));
+  const total = all.reduce((n, e) => n + e.size, 0);
+  const bin = Object.entries(C.sync.files.bin || {}).map(([fp, e]) => ({ ...e, fp })).sort((a, b) => b.gone - a.gone);
+  const binRow = (e) => {
+    const left = Math.max(1, Math.ceil((e.gone + C.sync.BIN_DAYS * 864e5 - Date.now()) / 864e5));
+    return el("div", { class: "row file-row" },
+      el("span", { class: "choice-text" },
+        el("span", { class: "choice-label", dir: "auto" }, e.title || e.name),
+        el("span", { class: "choice-note" }, [kind(e), formatSize(e.size), tn(left, "Gone for good in 1 day", "Gone for good in {n} days")].filter(Boolean).join(" · "))),
+      el("button", { class: "card-retry", type: "button", onclick: () => bringBack(e) }, t("Bring back")));
+  };
+  return [
+    waiting.length ? section(t("Going up"), null, el("div", { class: "group" }, ...waiting.map(sending))) : null,
+    section(all.length ? tn(all.length, "1 file on GitHub, {size}", "{n} files on GitHub, {size}", { size: formatSize(total) }) : t("On GitHub"), null,
+      all.length ? el("div", { class: "group" }, ...all.map(row)) : el("p", { class: "footnote" }, t("Nothing yet"))),
+    bin.length ? section(t("Deleted everywhere"), null, el("div", { class: "group" }, ...bin.map(binRow)),
+      el("p", { class: "footnote" }, t("Kept for 30 days, then gone from GitHub for good."))) : null,
+    fileSync.error ? el("p", { class: "footnote warn" }, fileSync.error) : null,
+  ].filter(Boolean);
+}
+async function bringBack(e) {
+  try { await C.sync.restoreFile(e.fp); }
+  catch (x) { toast((x && x.message) || t("Couldn't reach GitHub. Try again.")); return; }
+  renderLibrary();
+  if (sideShown()) renderSide();
+  if (state.section === "syncFiles") renderSection();
+  toast(t("Brought back"));
+}
+async function deleteListedEverywhere(e, p) {
+  if (p) { await deleteFileEverywhere(p, "keys"); renderSection(); return; }
+  await deleteAwayEverywhere(e);
+  renderSection();
 }
