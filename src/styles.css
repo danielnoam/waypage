@@ -437,6 +437,7 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
   vertical-align: middle;
 }
 .card-retry:disabled { color: var(--muted); cursor: default; }
+.card-retry.warn { color: var(--warn); }
 /* A file on GitHub not downloaded here yet (2026-12): quieter until it is. */
 .page-card.away:not(.getting) .card-thumb, .page-card.away:not(.getting) .card-title { opacity: 0.6; }
 /* Narrate on Continue reading (2026-11): a round button on the card's

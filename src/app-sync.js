@@ -1726,7 +1726,8 @@ function awayCard(e) {
       el("span", { class: "card-title", dir: "auto" }, e.title || e.name),
       el("span", { class: "card-status" }, g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
         : [t("On GitHub"), formatSize(e.size)].join(" · "),
-        g ? null : " · ", g ? null : el("button", { class: "card-retry", type: "button", onclick: () => fileGet(e, true) }, t("Download"))),
+        g ? null : " · ", g ? null : el("button", { class: "card-retry", type: "button", onclick: () => fileGet(e, true) }, t("Download")),
+        g ? null : " · ", g ? null : el("button", { class: "card-retry warn", type: "button", onclick: () => deleteAwayEverywhere(e) }, t("Delete"))),
       g ? el("span", { class: "progress thin", role: "progressbar", "aria-label": t("Downloaded so far"), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(part * 100)) },
         el("span", { class: "progress-fill", style: "transform: scaleX(" + part + ")" })) : null));
 }
@@ -1748,7 +1749,7 @@ async function filesDropGone() {
   if (state.folder) renderFolder();
 }
 async function deleteFileEverywhere(p, where) {
-  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: p.title }))) return;
+  if (where !== "keys" && !confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: p.title }))) return;
   try { await C.sync.goneFile(p.file.fp); }
   catch (e) { toast((e && e.message) || t("Couldn't reach GitHub. Try again.")); return; }
   forgetWatched([p]);
@@ -1760,5 +1761,38 @@ async function deleteFileEverywhere(p, where) {
   else if (where !== "keys") await back(andFolder(1));
   renderLibrary();
   if (state.folder) renderFolder();
+  toast(t("Deleted everywhere"));
+}
+// Removing a file that's on GitHub asks which (2026-12, Daniel's test):
+// only here, where it stays on GitHub to download again, or everywhere.
+let fileRemoving = null;
+MENUS.fileRemove = { label: t("Remove from Waypage"), build: () => fileRemoveSheet() };
+function askFileRemove(p) {
+  fileRemoving = p;
+  openMenu("fileRemove");
+}
+function fileRemoveSheet() {
+  const p = fileRemoving;
+  if (!p) return el("div");
+  const row = (label, note, cls, onclick) => el("button", { class: "row", type: "button", onclick },
+    el("span", { class: "choice-text" }, el("span", { class: "choice-label" + (cls ? " " + cls : "") }, label), el("span", { class: "choice-note" }, note)));
+  const after = async () => { if (state.open === p) history.back(); };
+  return el("div", { class: "page-controls" },
+    el("div", { class: "menu-head" },
+      el("p", { class: "menu-title", dir: "auto" }, p.title),
+      el("p", { class: "meta" }, [(p.file.ext || "").toUpperCase(), formatSize(p.file.size || 0), t("On GitHub")].filter(Boolean).join(" · "))),
+    el("div", { class: "group" },
+      row(t("Remove from this device"), p.file.got ? t("Frees {size} here. It stays on GitHub, to download again from Files.", { size: formatSize(p.file.size || 0) })
+        : t("The file itself stays where it is, and on GitHub to download again from Files."), "", async () => { await back(); await deletePage(p, "keys", true); after(); }),
+      row(t("Delete everywhere"), t("From GitHub and every device that downloaded it. A copy you added yourself on a device stays there."), "warn",
+        async () => { await back(); await deleteFileEverywhere(p, "keys"); after(); })));
+}
+// Delete everywhere from an On GitHub card: nothing here to remove.
+async function deleteAwayEverywhere(e) {
+  if (!confirm(t("Delete “{title}” everywhere? It goes from GitHub and from every device that downloaded it. A copy you added yourself on a device stays there.", { title: e.title || e.name }))) return;
+  try { await C.sync.goneFile(e.fp); }
+  catch (x) { toast((x && x.message) || t("Couldn't reach GitHub. Try again.")); return; }
+  renderLibrary();
+  if (sideShown()) renderSide();
   toast(t("Deleted everywhere"));
 }

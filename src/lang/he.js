@@ -1,6 +1,10 @@
 // Hebrew. Keys are the English text; a missing key shows in English.
 // Plurals: one, two (optional), other. Keep {placeholders} and edge spaces.
 Keel.i18n.strings("he", {
+  "Frees {size} here. It stays on GitHub, to download again from Files.": "מפנה כאן {size}. הוא נשאר ב-GitHub, להורדה חוזרת מקבצים.",
+  "From GitHub and every device that downloaded it. A copy you added yourself on a device stays there.": "מ-GitHub ומכל מכשיר שהוריד אותו. עותק שהוספת בעצמך במכשיר נשאר שם.",
+  "Remove from this device": "הסרה מהמכשיר הזה",
+  "The file itself stays where it is, and on GitHub to download again from Files.": "הקובץ עצמו נשאר במקומו, וגם ב-GitHub להורדה חוזרת מקבצים.",
   "Any connection": "כל חיבור",
   "Books, PDFs and comics": "ספרים, קובצי PDF וקומיקס",
   "Books, PDFs and comics you read from outside go up as you add them.": "ספרים, קובצי PDF וקומיקס שנקראים מבחוץ עולים כשמוסיפים אותם.",
