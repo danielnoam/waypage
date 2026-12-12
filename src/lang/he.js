@@ -1,6 +1,7 @@
 // Hebrew. Keys are the English text; a missing key shows in English.
 // Plurals: one, two (optional), other. Keep {placeholders} and edge spaces.
 Keel.i18n.strings("he", {
+  "In Google Drive": "ב-Google Drive",
   "Any of these colours": "אחד מהצבעים האלה",
   "Has one of them": "יש לה אחד מהם",
   "any of {n} colours": "אחד מ-{n} צבעים",
