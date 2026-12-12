@@ -712,6 +712,7 @@ function paintFolderBar() {
   const fav = !!state.folder && folderFav(state.folder);
   $("folderFav").setAttribute("aria-pressed", fav ? "true" : "false");
   $("folderFav").hidden = isHostOnly(state.folder);
+  $("folderSelect").hidden = !folderPages(state.folder).length;
   $("folderCancel").hidden = !(bar && bar.cancel);
   $("folderDone").hidden = !bar;
   if (bar) $("folderDone").textContent = bar.done;
@@ -1292,7 +1293,6 @@ function openFolderMenu() {
         item("folder", t("Put in a collection"), () => openMenu("seriesHost"), { note: seriesHost(state.folder) || t("None") })]
       : [item("series", t("Make it a series"), () => (seriesInside(state.folder).length ? openMenu("toSeries") : setFolderSeries(state.folder, true)))]),
     item("tag", t("Tags"), () => openMenu("folderTags"), sharedTags(list).length ? { note: String(sharedTags(list).length) } : {}),
-    item("select", t("Select"), () => startSelect([])),
     item("send", t("Export"), () => setFolderMode("export")),
     typeof makeAudiobook === "function" && canVoice() && list.some(voiceable) ? item("listen", t("Save the narration"), () => makeAudiobook({ folder: state.folder })) : null,
     sep(),
