@@ -1228,6 +1228,9 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
   margin: var(--s-3) calc(-1 * var(--gutter)) 0; padding: 4px var(--gutter); scroll-padding-inline: var(--gutter);
 }
 .filters[hidden] { display: none; }
+/* A mouse drag along a sideways row (app-search.js). */
+.side-dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.side-dragging * { cursor: grabbing; }
 .search { position: relative; margin-top: var(--s-3); }
 .search[hidden] { display: none; }
 .search input {
