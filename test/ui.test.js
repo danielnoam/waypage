@@ -3445,20 +3445,23 @@ function zipOf(files) {
         };
         await syncNow(true);
         const p = (id) => state.pages.find((x) => x.id === id);
-        // Only places differ, so they go in this device's places file, not library.json (2026-11).
+        // Only places differ, so they go in the progress files (2026-11). This
+        // library.json still carries places (before format 3), so they're
+        // folded into the shared file and library.json goes up without them
+        // even on mobile data, once (2026-12).
         const sent = window.sentPlaces.places, s = (id) => sent[id];
         return {
           had1: [p("had1").at, p("had1").spot, (p("had1").tags || []).length],
           new1: !!p("new1"),
           puts: puts.sort(),
           readPages: reads.filter((r) => r.startsWith("pages/")).length,
-          up: [!!s("had1"), s("had2").at, s("had2").finished, s("had2").spot, !!s("mine1"), !!window.sentLib],
+          up: [s("had1").at, s("had2").at, s("had2").finished, s("had2").spot, !!s("mine1"), window.sentLib.format, window.sentLib.pages.some((x) => x.at !== undefined || x.placeAt !== undefined)],
           base: localStorage.getItem("waypage.syncBase"),
         };
       });
-      const dev = got.puts[0].slice(9, 21);
-      assert.deepStrictEqual(got, { had1: [0.7, "7/0c", 0], new1: false, puts: ["progress/" + dev + ".json", "stats/" + dev + ".json"], readPages: 0,
-        up: [false, 0.8, true, "8/10c", false, false], base: null }, JSON.stringify(got));
+      const dev = got.puts[2].slice(6, 18);
+      assert.deepStrictEqual(got, { had1: [0.7, "7/0c", 0], new1: false, puts: ["library.json", "progress/sharedplaces.json", "stats/" + dev + ".json"], readPages: 0,
+        up: [0.7, 0.8, true, "8/10c", false, 3, false], base: null }, JSON.stringify(got));
       await q.context().close();
     });
 
