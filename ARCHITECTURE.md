@@ -1498,6 +1498,14 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- A big library's speed (2026-12, measured at 2,500 clips): anything that
+  walks every clip must not run per collection. `folderIndex()` checks its
+  cache with a pass over every clip, so a draw holds it once
+  (`holdFolders`, around `renderLibrary`, `renderFolder`, `renderSide` and
+  the widgets); a new screen that asks per collection goes inside one too.
+  Sync calls `setPages` only when something came in, and compares clips
+  with `alike` (field order differs between GitHub's copy and this one's).
+  ui.test.js and syncquiet.test.js count both.
 - The word filter (filter.js) never takes text out of the page: it wraps
   words in `.co-flt` and reader.css hides them (`font-size: 0`, a star run
   in `::after`), so highlight offsets and the reading place stay true. Code

@@ -191,9 +191,20 @@ function tagChips(list, redraw) {
 // over the pages (the same objects, in the same folders, at the same
 // places), so a change made anywhere is seen at the next ask.
 let folderCache = { list: [], f: [], at: [], no: [], fin: [], by: new Map(), names: [], hostOnly: new Map() };
+// That check is itself a pass over every clip, and one draw of the
+// library asks hundreds of times (each collection's count, favourite,
+// series and picture): with 2,500 clips most of going back to the
+// library (2026-12). A draw moves no clip, so it checks once.
+let folderHeld = null;
+function holdFolders(draw) {
+  if (folderHeld) return draw();
+  folderHeld = folderIndex();
+  try { return draw(); } finally { folderHeld = null; }
+}
 // The collection a series' clip says it sits in, lower-cased, or "".
 const hostMark = (p) => (p.folder && p.folderSeries && p.folderIn ? String(p.folderIn).toLocaleLowerCase() : "");
 function folderIndex() {
+  if (folderHeld) return folderHeld;
   const pages = state.pages, c = folderCache;
   let same = c.list.length === pages.length;
   for (let i = 0; same && i < pages.length; i++) {
@@ -902,7 +913,8 @@ function folderFlip(before) {
   for (const [id, b] of before) if (!after.has(id)) { const g = ghost(b.n, b.r); M.vanish(g).finally(() => g.remove()); }
 }
 
-function renderFolder() {
+function renderFolder() { return holdFolders(drawFolder); }
+function drawFolder() {
   const key = state.folder + "|" + folderMode + "|" + folderLook(state.folder);
   const before = key === folderDrawn ? folderSnap() : new Map();
   folderDrawn = key;

@@ -21,7 +21,7 @@ function keepReading() {
 }
 function updateWidgets(now) {
   clearTimeout(widgetTimer);
-  widgetTimer = setTimeout(() => {
+  widgetTimer = setTimeout(() => holdFolders(() => {
     const p = keepReading();
     const posts = siteFeeds().flatMap((f) => feedPosts(f).filter((it) => !savedAs(it.url)).map((it) => ({ f, it })))
       .sort((a, b) => postAt(b.it) - postAt(a.it)).slice(0, 3)
@@ -55,7 +55,7 @@ function updateWidgets(now) {
       }),
       stats: statsWidget(),
     });
-  }, now ? 0 : 800);
+  }), now ? 0 : 800);
 }
 
 const clipMeta = (x) => [siteOf(x), readingLine(x)].filter(Boolean).join(" · ");

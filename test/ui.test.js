@@ -2050,6 +2050,31 @@ function zipOf(files) {
       await q.context().close();
     });
 
+    await test("one draw of a big library goes over its clips for the collections once, not once per collection (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const list = [];
+        for (let i = 0; i < 400; i++) list.push({ id: "b" + i, url: "https://example.com/b" + i, title: "B" + i, site: "example.com", savedAt: 1000 + i, minutes: 1, mode: "links", at: 0, finished: false, ...(i % 2 ? { folder: "Box " + (i % 40), folderNo: i } : {}) });
+        await window.Waypage.store.writeIndex(list);
+      });
+      await q.reload();
+      await q.waitForSelector('[data-key="folders"] .tile');
+      // Each pass over the clips reads this one's collection once.
+      const reads = await q.evaluate(() => {
+        renderLibrary();
+        const p = state.pages.find((x) => x.folder === "Box 1");
+        let n = 0, v = p.folder;
+        Object.defineProperty(p, "folder", { configurable: true, enumerable: true, get() { n++; return v; }, set(x) { v = x; } });
+        renderLibrary();
+        renderSide();
+        delete p.folder;
+        p.folder = v;
+        return n;
+      });
+      assert.ok(reads < 30, reads + " reads");
+      await q.context().close();
+    });
+
     await test("a series has its own section, sits in a collection, and turns back into a collection with nothing lost", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
