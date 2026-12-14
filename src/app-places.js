@@ -1389,7 +1389,7 @@ function renderSide() {
     // Notes (2.0.0), above Files (2026-11) as in the library.
     state.pages.some((p) => p.note) ? item(sideMark("open"), t("Notes"), inLib && !state.part && !state.folder && state.filter === "notes", null, notesFromSide, "side-sub") : null,
     // Files of your own (0.31.0), their part of the library.
-    state.pages.some((p) => p.link && !p.note) ? item(fileMark(), t("Files"), inLib && state.part === "files", null, () => partFromSide("files"), "side-sub") : null]),
+    state.pages.some((p) => p.link && !p.note) || filesAway().length ? item(fileMark(), t("Files"), inLib && state.part === "files", null, () => partFromSide("files"), "side-sub") : null]),
     ...sideFold("feeds", item(feedIcon("feeds"), t("Feeds"), inFeeds && !state.feed, fresh ? el("span", { class: "side-pill" }, t("{fresh} new", { fresh: fresh })) : null,
       () => goPlace("feeds")), siteFeeds().sort((a, b) => latest(b) - latest(a)).slice(0, SIDE_MAX).map((f) =>
       withFeed(item(feedMark(f, true), f.title, inFeeds && state.feed === f.url, null, () => goPlace("feeds", f.url), "side-sub"), f))),
