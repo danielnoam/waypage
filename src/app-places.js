@@ -1347,7 +1347,8 @@ function sideFold(name, head, subs) {
   return [el("div", { class: "side-row" }, head, fold), group];
 }
 
-function renderSide() {
+function renderSide() { return holdFolders(drawSide); }
+function drawSide() {
   const item = (icon, label, on, extra, onclick, cls) => {
     const b = el("button", { class: "side-item" + (cls ? " " + cls : ""), type: "button", onclick }, icon,
       el("span", { class: "side-label", dir: "auto" }, label), extra || null);

@@ -76,6 +76,14 @@
   // ---- Merging (pure, tested in test/sync.test.js) ----
 
   const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  // Two entries alike whatever order their fields came in. One built from
+  // GitHub's copy never stringified like the one here, so every sync took
+  // every clip for changed: the whole library written and drawn again
+  // twice, 3 to 4 s of a phone's time with 2,500 clips (2026-12).
+  const alike = (a, b) => {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+  };
   // A sync of a big library is a few long steps (a copy of every page,
   // the merge, the comparison); a tap between them is answered (1.2.0).
   const breathe = () => new Promise((go) => setTimeout(go, 0));
@@ -1548,11 +1556,12 @@
       const live = getPages();
       for (const p of live) been.add(p.id);
       const out = [], took = new Set();
+      let mixed = false;
       for (const p of live) {
         const d = some.get(p.id);
         if (!snapshot.has(p.id) || !some.has(p.id)) out.push(p);
         else if (snapshot.get(p.id) !== JSON.stringify(p)) {
-          if (d && ver(d) !== ver(p)) { const both = { ...p }; for (const k of CONTENT.concat(DEVICE)) { if (d[k] === undefined) delete both[k]; else both[k] = d[k]; } out.push(both); }
+          if (d && ver(d) !== ver(p)) { const both = { ...p }; for (const k of CONTENT.concat(DEVICE)) { if (d[k] === undefined) delete both[k]; else both[k] = d[k]; } out.push(both); mixed = true; }
           else out.push(p);
         } else if (d) { out.push(d); took.add(p.id); }
       }
@@ -1561,7 +1570,7 @@
       if (!final) { await setPages(out); return took; }
       const kept = new Set(out.map((p) => p.id));
       const gone = [...some].filter(([id, d]) => d === null && !kept.has(id)).map(([id]) => id);
-      return { out, gone };
+      return { out, gone, changed: mixed || took.size > 0 || gone.length > 0 };
     };
     // Where you got to comes first (1.24.1): the clips this device already
     // has take the other devices' places, Continue reading and the rest
@@ -1575,7 +1584,7 @@
         if (!have || !(ver(have) === ver(m) || (links && !m.note))) continue;
         const next = { ...m };
         for (const k of Object.keys(have)) if (DEVICE.includes(k) || !SYNCED.has(k)) next[k] = have[k];
-        if (JSON.stringify(next) !== JSON.stringify(have)) early.set(m.id, next);
+        if (!alike(next, have)) early.set(m.id, next);
       }
       if (!early.size) return;
       // Only the clips that took the early place count as seen: one read
@@ -1825,7 +1834,7 @@
       if (have && (ver(have) === ver(m) || (links && !m.note))) {
         const next = { ...m };
         for (const k of Object.keys(have)) if (DEVICE.includes(k) || !SYNCED.has(k)) next[k] = have[k];
-        decided.set(m.id, next);
+        if (!alike(next, have)) decided.set(m.id, next);
       } else if ((!links || m.note) && merged.files[m.id] && merged.files[m.id].at === ver(m)) want.push({ m, have });
       else if (have) {
         // Saved again or edited elsewhere, its text not on GitHub (that
@@ -1933,14 +1942,16 @@
     await breathe();
     // Settled at once, with nothing awaited, so a change made while this
     // sync ran is kept (and sent next time) rather than written over.
-    const { out, gone } = await settleSome(decided, true);
+    const { out, gone, changed } = await settleSome(decided, true);
     keep(WAIT_KEY, stillWaiting.length ? stillWaiting : null);
     takeFeeds();
     if (setSeen && merged.feedsSeen && merged.feedsSeen > (getSeen() || 0)) setSeen(merged.feedsSeen);
     takeFilter();
     // Before the library is shown, so a cover that came down is in it.
-    try { await syncCovers(out); } catch (e) { if (e instanceof Paused) throw e; }
-    await setPages(out);
+    let covers = 0;
+    try { covers = await syncCovers(out); } catch (e) { if (e instanceof Paused) throw e; }
+    // Nothing came in: the library here is already what it should be.
+    if (changed || covers) await setPages(out);
     await takeOutside();
     for (const id of gone) await C.store.removePage(id);
     // Reading stats last (1.39.0), and never the reason a sync failed.
@@ -2170,8 +2181,9 @@
   // link to download it from.
   async function syncCovers(pages, upOnly) {
     const names = [...new Set(pages.map((p) => p.coverPick).filter((c) => C.backup.COVER_FILE.test(c || "")))];
-    if (!names.length) return;
+    if (!names.length) return 0;
     const sent = new Set(load(COVERS_KEY, []));
+    let came = 0;
     for (const name of names) {
       halt();
       const bytes = await C.store.readCover(name);
@@ -2183,10 +2195,11 @@
       try {
         const got = await readBytes("covers/" + name);
         const type = C.backup.imageType(got);
-        if (type === "image/jpeg" || type === "image/png") { await C.store.writeCover(name, got, type); sent.add(name); }
+        if (type === "image/jpeg" || type === "image/png") { await C.store.writeCover(name, got, type); sent.add(name); came++; }
       } catch (e) { if (e instanceof Paused) throw e; /* not sent yet by the device that picked it */ }
     }
     keep(COVERS_KEY, upOnly ? [...sent] : [...sent].filter((n) => names.includes(n)));
+    return came;
   }
 
   // A library file from GitHub, down to what Waypage writes.
