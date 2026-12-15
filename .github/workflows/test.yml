@@ -52,6 +52,10 @@ jobs:
     needs: scope
     if: needs.scope.outputs.md != 'true'
     runs-on: ubuntu-latest
+    # A slice takes about 3 minutes. One that hangs would hold the Pages
+    # deploy (and so Unreleased) for GitHub's 6 hours: it hung 40 minutes
+    # after "a pull on the library updates live clips too" on 2026-12-15.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
