@@ -1231,6 +1231,18 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .chip::before { content: ""; position: absolute; inset: -4px 0; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .chip-x { font-size: 16px; line-height: 1; opacity: 0.8; }
+/* The library's View options (2026-12-15): a drawing of each layout, and
+   chips for what the library shows. */
+.lib-view .layout-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-2); padding: 0; border: 0; background: none; }
+.lib-view .layout-tiles .seg-face {
+  flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-1) var(--s-2);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-label);
+}
+.lib-view .layout-tiles input:checked + .seg-face { color: var(--ink); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.layout-pic { display: flex; }
+.lib-view > .choice-note { margin: var(--s-2) var(--s-1) var(--s-4); }
+.show-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.show-chip .svg-icon { display: flex; }
 /* Scrolls edge to edge, so a long tag list isn't clipped at the gutter. */
 .filters {
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
@@ -1369,6 +1381,15 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .reader-settings .reading-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
 .reader-settings .rc-part { grid-area: 1 / 1; align-self: start; min-width: 0; }
 .reader-settings .rc-part[hidden] { display: flex; visibility: hidden; }
+/* The Aa sheet's tabs (2026-12-15): icons, the open one wider with its
+   name. The others' names are there for screen readers only. */
+.sheet-tabs .seg-item { flex: 0 1 auto; }
+.sheet-tabs .seg-item:has(input:checked) { flex: 1 1 auto; }
+.sheet-tabs .seg-face { min-height: 44px; padding: 0 var(--s-3); gap: 6px; white-space: nowrap; }
+.sheet-tabs .svg-icon { display: flex; flex: none; }
+.sheet-tabs .seg-item:not(:has(input:checked)) .tab-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+}
 .font-pick { flex: 1; min-width: 0; display: flex; }
 .font-pick .dropdown-btn { width: 100%; }
 .switch-row { cursor: pointer; min-height: var(--tap); }

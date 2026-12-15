@@ -1299,7 +1299,7 @@ let wordless = false;
 const pictureBook = () => !!state.open && (!!state.open.comic || wordless);
 function narrateOrScroll(p) {
   const pics = !!p.comic || wordless;
-  $("readerAloud").hidden = !speech.available || pics || !narrateButtonOn(p);
+  $("readerAloud").hidden = !speech.available || pics;
   // A comic or scan has no words to highlight (1.56.0), but can be drawn
   // on, from Highlights (2026-11).
   // A Kiwix pack shows one article after another: its highlights would
@@ -1320,8 +1320,9 @@ function scrollKind(p) {
   // A scan with no words of its own is a comic here too.
   return p.note ? "note" : p.comic || wordless ? "comic" : C.files.printed(p) ? "pdf" : "clip";
 }
-// One switch for each kind of clip, kept apart: Auto-scroll's button, the
-// Narrate button and the Filter tab (2026-12) all work this way.
+// One switch for each kind of clip, kept apart, for Auto-scroll's button.
+// The Narrate button and Filter tab had theirs too until Daniel took them
+// out (2026-12-15): both are always there.
 function kindSwitchOn(key, defaults, p) {
   if (!p) return false;
   const k = scrollKind(p), mine = load(key, null);
@@ -1340,30 +1341,12 @@ function setScrollButton(on) {
   narrateOrScroll(state.open);
   rebuildSheet();
 }
-const ALWAYS_ON = { comic: true, clip: true, note: true, pdf: true };
-const NARRATE_BTN_KEY = "waypage.narrateButton", FILTER_TAB_KEY = "waypage.filterTab";
-const narrateButtonOn = (p) => kindSwitchOn(NARRATE_BTN_KEY, ALWAYS_ON, p);
-const filterTabOn = (p) => kindSwitchOn(FILTER_TAB_KEY, ALWAYS_ON, p);
-function setNarrateButton(on) {
-  if (!state.open) return;
-  setKindSwitch(NARRATE_BTN_KEY, on);
-  if (!on && aloudHere()) stopAloud();
-  narrateOrScroll(state.open);
-  rebuildSheet();
-}
-function setFilterTab(on) {
-  if (!state.open) return;
-  setKindSwitch(FILTER_TAB_KEY, on);
-  rebuildSheet();
-}
 function kindSwitchRow(pref, label, note, on, set) {
   return el("label", { class: "rc-row switch-row" },
     el("span", { class: "choice-text" }, el("span", { class: "rc-label" }, label), el("span", { class: "choice-note" }, note)),
     el("input", { class: "switch", type: "checkbox", role: "switch", "data-pref": pref, checked: on, onchange: (e) => set(e.target.checked) }));
 }
 const scrollButtonSwitch = () => kindSwitchRow("scrollButton", t("Auto-scroll button"), t("In the bar, with its own settings in Aa"), scrollButtonOn(state.open), setScrollButton);
-const narrateButtonSwitch = () => kindSwitchRow("narrateButton", t("Narrate button"), t("In the bar, with its own settings in Aa"), narrateButtonOn(state.open), setNarrateButton);
-const filterTabSwitch = () => kindSwitchRow("filterTab", t("Filter tab"), t("In Aa"), filterTabOn(state.open), setFilterTab);
 const scrollRate = () => clamp(Number(load(SCROLL_RATE_KEY, 1)) || 1, RATE_MIN, RATE_MAX);
 function paintGlide() {
   const b = $("readerScroll"), label = glide.on ? t("Stop auto-scrolling") : "Auto-scroll";
@@ -3090,8 +3073,6 @@ function readingControls(withTheme) {
     volumeSwitch(),
     swipeSwitch(),
     withTheme ? scrollButtonSwitch() : null,
-    withTheme && !comic && speech.available && !(state.open && state.open.audio) ? narrateButtonSwitch() : null,
-    withTheme ? filterTabSwitch() : null,
     comic ? null : row(t("Margins"), seg(id + "-margins", t("Margins"), [
       { value: "narrow", label: t("Narrow") }, { value: "normal", label: t("Normal") }, { value: "wide", label: t("Wide") },
     ], r.margins, (v) => set({ margins: v }))),
@@ -3200,6 +3181,15 @@ function syncThemeInputs() {
   document.querySelectorAll('input[name="' + THEME_KEY + '"]').forEach((i) => { i.checked = i.value === state.theme; });
 }
 
+// The Aa sheet's tabs as icons, the open one with its name beside it
+// (2026-12-15, Daniel's pick: six words didn't fit). The others' names
+// stay for screen readers. Each icon is its button's in the bar.
+function sheetTabs(parts, names, tab, show, audio) {
+  const icons = { filter: "hide", layout: "layout", text: "text", aloud: audio ? "listen" : "narrate", scroll: "scroll", draw: "draw" };
+  const face = (v) => { const f = document.createDocumentFragment(); f.append(svgIcon(icons[v], 22), el("span", { class: "tab-name" }, names[v])); return f; };
+  return seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: face(x.dataset.part) })), tab, show, "sheet-tabs");
+}
+
 // The reader's settings (0.34.0): Layout, Text and Read aloud, one at a
 // time behind tabs, the last one opened coming back.
 const SHEET_TAB_KEY = "waypage.sheetTab";
@@ -3212,7 +3202,7 @@ function readerSettings() {
   const comic = pictureBook();
   // An audiobook gets its own listening settings there instead.
   const audio = state.open && state.open.audio && typeof listenSheetPart === "function";
-  if (audio || (!comic && speech.available && narrateButtonOn(state.open))) {
+  if (audio || (!comic && speech.available)) {
     const a = audio ? listenSheetPart() : aloudControls();
     a.classList.add("rc-part");
     a.dataset.part = "aloud";
@@ -3229,7 +3219,9 @@ function readerSettings() {
     parts.push(a);
   }
   if (state.open && C.files.drawable(state.open)) { const d = drawPart(); box.append(d); parts.push(d); }
-  if (filterTabOn(state.open)) { const fl = filterControls(false); box.append(fl); parts.push(fl); }
+  const fl = filterControls(false);
+  box.append(fl);
+  parts.push(fl);
   const names = { filter: t("Filter"), layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "text");
   // A comic's Auto-scroll tab was "aloud" before it had a part of its own.
@@ -3240,7 +3232,7 @@ function readerSettings() {
     store(SHEET_TAB_KEY, v);
     for (const x of parts) x.hidden = x.dataset.part !== v;
   };
-  const tabs = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: names[x.dataset.part] })), tab, show, "sheet-tabs");
+  const tabs = sheetTabs(parts, names, tab, show, audio);
   show(tab);
   return el("div", { class: "reader-settings" }, tabs, box);
 }
@@ -4318,7 +4310,7 @@ function noteSettings() {
   if (tab === "aloud") tab = "scroll";
   if (!names[tab]) tab = "layout";
   const show = (v) => { tab = v; store(SHEET_TAB_KEY, v); for (const x of parts) x.hidden = x.dataset.part !== v; };
-  const tabs = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: names[x.dataset.part] })), tab, show, "sheet-tabs");
+  const tabs = sheetTabs(parts, names, tab, show);
   show(tab);
   return el("div", { class: "reader-settings" }, tabs, el("div", { class: "reading-controls" }, ...parts));
 }

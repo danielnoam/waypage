@@ -246,20 +246,49 @@ function sortControl() {
 const tagRowSwitch = () => switchRow(t("Tag row"), t("Your tags under Show and Order"), load(TAG_ROW_KEY, true), (on) => { store(TAG_ROW_KEY, on); renderLibrary(); });
 
 // The library's View button: its layout, here as in Settings, Library.
+// Since 2026-12-15 (Daniel's pick) each layout is a small drawing of it,
+// and what the library shows are chips that turn on and off, not switches.
+const LAYOUT_DRAWINGS = (() => {
+  const box = (x, y, w, h) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="currentColor" opacity=".55"/>';
+  const line = (x, y, w) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="3" rx="1.5" fill="currentColor" opacity=".35"/>';
+  const row = (y, a, b) => box(2, y, 8, 10) + line(13, y + 1, a) + line(13, y + 6, b);
+  return {
+    shelf: box(2, 2, 12, 17) + box(17, 2, 12, 17) + box(32, 2, 12, 17) + box(47, 2, 12, 17) + row(26, 40, 26) + row(40, 44, 30),
+    list: row(2, 44, 28) + row(15, 40, 24) + row(28, 46, 30) + row(41, 38, 22),
+    grid: [2, 23, 44].map((x) => box(x, 2, 18, 22) + box(x, 28, 18, 22)).join(""),
+  };
+})();
+function layoutFace(l) {
+  const f = document.createDocumentFragment(), pic = el("span", { class: "layout-pic", "aria-hidden": "true" });
+  pic.innerHTML = '<svg viewBox="0 0 64 52" width="64" height="52">' + LAYOUT_DRAWINGS[l.value] + "</svg>";
+  f.append(pic, el("span", null, l.label));
+  return f;
+}
+function showChip(icon, label, on, set) {
+  const b = el("button", { class: "chip show-chip" + (on ? " on" : ""), type: "button", "aria-pressed": String(on) }, svgIcon(icon, 18), label);
+  b.addEventListener("click", () => {
+    on = !on;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    set(on);
+  });
+  return b;
+}
 function libViewSheet() {
   const note = el("p", { class: "choice-note" }, (LAYOUTS.find((l) => l.value === layout()) || LAYOUTS[0]).note);
   return el("div", { class: "page-controls lib-view" },
     el("h2", { class: "menu-title" }, t("View options")),
-    el("div", { class: "group" }, el("div", { class: "rc-list" },
-      seg("libViewLayout", t("Layout"), LAYOUTS.map((l) => ({ value: l.value, label: l.label })), layout(), (v) => {
-        store(LAYOUT_KEY, v);
-        note.textContent = LAYOUTS.find((l) => l.value === v).note;
-        renderLibrary();
-      }), note)),
-    el("div", { class: "group" },
-      switchRow(t("Continue reading"), t("Your last clip at the top of the library"), load(CONTINUE_KEY, true), (on) => { store(CONTINUE_KEY, on); renderLibrary(); }),
-      allFolders().some(isSeriesFolder) ? switchRow(t("Series apart"), t("Their own section, under Collections"), load(SERIES_APART_KEY, true), (on) => { store(SERIES_APART_KEY, on); renderLibrary(); if (pinned.matches) renderSide(); }) : null,
-      allTags().length ? tagRowSwitch() : null));
+    seg("libViewLayout", t("Layout"), LAYOUTS.map((l) => ({ value: l.value, label: layoutFace(l) })), layout(), (v) => {
+      store(LAYOUT_KEY, v);
+      note.textContent = LAYOUTS.find((l) => l.value === v).note;
+      renderLibrary();
+    }, "layout-tiles"),
+    note,
+    el("h3", { class: "overline" }, t("Show")),
+    el("div", { class: "show-chips", role: "group", "aria-label": t("Show") },
+      showChip("continue", t("Continue"), load(CONTINUE_KEY, true), (on) => { store(CONTINUE_KEY, on); renderLibrary(); }),
+      allFolders().some(isSeriesFolder) ? showChip("shelves", t("Series"), load(SERIES_APART_KEY, true), (on) => { store(SERIES_APART_KEY, on); renderLibrary(); if (pinned.matches) renderSide(); }) : null,
+      allTags().length ? showChip("tag", t("Tags"), load(TAG_ROW_KEY, true), (on) => { store(TAG_ROW_KEY, on); renderLibrary(); }) : null));
 }
 
 // Our own dropdown (0.26.0), in place of the system's <select>: a
