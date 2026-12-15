@@ -96,10 +96,14 @@
   // was deleted, or whose access was taken back): what to tell the reader.
   let problem = null;
 
+  // A plugin call that never answers would hold the library's opening for
+  // good (2026-12), so these few that come first give up after a while.
+  const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error("Timed out")), ms))]);
+
   async function use(place) {
     cur = backend(place);
-    if (F() && F().serve) await F().serve({ tree: place.kind === "folder" ? place.tree : null }).catch(() => {});
-    try { dataUrl = await cur.base(); } catch (e) { dataUrl = null; }
+    if (F() && F().serve) await within(F().serve({ tree: place.kind === "folder" ? place.tree : null }), 5000).catch(() => {});
+    try { dataUrl = await within(cur.base(), 5000); } catch (e) { dataUrl = null; }
   }
 
   const ready = (async () => {
@@ -164,13 +168,16 @@
       for (let tries = 0; tries < 3; tries++) {
         if (tries) await new Promise((go) => setTimeout(go, 500 * tries));
         if (dataUrl) {
+          const stop = typeof AbortController === "function" ? new AbortController() : null;
+          const late = stop && setTimeout(() => stop.abort(), 10000);
           try {
-            const res = await fetch(dataUrl + "library.json", { cache: "no-store" });
+            const res = await fetch(dataUrl + "library.json", { cache: "no-store", signal: stop ? stop.signal : undefined });
             if (res.ok) {
               const got = await res.json();
               if (Array.isArray(got)) return got;
             }
           } catch (e) { /* the bridge below */ }
+          finally { clearTimeout(late); }
         }
         try {
           const got = JSON.parse(await (await B()).read("library.json"));

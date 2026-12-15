@@ -534,6 +534,10 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
   animation: lib-loading-in 0s 500ms both;
 }
 .lib-loading .spinner { width: 28px; height: 28px; margin: 0; border-width: 3px; }
+.lib-loading.stuck { padding-inline: var(--s-5); text-align: center; animation: none; }
+.lib-stuck-text { margin: 0; color: var(--ink); font: 400 var(--fs-body)/1.4 var(--sans); }
+.lib-stuck-why { margin: 0; max-width: 36em; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.lib-stuck-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
 @keyframes lib-loading-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: breathe 1.6s ease-in-out infinite; border-top-color: var(--line); background: var(--accent); }

@@ -957,7 +957,7 @@ function whenText(at) {
 // one folder at a time, quietly.
 let dailyRunning = false;
 async function dailyCheck(force) {
-  if (dailyRunning || !navigator.onLine || (!force && !load(DAILY_KEY, true))) return 0;
+  if (dailyRunning || !loaded || !navigator.onLine || (!force && !load(DAILY_KEY, true))) return 0;
   if (waitsForWifi(DATA_SAVE_KEY)) { if (force) toast(t("Collections check for new chapters when you're on Wi-Fi.")); return 0; }
   dailyRunning = true;
   let found = 0;

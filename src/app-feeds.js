@@ -285,7 +285,7 @@ async function checkFeed(f) {
 
 // Every feed not checked in the last few hours, one at a time, quietly.
 async function checkFeeds(force) {
-  if (feedsChecking || !navigator.onLine || !feeds.length) return;
+  if (feedsChecking || !loaded || !navigator.onLine || !feeds.length) return;
   if (waitsForWifi(DATA_SAVE_KEY)) { if (force) toast(t("Feeds check when you're on Wi-Fi.")); return; }
   feedsChecking = true;
   paintFeeds();

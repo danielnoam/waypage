@@ -112,6 +112,9 @@ async function updateForSync() {
 }
 async function syncNow(quiet = true) {
   if (!C.sync.on || C.sync.paused) return null;
+  // Not before the library is read (2026-12): until then state.pages is
+  // empty, which a sync would take for every clip deleted here.
+  if (!loaded) return null;
   // Not while a version is being put back (only its own syncs run).
   if (reverting && !reverting.syncing) return null;
   if (!navigator.onLine && quiet) return null;
