@@ -1498,6 +1498,13 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- Opening (2026-12, the library loading forever): "Opening your library"
+  is in index.html, so anything that throws or never answers before the
+  first draw leaves it up for good. The start chain ends in `openStuck`
+  (app-start.js), which also shows after 15 s; store.js's first plugin
+  calls and the library.json fetch have time limits. Until `loaded`,
+  `state.pages` is empty: anything that syncs or writes the library
+  (syncNow, checkFeeds, dailyCheck, saveWaiting) waits for `loaded`.
 - A big library's speed (2026-12, measured at 2,500 clips): anything that
   walks every clip must not run per collection. `folderIndex()` checks its
   cache with a pass over every clip, so a draw holds it once

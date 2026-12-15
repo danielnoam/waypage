@@ -303,6 +303,25 @@ paintPlace();
 paintSync();
 // The library is read as soon as its place is known, beside the build's
 // details rather than after them (1.2.0).
+// A start that throws or never finishes doesn't leave "Opening your
+// library" up for good (2026-12, the library loading forever after an
+// update): it says so, keeps why in Report a problem, and offers to try
+// again. A library already on screen is left as it is.
+function openStuck(e) {
+  if (e) console.error("Opening the library failed:", (e && e.stack) || e);
+  const lib = $("library");
+  let box = lib.querySelector(".lib-loading");
+  if (loaded && !box) return;
+  if (!box) { box = el("div", { class: "lib-loading wide", "data-key": "loading", role: "status" }); lib.replaceChildren(box); }
+  box.classList.add("stuck");
+  box.replaceChildren(...[
+    el("p", { class: "lib-stuck-text" }, e ? t("Waypage couldn't open your library.") : t("Opening your library is taking longer than it should.")),
+    e ? el("p", { class: "lib-stuck-why" }, String((e && e.message) || e).slice(0, 200)) : null,
+    el("div", { class: "lib-stuck-acts" },
+      el("button", { class: "btn-quiet", type: "button", onclick: () => location.reload() }, t("Try again")),
+      el("button", { class: "btn-quiet", type: "button", onclick: () => openSettings(false, "report") }, t("Report a problem")))].filter(Boolean));
+}
+setTimeout(() => { if (!loaded) openStuck(null); }, 15000);
 const firstIndex = C.store.ready.then(() => Promise.all([C.store.readIndex(), loadThumbs()])).then((got) => { startAt.library = performance.now(); return got; });
 Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
   // Google's sign-in window, back at this address only to hand over.
@@ -371,7 +390,7 @@ Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
     watchSoon(800);
     setTimeout(driveDue, 3000);
   });
-});
+}).catch(openStuck);
 addEventListener("online", () => { saveWaiting(); dailyCheck(false); checkFeeds(false); syncSoon(1000); fetchPictures(); });
 setInterval(() => { if (!document.hidden) syncNow(); }, 5 * 6e4);
 // Between those, a cheap look every minute (1.3.0): an unchanged library

@@ -1614,6 +1614,8 @@ Keel.i18n.strings("he", {
   "Opening {name}": "פותח את {name}",
   "Opening a file": "פותח קובץ",
   "Opening your library": "פותח את הספרייה",
+  "Opening your library is taking longer than it should.": "פתיחת הספרייה לוקחת יותר זמן מהרגיל.",
+  "Waypage couldn't open your library.": "Waypage לא הצליח לפתוח את הספרייה.",
   "Opening…": "פותח…",
   "Opens in its own window and works with no connection": "נפתח בחלון משלו ועובד בלי חיבור",
   "Opens the downloaded update": "פותח את העדכון שהורד",
