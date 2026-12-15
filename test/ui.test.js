@@ -2094,10 +2094,10 @@ function zipOf(files) {
       assert.deepStrictEqual(await q.locator('[data-key="folders"] .tile').evaluateAll((t) => t.map((x) => x.dataset.name).sort()), ["Shelf", "Weekend"]);
       // View options can show them mixed in with the collections.
       await q.click("#viewBtn");
-      await q.locator(".lib-view .row", { hasText: "Series apart" }).locator("input").click();
+      await q.locator('.lib-view .show-chip:has-text("Series")').click();
       await until(q, () => !document.querySelector('[data-key="series"]') && !!document.querySelector('[data-key="folders"] .tile[data-name="Saga"]'));
       assert.strictEqual(await q.textContent('[data-key="h:folders"] .section-link'), "Collections and series›");
-      await q.locator(".lib-view .row", { hasText: "Series apart" }).locator("input").click();
+      await q.locator('.lib-view .show-chip:has-text("Series")').click();
       await until(q, () => !!document.querySelector('[data-key="series"] .tile[data-name="Saga"]'));
       await q.evaluate(() => history.back());
       await until(q, () => !state.menu);
@@ -5551,7 +5551,7 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
-    await test("Filter: words hidden or starred and an A/N cut painted over the page, the text itself untouched; a clip's own list adds to the global one; the Filter and Narrate switches in Layout (2026-12)", async () => {
+    await test("Filter: words hidden or starred and an A/N cut painted over the page, the text itself untouched; a clip's own list adds to the global one; the Filter tab and Narrate button always there (2026-12-15)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
         const html = '<!doctype html><html><body><div class="co-body"><p>The damn keeper said hello, and classy words.</p><p>Then A/N: please review this. Thanks!</p><p>Second note paragraph.</p></div></body></html>';
@@ -5611,14 +5611,14 @@ c("bk1", { at: 0.01 })]);
       f = await frame();
       assert.ok(/damn/.test(f.visible) && /Second note paragraph/.test(f.visible), "the clip leaves the global list: " + f.visible);
       await q.evaluate(() => { filterScope = "all"; const { f, keep } = filterList(false); f.on = false; keep(); });
-      // The Filter tab and Narrate button switches, per kind, both on until turned off.
-      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), narrateButtonOn({ id: "x" }), narrateButtonOn({ comic: true })]), [true, true, true]);
-      await q.evaluate(() => { setFilterTab(false); setNarrateButton(false); });
-      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), filterTabOn({ comic: true }), narrateButtonOn({ id: "x" })]), [false, true, false], "per kind");
+      // The Filter tab and Narrate button are always there (2026-12-15): no switches for them in Layout.
       await q.evaluate(() => { openSheet("reading"); });
       const tabs = await q.locator(".sheet-tabs .seg-item").allTextContents();
-      assert.ok(!tabs.includes("Filter") && !tabs.includes("Narrate"), tabs.join());
-      assert.ok(await q.locator('#readerAloud').isHidden(), "the Narrate button goes with its switch");
+      assert.ok(tabs.includes("Filter") && tabs.includes("Narrate"), tabs.join());
+      assert.strictEqual(await q.locator('[data-pref="narrateButton"], [data-pref="filterTab"]').count(), 0);
+      assert.ok(await q.locator("#readerAloud").isVisible());
+      // Icons, with only the open tab's name in view.
+      assert.deepStrictEqual(await q.locator(".sheet-tabs .tab-name").evaluateAll((n) => n.filter((x) => x.getBoundingClientRect().width > 2).length), 1);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -7413,7 +7413,7 @@ c("bk1", { at: 0.01 })]);
       assert.strictEqual(await q.evaluate(() => state.filter), "all");
       // View options can hide the row, and bring it back.
       await q.click("#viewBtn");
-      const tagSwitch = q.locator(".lib-view .row", { hasText: "Tag row" }).locator("input");
+      const tagSwitch = q.locator('.lib-view .show-chip:has-text("Tags")');
       await tagSwitch.click();
       await until(q, () => $("libTags").hidden && load(TAG_ROW_KEY, true) === false);
       await tagSwitch.click();
@@ -7550,10 +7550,10 @@ c("bk1", { at: 0.01 })]);
       await q.locator("#readingSheet .switch-row", { hasText: "Auto-scroll button" }).click();
       assert.deepStrictEqual(await tabs(), ["Layout", "Auto-scroll", "Draw"], "its tab comes with the switch");
       assert.strictEqual(await q.locator("#readerScroll").isHidden(), false);
-      await q.locator(".sheet-tabs", { hasText: "Auto-scroll" }).getByText("Auto-scroll").click();
+      await q.locator(".sheet-tabs .seg-item", { hasText: "Auto-scroll" }).click();
       assert.ok(await q.getByText("Go on to the next note").isVisible(), "the note's own wording");
       // Show as Pages: a sheet at a time, and the pen still draws on it (2026-11).
-      await q.locator(".sheet-tabs").getByText("Layout").click();
+      await q.locator(".sheet-tabs .seg-item", { hasText: "Layout" }).click();
       await q.locator("#readingSheet .rc-row", { hasText: "Show as" }).getByText("Pages").click();
       await until(q, () => C.reader.paged && pagesOn());
       await q.evaluate(() => closeSheet(true));
