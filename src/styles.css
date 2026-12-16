@@ -434,7 +434,7 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
   min-height: var(--tap); margin: calc((var(--lh-meta) - var(--tap)) / 2) 0; padding: 0 var(--s-1);
   border: 0; background: transparent; color: var(--accent);
   font: 600 var(--fs-meta)/var(--lh-meta) var(--sans); cursor: pointer;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 .card-retry:disabled { color: var(--muted); cursor: default; }
 .card-retry.warn { color: var(--warn); }
@@ -3654,3 +3654,16 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .filter-ask { position: absolute; inset-inline: 16px; inset-block-end: 24px; z-index: 30; max-width: 420px; margin-inline: auto; background: var(--surface, var(--bg)); border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 8px 0; }
 .filter-ask-title { margin: 8px 16px; font-weight: 600; }
 .filter-ask .row { width: 100%; }
+
+.sync-mark { display: inline-flex; vertical-align: -2px; margin-inline-end: 6px; color: var(--muted); }
+/* The arrow of a file going up now rises and fades in a loop; one only
+   waiting stays still (2026-12, Daniel's ask). */
+.sync-mark.sending .sync-arrow { animation: sync-rise 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.sync-mark.sending { color: var(--accent); }
+@keyframes sync-rise {
+  0% { transform: translateY(3px); opacity: 0; }
+  30% { opacity: 1; }
+  70% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(-3px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sync-mark.sending .sync-arrow { animation: none; } }

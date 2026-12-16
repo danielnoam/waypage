@@ -1,6 +1,8 @@
 // Hebrew. Keys are the English text; a missing key shows in English.
 // Plurals: one, two (optional), other. Keep {placeholders} and edge spaces.
 Keel.i18n.strings("he", {
+  "Going up now": "עולה עכשיו",
+  "Only on this phone": "רק בטלפון הזה",
   "Add a Drive folder": "להוסיף תיקייה מ-Drive",
   "Folders in Drive": "תיקיות ב-Drive",
   "In the cloud": "בענן",
@@ -1520,7 +1522,6 @@ Keel.i18n.strings("he", {
   "Not set up": "לא מוגדר",
   "Not started": "לא התחיל",
   "Not synced yet": "עדיין לא סונכרן",
-  "Not synced, too big": "לא סונכרן, גדול מדי",
   "Not written yet": "עדיין לא נכתב",
   "Note": "פתק",
   "Note {replace}": "הערה {replace}",
