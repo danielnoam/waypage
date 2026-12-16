@@ -648,9 +648,8 @@ function pageCard(p, found, hero) {
     ? el("span", { class: "warn" }, tn(p.missing, "1 preview missing", "{n} previews missing"))
     : p.cut ? el("span", { class: "warn" }, t("Only the start"))
     : p.mode === "links" ? el("span", null, t("Images online"))
-    : tooBigLine(p) ? el("span", { class: "warn" }, t("Not synced, too big"))
-    : fileWhere(p) === "here" ? el("span", null, t("Only on this phone"))
-    : fileWhere(p) === "going" ? el("span", null, filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync")) : null;
+    : null;
+  const where = syncMark(p);
   // The whole card opens the page (a button stretched under everything);
   // Retry sits above it, since a button can't hold another.
   const retry = p.missing && C.platform.native && navigator.onLine
@@ -665,7 +664,7 @@ function pageCard(p, found, hero) {
       el("span", { class: "card-site", dir: "auto" }, ...dotted(p.live ? el("span", { class: "card-live" }, t("Live")) : null, siteOf(p), p.folder, ...(p.tags || []).map((t) => el("span", { class: "card-tag" }, "#" + t)))),
       el("span", { class: "card-title", dir: "auto" }, p.title),
       found ? el("span", { class: "card-found", dir: "auto" }, found) : null,
-      el("span", { class: "card-status" }, facts, status ? " · " : null, status, retry ? " · " : null, retry),
+      el("span", { class: "card-status" }, where, facts, status ? " · " : null, status, retry ? " · " : null, retry),
       started ? el("span", { class: "progress thin", role: "progressbar", "aria-label": t("Read so far"),
         "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(done * 100)) },
         el("span", { class: "progress-fill", style: "transform: scaleX(" + done + ")" })) : null),

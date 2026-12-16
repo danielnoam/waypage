@@ -1604,6 +1604,21 @@ function fileWhere(p) {
   if (known.files[p.file.fp]) return null;
   return filesToSend().includes(p) ? "going" : "here";
 }
+// One small cloud on a card, the same for clips and files (2026-12,
+// Daniel's ask): crossed out for one that stays on this device, an arrow
+// for one waiting to go up, nothing once it's synced or with sync off.
+const CLOUD = '<path d="M7.5 19h9.5a4 4 0 0 0 .7-7.94A5.5 5.5 0 0 0 7 10.2 4.4 4.4 0 0 0 7.5 19z"></path>';
+function syncMark(p) {
+  if (!C.sync.on || !p) return null;
+  const too = C.sync.tooBig(p), file = fileWhere(p);
+  const kind = too || file === "here" ? "here" : file === "going" ? "going" : null;
+  if (!kind) return null;
+  const say = too ? t("Over 50 MB, can't be synced") : kind === "here" ? t("Only on this phone") : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync");
+  const s = el("span", { class: "sync-mark " + kind, role: "img", "aria-label": say, title: say });
+  s.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + CLOUD
+    + (kind === "here" ? '<path d="M3 3l18 18"></path>' : '<path d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"></path>') + "</svg>";
+  return s;
+}
 const fileOnGitHub = (p) => !!(filesOn() && p && p.link && p.file && p.file.fp && C.sync.files.files[p.file.fp]);
 function syncFilesSection() {
   const on = C.sync.what.files;

@@ -1521,7 +1521,6 @@ Keel.i18n.strings("he", {
   "Not set up": "לא מוגדר",
   "Not started": "לא התחיל",
   "Not synced yet": "עדיין לא סונכרן",
-  "Not synced, too big": "לא סונכרן, גדול מדי",
   "Not written yet": "עדיין לא נכתב",
   "Note": "פתק",
   "Note {replace}": "הערה {replace}",
