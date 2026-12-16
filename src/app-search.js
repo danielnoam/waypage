@@ -185,7 +185,7 @@ function setFilter(f) {
 // doesn't close a menu that's open.
 function renderTools() {
   const tags = allTags();
-  const sig = [state.pages.length > 0, state.filter, state.sort, state.pages.some((p) => p.marks && p.marks.length), state.pages.some((p) => p.note), tags.join("\u0000"), load(TAG_ROW_KEY, true)].join("|");
+  const sig = [state.pages.length > 0, state.filter, state.sort, state.pages.some((p) => p.marks && p.marks.length), state.pages.some((p) => p.note), state.pages.some((p) => fileWhere(p) === "here"), tags.join("\u0000"), load(TAG_ROW_KEY, true)].join("|");
   if (libTools.dataset.sig === sig) return;
   libTools.dataset.sig = sig;
   libTools.hidden = !state.pages.length;
@@ -193,7 +193,7 @@ function renderTools() {
   fill(libTools, dropdown({
     label: t("Show"), cls: "start show-wrap" + (state.filter === "all" ? "" : " on"),
     icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
-    options: [{ value: "all", label: t("All clips") },
+    options: [{ value: "all", label: t("All") },
       // Once there is a note (2.0.0), all of them in one list, right under All clips.
       ...(state.pages.some((p) => p.note) || state.filter === "notes" ? [{ value: "notes", label: t("All notes") }] : []),
       ...(state.pages.some((p) => fileWhere(p) === "here") || state.filter === "here" ? [{ value: "here", label: t("Only on this phone") }] : []),

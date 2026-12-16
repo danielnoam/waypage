@@ -7634,7 +7634,7 @@ c("bk1", { at: 0.01 })]);
         await q.locator(".show-wrap .dropdown-btn").click();
         const items = await q.locator(".show-wrap .dropdown-item").allInnerTexts();
         // Closed by choosing what is chosen already.
-        await q.locator(".show-wrap .dropdown-item", { hasText: "All clips" }).click();
+        await q.locator(".show-wrap .dropdown-item", { hasText: /^\s*All\s*$/ }).click();
         await q.locator(".show-wrap .dropdown-menu").waitFor({ state: "detached" });
         return items.map((t) => t.trim());
       };
@@ -7650,7 +7650,7 @@ c("bk1", { at: 0.01 })]);
       await q.evaluate(() => closeReader());
       // Now All notes is there, and lists the note alone.
       const items = await showItems();
-      assert.strictEqual(items.indexOf("All notes"), items.indexOf("All clips") + 1, "right under All clips");
+      assert.strictEqual(items.indexOf("All notes"), items.indexOf("All") + 1, "right under All");
       await q.locator(".show-wrap .dropdown-btn").click();
       await q.locator(".show-wrap .dropdown-item", { hasText: "All notes" }).click();
       await until(q, () => state.filter === "notes");

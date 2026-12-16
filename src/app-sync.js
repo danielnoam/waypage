@@ -1602,7 +1602,14 @@ function fileWhere(p) {
   if (!p || !p.link || !p.file || !p.file.fp || p.note || !filesOn()) return null;
   const known = C.sync.files;
   if (known.files[p.file.fp]) return null;
-  return filesToSend().includes(p) ? "going" : "here";
+  return goingSet().has(p) ? "going" : "here";
+}
+// filesToSend once per turn, not once per card (a big library asks for
+// every card at once).
+let goingNow = null;
+function goingSet() {
+  if (!goingNow) { goingNow = new Set(filesToSend()); queueMicrotask(() => { goingNow = null; }); }
+  return goingNow;
 }
 // One small cloud on a card, the same for clips and files (2026-12,
 // Daniel's ask): crossed out for one that stays on this device, an arrow
