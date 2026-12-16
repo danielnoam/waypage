@@ -6103,9 +6103,11 @@ c("bk1", { at: 0.01 })]);
       await q.waitForTimeout(400);
       await until(q, () => !!document.querySelector(".dropdown-menu"));
       const cdp = await ctx.newCDPSession(q);
+      // The genre's menu sits beside the list's drop-down: drag inside it.
+      const x = await q.evaluate(() => { const r = document.querySelector(".dropdown-menu").getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
       const drag = async (y0, y1) => {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 120, y: y0 }] });
-        for (let i = 1; i <= 10; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 120, y: y0 + (y1 - y0) * i / 10 }] }); await q.waitForTimeout(16); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+        for (let i = 1; i <= 10; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + (y1 - y0) * i / 10 }] }); await q.waitForTimeout(16); }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await q.waitForTimeout(300);
       };

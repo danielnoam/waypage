@@ -3385,12 +3385,13 @@ html.locked body > :not(.lock-view):not(script) { visibility: hidden !important;
 .dz-site-title .dz-mono { width: 40px; height: 40px; border-radius: 11px; font-size: 15px; }
 .dz-site-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .dz-site-text h2 { margin: 0; font: 700 22px/1.2 var(--serif); }
-.dz-lists { margin-top: var(--s-3); }
-.dz-lists .chip { flex: none; }
-.dz-lists + .dz-tools { margin-top: 0; }
-.dz-lists .chip.on { background: var(--surface); color: var(--accent); border-color: var(--accent); font-weight: 600; }
-.dz-genre .dropdown-btn { color: var(--ink); font-size: var(--fs-label); margin-inline-start: calc(-1 * var(--s-2)); }
-.dz-genre .dropdown-menu { inset-inline-end: auto; inset-inline-start: 0; }
+/* A site's list and genre: two quiet drop-downs on one line. */
+.dz-tools:has(.dz-list) { flex-wrap: nowrap; gap: var(--s-4); }
+.dz-tools .dz-list, .dz-tools .dz-genre { flex: 0 1 auto; min-width: 0; }
+.dz-list .dropdown-btn, .dz-genre .dropdown-btn { min-width: 0; color: var(--ink); font-size: var(--fs-label); margin-inline-start: calc(-1 * var(--s-2)); }
+.dz-list .dropdown-btn { font-weight: 600; }
+.dz-list .dropdown-face, .dz-genre .dropdown-face { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dz-list .dropdown-menu, .dz-genre .dropdown-menu { inset-inline-end: auto; inset-inline-start: 0; }
 /* One site's grid: its name on every cover says nothing. */
 .dz-grid .dz-cover-s { visibility: hidden; }
 

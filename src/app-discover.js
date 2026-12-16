@@ -326,8 +326,8 @@ function dzGrid() {
   const phoneOnly = dzCanRead() ? null : el("p", { class: "footnote" }, t("The story sites (Royal Road, AO3 and the rest) show in Waypage on your phone."));
   if (src.searchOnly) {
     if (src.browse) src.browse(g.key, "", 0);
-    const lists = dzListChips(src, g.key, (v) => { store("waypage.discover.pick." + src.key, { key: v }); dz.grid = { ...dzGrid0(), key: v }; renderDiscover(); });
-    return [sources, lists, dzAsk(src),
+    const lists = dzListPick(src, g.key, (v) => { store("waypage.discover.pick." + src.key, { key: v }); dz.grid = { ...dzGrid0(), key: v }; renderDiscover(); });
+    return [sources, lists ? el("div", { class: "dz-tools" }, lists) : null, dzAsk(src),
       el("p", { class: "footnote dz-src" }, t("{label} shows its lists only in its own app. Search it with the field above.", { label: src.label }))];
   }
   if (!g.page && !g.busy && !g.error) {
@@ -343,7 +343,7 @@ function dzGrid() {
     dz.grid = { ...dzGrid0(), ...pick };
     renderDiscover();
   };
-  const lists = dzListChips(src, g.key, (v) => keep({ key: v }));
+  const lists = dzListPick(src, g.key, (v) => keep({ key: v }));
   const genres = src.genres.length ? dropdown({ label: { Tag: t("Tag"), Subject: t("Subject"), Fandom: t("Fandom"), Language: t("Language") }[src.genreLabel] || t("Genre"), cls: "dz-genre", value: g.genre,
     options: [...(src.anyGenre ? [{ value: "", label: ({ Tag: t("Every tag"), Subject: t("Every subject"), Fandom: t("Every fandom"), Language: t("Every language") }[src.genreLabel] || t("Every genre")) }] : []), ...src.genres.map((x) => ({ value: x.key, label: x.label }))],
     onpick: (v) => keep({ genre: v }) }) : null;
@@ -351,7 +351,7 @@ function dzGrid() {
   const q = dzQ().toLowerCase();
   const shown = g.items.filter((s) => !q || s.title.toLowerCase().includes(q));
   return [
-    sources, lists, genres ? el("div", { class: "dz-tools" }, genres) : null,
+    sources, lists || genres ? el("div", { class: "dz-tools" }, lists, genres) : null,
     dzAsk(src),
     shown.length ? (src.packs ? dzPacks(shown) : dzCovers(shown, true)) : null,
     src.packs && !g.busy && !g.error ? el("p", { class: "footnote" }, t("A pack is a whole site in one file, to read with no connection. It's read from where you save it, in Files.")) : null,
@@ -362,14 +362,12 @@ function dzGrid() {
   ];
 }
 
-// A site's lists as a row of chips, the picked one first in view.
-function dzListChips(src, at, pick) {
+// A site's lists as one drop-down beside the genre's (Daniel, 2026-12:
+// a row of chips took a whole line and ran off the screen).
+function dzListPick(src, at, pick) {
   if (src.lists.length < 2) return null;
-  const row = el("div", { class: "chips filters dz-lists", role: "group", "aria-label": t("{label} list", { label: src.label }) },
-    ...src.lists.map((l) => el("button", { class: "chip" + (l.key === at ? " on" : ""), type: "button", "aria-pressed": String(l.key === at),
-      onclick: () => { if (l.key !== at) pick(l.key); } }, el("span", { class: "chip-label" }, l.label))));
-  requestAnimationFrame(() => { const on = row.querySelector(".chip.on"); if (on && row.isConnected) row.scrollLeft += on.getBoundingClientRect().left - row.getBoundingClientRect().left - 16; });
-  return row;
+  return dropdown({ label: t("{label} list", { label: src.label }), cls: "dz-list", value: at,
+    options: src.lists.map((l) => ({ value: l.key, label: l.label })), onpick: (v) => { if (v !== at) pick(v); } });
 }
 
 // A web serial from the list: + saves it whole, from its contents page.
