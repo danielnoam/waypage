@@ -1604,6 +1604,16 @@ function fileWhere(p) {
   if (known.files[p.file.fp]) return null;
   return goingSet().has(p) ? "going" : "here";
 }
+// The arrow on the card of the file going up moves while it's sent, and
+// the mark goes once it's up; kept cards aren't drawn again for it.
+function markSending(id, how) {
+  for (const m of document.querySelectorAll('.page-card[data-ids="' + CSS.escape(id) + '"] .sync-mark.going')) {
+    if (how === "sent") { m.remove(); continue; }
+    m.classList.toggle("sending", how === "sending");
+    const say = how === "sending" ? t("Going up now") : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync");
+    m.setAttribute("aria-label", say); m.title = say;
+  }
+}
 // filesToSend once per turn, not once per card (a big library asks for
 // every card at once).
 let goingNow = null;
@@ -1621,9 +1631,10 @@ function syncMark(p) {
   const kind = too || file === "here" ? "here" : file === "going" ? "going" : null;
   if (!kind) return null;
   const say = too ? t("Over 50 MB, can't be synced") : kind === "here" ? t("Only on this phone") : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync");
-  const s = el("span", { class: "sync-mark " + kind, role: "img", "aria-label": say, title: say });
+  const now = kind === "going" && fileSync.sending && fileSync.sending.id === p.id;
+  const s = el("span", { class: "sync-mark " + kind + (now ? " sending" : ""), role: "img", "aria-label": now ? t("Going up now") : say, title: now ? t("Going up now") : say });
   s.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + CLOUD
-    + (kind === "here" ? '<path d="M3 3l18 18"></path>' : '<path d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"></path>') + "</svg>";
+    + (kind === "here" ? '<path d="M3 3l18 18"></path>' : '<path class="sync-arrow" d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"></path>') + "</svg>";
   return s;
 }
 const fileOnGitHub = (p) => !!(filesOn() && p && p.link && p.file && p.file.fp && C.sync.files.files[p.file.fp]);
@@ -1691,14 +1702,16 @@ async function filesRun() {
     await filesDropGone();
     for (const p of filesToSend()) {
       if (!filesOn() || C.sync.paused || filesWait()) break;
-      fileSync.sending = { title: p.title, done: 0, total: p.file.size };
+      fileSync.sending = { id: p.id, title: p.title, done: 0, total: p.file.size };
       if (state.section === "sync") renderSection();
+      markSending(p.id, "sending");
       try {
         await C.sync.sendFile(p, (done, total) => {
           Object.assign(fileSync.sending || {}, { done, total: total || p.file.size });
           if (state.section === "sync") renderSection();
         });
-      } catch (e) { fileSync.error = (e && e.message) || String(e); console.error(e); break; }
+        markSending(p.id, "sent");
+      } catch (e) { markSending(p.id, ""); fileSync.error = (e && e.message) || String(e); console.error(e); break; }
     }
     fileSync.sending = null;
     if (load(FILES_GET_KEY, "open") === "now") for (const e of filesAway()) {

@@ -3656,3 +3656,14 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .filter-ask .row { width: 100%; }
 
 .sync-mark { display: inline-flex; vertical-align: -2px; margin-inline-end: 6px; color: var(--muted); }
+/* The arrow of a file going up now rises and fades in a loop; one only
+   waiting stays still (2026-12, Daniel's ask). */
+.sync-mark.sending .sync-arrow { animation: sync-rise 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.sync-mark.sending { color: var(--accent); }
+@keyframes sync-rise {
+  0% { transform: translateY(3px); opacity: 0; }
+  30% { opacity: 1; }
+  70% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(-3px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sync-mark.sending .sync-arrow { animation: none; } }
