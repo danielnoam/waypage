@@ -1240,7 +1240,6 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .lib-view .layout-tiles input:checked + .seg-face { color: var(--ink); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .layout-pic { display: flex; }
-.lib-view > .choice-note { margin: var(--s-2) var(--s-1) var(--s-4); }
 .show-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .show-chip .svg-icon { display: flex; }
 /* Scrolls edge to edge, so a long tag list isn't clipped at the gutter. */

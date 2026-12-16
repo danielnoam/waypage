@@ -3128,7 +3128,7 @@ function zipOf(files) {
       await grid.waitFor();
       await grid.click();
       await q.waitForFunction(() => JSON.parse(localStorage.getItem("waypage.layout")) === "grid");
-      assert.match(await q.locator("#menuSheet .lib-view .choice-note").first().textContent(), /three across/);
+      assert.strictEqual(await q.locator("#menuSheet .lib-view .choice-note").count(), 0, "no line under the layouts (Daniel, 2026-12-16)");
       const top = await q.evaluate(() => { const r = document.querySelector("#topBar").getBoundingClientRect(); return { w: document.documentElement.scrollWidth, h: r.height }; });
       assert.ok(top.w <= 360, "the bar fits a small phone: " + JSON.stringify(top));
       await q.evaluate(() => history.back());
