@@ -406,7 +406,7 @@ function dropdown(o) {
     btn.setAttribute("aria-expanded", "false");
     const g = wrap.closest(".group");
     document.removeEventListener("pointerdown", outside, true);
-    M.popOut(m, btn.getBoundingClientRect()).then(() => {
+    M.dropOut(m, btn.getBoundingClientRect()).then(() => {
       m.remove();
       if (g && !menu) g.classList.remove("menu-open");
     });
@@ -484,7 +484,7 @@ function dropdown(o) {
     if (g) g.classList.add("menu-open");
     fit(menu);
     scrollHints(menu);
-    M.popFrom(menu, btn.getBoundingClientRect());
+    M.dropIn(menu, btn.getBoundingClientRect());
     document.addEventListener("pointerdown", outside, true);
     (items.find((b) => b.getAttribute("aria-selected") === "true") || items[0]).focus({ preventScroll: true });
   }

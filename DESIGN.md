@@ -110,7 +110,9 @@ neighbour does. The moves are in `src/keel/motion.js`.
 
 | What it is | In | Out |
 |---|---|---|
-| Menu, popover, drop-down, the reader's Aa and ⋯ panels on a big screen | `popFrom` its button | `popOut` (never `popInto`) |
+| Menu, popover, the reader's Aa and ⋯ panels on a big screen | `popFrom` its button | `popOut` (never `popInto`) |
+| Drop-down (`dropdown()`) | `dropIn` out of its button's edge | `dropOut` |
+| Segmented control's choice | the pill slides (control spring) | |
 | Dialog: Downloads, Sync, Save with options, Settings and centred reader sheets on a big screen, the colour picker | `dialogIn` toward its button | `dialogOut` |
 | Sheet on a phone | `rise` | `sink`, or the drag |
 | Bar or toast: Find, select bars, the drawing bar, toasts, the Narrate bar | `edgeIn` from its nearest edge | `edgeOut` to the same edge |
@@ -118,6 +120,17 @@ neighbour does. The moves are in `src/keel/motion.js`.
 | Clip or collection opened from its card | `grow` from the card | `shrink` back to it |
 | Sidebar | `slideIn` | `slideOut` |
 | Row added to or taken from a list | `appear`, or `flip` | `vanish`, or `ghostOut` |
+
+`rise`, `dropIn` and `dropOut` are Waypage's own (src/motion.js,
+2026-12), to go to keel later. A sheet rises on a critically damped
+spring (stiffness 440 on touch) and comes to rest, where the
+edge-stopped spring hit its place still moving. A drop-down fades in
+over the first 40% as it settles 8 px and from 97% out of its button's
+edge, critically damped, with no bounce; it leaves in 140 ms the same
+way. A segmented control's pill slides from the old choice to the new
+on the control spring, like a switch's knob; where the faces change
+width (the Aa tabs), the widths move with it, the new name fading in
+and the old one out. Reduced motion: no slide.
 
 `appear` and `vanish` (scale from a point) are for list rows and the
 picture viewer's fallback only, never for a menu, bar or dialog.
@@ -133,7 +146,7 @@ picture viewer's fallback only, never for a menu, bar or dialog.
     stopped at 1 (`sheetEdge`, `controlEdge`, `--spring-control-edge`),
     since 1.45.4: an overshoot of a pixel or two showed what's behind
     as a flickering seam at the edge.
-- Nothing fades. Things grow, shrink, slide or leave past an edge. The
+- Nothing fades but dialogs and drop-downs. Things grow, shrink, slide or leave past an edge. The
   only fade is the reduced-motion answer: a 120 ms opacity change, or no
   animation at all for something going away.
 - Open from what was tapped, close back to it. A clip or collection
