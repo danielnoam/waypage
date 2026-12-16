@@ -1970,7 +1970,7 @@ function chipPick(root, draw, url, set) {
   }).filter(Boolean) : [];
   go();
   for (const g of ghosts) {
-    root.append(g);
+    document.body.append(g);
     g.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(" + M.x(-d * CHIP_SHIFT) + "px)", opacity: 0 }], { duration: 70, easing: "linear", fill: "forwards" })
       .finished.then(() => g.remove(), () => g.remove());
   }
