@@ -1722,7 +1722,41 @@ function renderSection() {
   const s = SECTIONS[state.section];
   $("sectionTitle").textContent = s.title;
   $("sectionBody").dataset.key = state.section;
+  const carry = switchKnob($("sectionBody"));
   fill($("sectionBody"), ...s.build());
+  if (carry) carry($("sectionBody"));
+}
+
+// A switch whose flip redraws its page (an extension turned on, a row
+// that brings more rows) was replaced mid-slide, so its knob jumped
+// (2026-12). The new one starts from the old side and slides like any.
+let switchFlip = null;
+const switchName = (sw) => {
+  const row = sw.closest("label, .row");
+  const name = row && row.querySelector(".choice-label");
+  return sw.getAttribute("aria-label") || (name ? name.textContent : "");
+};
+document.addEventListener("change", (e) => {
+  const sw = e.target;
+  if (sw.matches && sw.matches(".switch")) switchFlip = { name: switchName(sw), on: sw.checked, at: performance.now() };
+}, true);
+// Where the flipped switch's knob is now, and a way to start its
+// replacement from there.
+function switchKnob(root) {
+  const f = switchFlip;
+  if (!f || performance.now() - f.at > 1000 || M.reduced()) return null;
+  const old = [...root.querySelectorAll(".switch")].find((x) => switchName(x) === f.name);
+  if (!old) return null;
+  const knob = getComputedStyle(old, "::before");
+  const was = { transform: knob.transform, width: knob.width };
+  return (now) => {
+    switchFlip = null;
+    const sw = [...now.querySelectorAll(".switch")].find((x) => switchName(x) === f.name && x.checked === f.on);
+    if (!sw || !sw.animate) return;
+    const to = getComputedStyle(sw, "::before");
+    if (to.transform === was.transform) return;
+    sw.animate([was, { transform: to.transform, width: to.width }], { ...M.timing("control"), pseudoElement: "::before" });
+  };
 }
 
 // On a phone a section is pushed over the menu; on a desktop it sits

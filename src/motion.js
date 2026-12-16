@@ -3,8 +3,8 @@
 // into CSS linear(): on touch stiffness 400, damping 32 for screens,
 // sheets and cards, 600 and 40 for small controls; on a desktop (1024 px
 // and up, a mouse or trackpad) the same shapes critically damped, quicker
-// and without overshoot. Nothing fades but dialogs (1.49.0) and drop-downs
-// (2026-12): what comes grows out of what was tapped or in from an edge,
+// and without overshoot. Nothing fades but dialogs (1.49.0), drop-downs
+// and the list under the feed chips (2026-12): what comes grows out of what was tapped or in from an edge,
 // and leaves the same way. Under prefers-reduced-motion every move becomes
 // a 120 ms fade, and Animations off in Settings (1.12.0) stops them all.
 // Nothing animates the text of a page being read, and nothing waits on an
@@ -50,6 +50,27 @@
 
   M.rise = (el) => play(el, [{ transform: "translateY(100%)" }, { transform: "none" }], riseT(), true);
 
+  // Screens pushed in from the side and the sidebar come to rest the same
+  // way (2026-12): the edge-stopped spring stopped them dead too.
+  const dragT = tier(K.spring(600, "critical"), K.spring(1000, "critical"));
+  function many(list, t, show) {
+    list = list.filter(Boolean);
+    if (!list.length) return Promise.resolve();
+    if (M.reduced()) return play(list[0][0], [], null, show);
+    return Promise.all(list.map(([el, f]) => play(el, f, t, null)));
+  }
+  const tx = (v) => ({ transform: "translateX(" + v + ")" });
+  const drift = () => tx(M.x(-25) + "%");
+  const sidePx = (side, k = 1) => M.x(Math.round(side.offsetWidth * 0.2 * k)) + "px";
+  const unders = (under, f) => (!under ? [] : Array.isArray(under) ? under : [under]).map((u) => [u, f]);
+  M.push = (el, under) => many([[el, [tx(M.x(100) + "%"), { transform: "none" }]], !M.desk() && under && [under, [{ transform: "none" }, drift()]]], riseT(), true);
+  M.pop = (el, under, from = 0) => many([[el, [tx(from + "px"), tx(M.x(100) + "%")]], !M.desk() && under && [under, [drift(), { transform: "none" }]]], riseT(), false);
+  M.slideIn = (el, under) => many([[el, [tx(M.x(-100) + "%"), { transform: "none" }]], ...unders(under, [{ transform: "none" }, tx(sidePx(el))])], riseT(), true);
+  M.slideOut = (el, from = 0, under) => {
+    const k = el.offsetWidth ? 1 + M.x(from) / el.offsetWidth : 1;
+    return many([[el, [tx(from + "px"), tx(M.x(-100) + "%")]], ...unders(under, [tx(sidePx(el, k)), { transform: "none" }])], from ? dragT() : riseT(), false);
+  };
+
   // A drop-down grows out of its button as Android's own menus do
   // (Daniel's pick, 2026-12-16): from 80% toward the button, on Material
   // 3's fast spatial spring (stiffness 1400, damping ratio 0.9), as it
@@ -73,6 +94,9 @@
     moving++;
     return Promise.all(a.map((x) => x.finished)).then(() => a.forEach((x) => x.cancel()), () => {}).finally(() => { moving--; });
   }
+  // The fast springs, for small quick moves (the feed chips' pill).
+  M.fast = () => ({ ...dropScale });
+  M.fastFade = () => ({ ...dropFade });
   M.dropIn = (el, anchor) => drop(el, anchor, true);
   M.dropOut = (el, anchor) => drop(el, anchor, false);
 })();
