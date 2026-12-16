@@ -1753,7 +1753,7 @@ function awayCard(e) {
     el("span", { class: "card-body" },
       el("span", { class: "card-title", dir: "auto" }, e.title || e.name),
       el("span", { class: "card-status" }, g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
-        : [t("On GitHub"), formatSize(e.size)].join(" · "),
+        : formatSize(e.size),
         g ? null : " · ", g ? null : el("button", { class: "card-retry", type: "button", onclick: () => fileGet(e, true) }, t("Download")),
         g ? null : " · ", g ? null : el("button", { class: "card-retry warn", type: "button", onclick: () => deleteAwayEverywhere(e) }, t("Delete"))),
       g ? el("span", { class: "progress thin", role: "progressbar", "aria-label": t("Downloaded so far"), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(part * 100)) },
