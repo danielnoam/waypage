@@ -111,7 +111,7 @@ neighbour does. The moves are in `src/keel/motion.js`.
 | What it is | In | Out |
 |---|---|---|
 | Menu, popover, the reader's Aa and ⋯ panels on a big screen | `popFrom` its button | `popOut` (never `popInto`) |
-| Drop-down (`dropdown()`) | `dropIn` out of its button's edge | `dropOut` |
+| Drop-down (`dropdown()`) | `dropIn`, grown from its button | `dropOut` |
 | Segmented control's choice | the pill slides (control spring) | |
 | Dialog: Downloads, Sync, Save with options, Settings and centred reader sheets on a big screen, the colour picker | `dialogIn` toward its button | `dialogOut` |
 | Sheet on a phone | `rise` | `sink`, or the drag |
@@ -124,10 +124,11 @@ neighbour does. The moves are in `src/keel/motion.js`.
 `rise`, `dropIn` and `dropOut` are Waypage's own (src/motion.js,
 2026-12), to go to keel later. A sheet rises on a critically damped
 spring (stiffness 440 on touch) and comes to rest, where the
-edge-stopped spring hit its place still moving. A drop-down fades in
-over the first 40% as it settles 8 px and from 97% out of its button's
-edge, critically damped, with no bounce; it leaves in 140 ms the same
-way. A segmented control's pill slides from the old choice to the new
+edge-stopped spring hit its place still moving. A drop-down does what
+Android's own menus do (Material 3, Daniel's pick): it grows from 80%
+toward its button on the fast spatial spring (stiffness 1400, damping
+ratio 0.9) as it fades in on the fast effects spring (3800, critically
+damped), and goes back the same way. A segmented control's pill slides from the old choice to the new
 on the control spring, like a switch's knob; where the faces change
 width (the Aa tabs), the widths move with it, the new name fading in
 and the old one out. Reduced motion: no slide.

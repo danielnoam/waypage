@@ -32,9 +32,6 @@
   // damped spring: the edge-stopped spring it had hit its place still
   // moving and stopped dead there.
   const riseT = tier(K.spring(440, "critical"), K.spring(700, "critical"));
-  // A drop-down, and the slide of a segmented control's choice.
-  const dropT = tier(K.spring(700, "critical"), K.spring(1000, "critical"));
-  M.timings = { rise: riseT, drop: dropT };
 
   let moving = 0;
   const keelBusy = M.busy;
@@ -53,27 +50,29 @@
 
   M.rise = (el) => play(el, [{ transform: "translateY(100%)" }, { transform: "none" }], riseT(), true);
 
-  // A drop-down settles out of its button's edge: it fades in as it comes
-  // the last few pixels and from 97%, and goes back the same way, quicker.
-  function dropFrames(el, anchor) {
+  // A drop-down grows out of its button as Android's own menus do
+  // (Daniel's pick, 2026-12-16): from 80% toward the button, on Material
+  // 3's fast spatial spring (stiffness 1400, damping ratio 0.9), as it
+  // fades in on the fast effects spring (3800, critically damped). It
+  // goes back the same way.
+  const dropScale = curve(K.spring(1400, 0.9 * 2 * Math.sqrt(1400)));
+  const dropFade = curve(K.spring(3800, "critical"));
+  function dropOrigin(el, anchor) {
     const P = el.getBoundingClientRect();
-    const up = !!(anchor && anchor.height && anchor.top >= P.bottom - 1);
-    const x = anchor && anchor.width && P.width ? Math.max(0, Math.min(P.width, anchor.left + anchor.width / 2 - P.left)) + "px" : "50%";
-    return { origin: x + (up ? " 100%" : " 0"), d: up ? 1 : -1 };
+    if (!anchor || !anchor.width || !P.width) return "50% 0";
+    const up = anchor.top >= P.bottom - 1;
+    return Math.max(0, Math.min(P.width, anchor.left + anchor.width / 2 - P.left)) + "px" + (up ? " 100%" : " 0");
   }
-  M.dropIn = (el, anchor) => {
-    const { origin, d } = dropFrames(el, anchor);
-    return play(el, [
-      { opacity: 0, transform: "translateY(" + 8 * d + "px) scale(0.97)", transformOrigin: origin },
-      { opacity: 1, offset: 0.4 },
-      { opacity: 1, transform: "none", transformOrigin: origin },
-    ], dropT(), true);
-  };
-  M.dropOut = (el, anchor) => {
-    const { origin, d } = dropFrames(el, anchor);
-    return play(el, [
-      { opacity: 1, transform: "none", transformOrigin: origin },
-      { opacity: 0, transform: "translateY(" + 4 * d + "px) scale(0.98)", transformOrigin: origin },
-    ], { duration: 140, easing: "cubic-bezier(0.4, 0, 1, 1)" }, false);
-  };
+  function drop(el, anchor, open) {
+    if (!el || !el.animate || M.still()) return Promise.resolve();
+    if (M.reduced()) return play(el, [], null, open);
+    const o = dropOrigin(el, anchor);
+    const f = [{ transform: "scale(0.8)", transformOrigin: o }, { transform: "none", transformOrigin: o }];
+    const a = [el.animate(open ? f : f.slice().reverse(), { ...dropScale, fill: "both" }),
+      el.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], { ...dropFade, fill: "both" })];
+    moving++;
+    return Promise.all(a.map((x) => x.finished)).then(() => a.forEach((x) => x.cancel()), () => {}).finally(() => { moving--; });
+  }
+  M.dropIn = (el, anchor) => drop(el, anchor, true);
+  M.dropOut = (el, anchor) => drop(el, anchor, false);
 })();
