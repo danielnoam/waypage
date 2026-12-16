@@ -434,7 +434,7 @@ function inkPopOpen(kind, btn) {
   const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
   menu.style.left = left + "px";
   menu.style.bottom = (innerHeight - top + 8) + "px";
-  M.popFrom(menu, r);
+  M.dropIn(menu, r);
   inkPop = { kind, el: menu, btn };
   inkPopMark();
   const first = menu.querySelector('[aria-checked="true"]') || menu.querySelector("button");
@@ -445,7 +445,7 @@ function inkPopClose(now) {
   if (!p) return;
   inkPop = null;
   if (now) p.el.remove();
-  else M.popOut(p.el, p.btn.getBoundingClientRect()).then(() => p.el.remove());
+  else M.dropOut(p.el, p.btn.getBoundingClientRect()).then(() => p.el.remove());
   inkPopMark();
 }
 // Which button has its menu open, said in place: the bar's buttons stay as they are, so a tap on

@@ -1814,7 +1814,7 @@ function openSelColors() {
   if (top + h > frame.bottom - 8) top = bar.top - h - 8;
   selColors.style.top = top + "px";
   selColors.style.left = Math.max(8, Math.min(from.left, innerWidth - 8 - w)) + "px";
-  M.popFrom(selColors, from);
+  M.dropIn(selColors, from);
 }
 function closeSelColors() {
   if (!selColors || selColors.hidden) return;
@@ -3357,7 +3357,7 @@ function openSheet(kind, fromHistory) {
     sheet.style.top = at.bottom - box.top + 4 + "px";
     sheet.style.left = left ? Math.max(8, at.left - box.left) + "px" : "";
     sheet.style.right = left ? "" : Math.max(8, box.right - at.right) + "px";
-    M.popFrom(sheet, at);
+    M.dropIn(sheet, at);
   } else if (wide.matches) {
     // A link, note or look-up has no button to hang under: the middle (1.53.0).
     sheet.dataset.pop = "center";
@@ -3381,7 +3381,7 @@ function closeSheet(now) {
   $("sheetCatch").hidden = true;
   const sheet = $("readingSheet");
   if (now) { sheet.hidden = true; return; }
-  (sheet.dataset.pop === "center" ? M.dialogOut(sheet) : sheet.dataset.pop && button ? M.popOut(sheet, button.getBoundingClientRect()) : M.sink(sheet, sheetDrop(sheet))).then(() => { if (!state.sheet) sheet.hidden = true; delete sheet.dataset.drop; });
+  (sheet.dataset.pop === "center" ? M.dialogOut(sheet) : sheet.dataset.pop && button ? M.dropOut(sheet, button.getBoundingClientRect()) : M.sink(sheet, sheetDrop(sheet))).then(() => { if (!state.sheet) sheet.hidden = true; delete sheet.dataset.drop; });
   if (button) afterStart(() => button.focus({ preventScroll: true }));
 }
 

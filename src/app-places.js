@@ -70,7 +70,7 @@ function closeMatchMenu(away) {
   if (!pop) return;
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
-  if (btn) { btn.setAttribute("aria-expanded", "false"); M.popOut(pop, btn.getBoundingClientRect()).then(() => pop.remove()); } else pop.remove();
+  if (btn) { btn.setAttribute("aria-expanded", "false"); M.dropOut(pop, btn.getBoundingClientRect()).then(() => pop.remove()); } else pop.remove();
   if (!away && btn) btn.focus();
 }
 function outsideMatch(e) {
@@ -103,7 +103,7 @@ function openMatchMenu(kind = "tags") {
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   $("highlights").append(pop);
   btn.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item")];
   (items().find((b) => b.getAttribute("aria-checked") === "true") || items()[0]).focus();
   pop.addEventListener("keydown", (e) => {
@@ -1088,8 +1088,7 @@ function mailRow(f, it, withBox) {
 }
 
 function pickBox(url) {
-  state.feed = url;
-  renderNewsletters();
+  chipPick($("newsletters"), renderNewsletters, url);
 }
 
 function renderNewsletters() {
@@ -1904,6 +1903,63 @@ function swipeToSide(root) {
   root.addEventListener("touchend", () => { start = null; }, { passive: true });
 }
 
+// Feeds and Newsletters: the picked chip's fill slides to the one
+// tapped, like a segmented control's pill (2026-12), and its words turn
+// as it passes. A swipe on the list picks the same way.
+const postParts = (root) => [...root.children].filter((x) => !x.matches(".feed-chips, .post-search") && !x.querySelector(".feed-chips"));
+let chipSwiping = false;
+function chipPlace(row, c) {
+  const r = c.getBoundingClientRect(), b = row.getBoundingClientRect();
+  return { left: r.left - b.left - row.clientLeft + row.scrollLeft, top: r.top - b.top - row.clientTop, width: r.width, height: r.height };
+}
+function chipPick(root, draw, url) {
+  const row = root.querySelector(".feed-chips:not([hidden])");
+  const was = row && row.querySelector(".chip.on");
+  const from = was && !M.reduced() ? { at: chipPlace(row, was), i: [...row.querySelectorAll(".chip")].indexOf(was), key: was.dataset.key } : null;
+  const list = window.__chipList || "none";
+  const go = () => {
+    state.feed = url;
+    draw();
+    const now = root.querySelector(".feed-chips:not([hidden])");
+    const on = now && now.querySelector(".chip.on");
+    if (!on) return;
+    on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!from || on.dataset.key === from.key) return;
+    const chips = [...now.querySelectorAll(".chip")], d = Math.sign(chips.indexOf(on) - from.i);
+    const to = chipPlace(now, on), t = { ...M.timing("control"), fill: "both" };
+    const px = (o) => ({ left: o.left + "px", top: o.top + "px", width: o.width + "px", height: o.height + "px" });
+    const pill = el("span", { class: "chip-pill", "aria-hidden": "true" });
+    Object.assign(pill.style, px(to));
+    now.prepend(pill);
+    now.classList.add("chips-moving");
+    const old = now.querySelector('.chip[data-key="' + CSS.escape(from.key) + '"]');
+    const anims = [pill.animate([px(from.at), px(to)], t), on.animate([{ color: "var(--ink)" }, { color: "var(--accent-ink)" }], t)];
+    if (old) anims.push(old.animate([{ color: "var(--accent-ink)" }, { color: "var(--ink)" }], t));
+    if (list === "nudge" && !chipSwiping) postParts(root).forEach((x) => anims.push(x.animate([{ transform: "translateX(" + M.x(d * 48) + "px)" }, { transform: "none" }], M.timing("control"))));
+    if (list === "swipe" && !chipSwiping) { const w = root.offsetWidth || innerWidth; postParts(root).forEach((x) => x.animate([{ transform: "translateX(" + M.x(d * w) + "px)" }, { transform: "none" }], M.timing("sheetEdge"))); }
+    Promise.all(anims.slice(0, 3).map((a) => a.finished)).then(() => {
+      if (!pill.isConnected) return;
+      now.classList.add("chips-landed");
+      now.classList.remove("chips-moving");
+      pill.remove();
+      anims.forEach((a) => a.cancel());
+      void now.offsetWidth;
+      now.classList.remove("chips-landed");
+    }, () => {});
+  };
+  if (list === "swipe" && from && !chipSwiping) {
+    const tapped = row.querySelector('.chip[data-key="chip:' + (url ? CSS.escape(url) : "all") + '"]');
+    const d = Math.sign([...row.querySelectorAll(".chip")].indexOf(tapped) - from.i);
+    const w = root.offsetWidth || innerWidth;
+    if (d) {
+      const out = postParts(root).map((x) => x.animate([{ transform: "none" }, { transform: "translateX(" + M.x(-d * w) + "px)" }], { ...M.timing("control"), fill: "forwards" }));
+      Promise.all(out.map((a) => a.finished)).then(() => { go(); scrollTo(0, 0); out.forEach((a) => a.cancel()); }, () => {});
+      return;
+    }
+  }
+  go();
+}
+
 // In Feeds and Newsletters a swipe sideways goes to the feed or address
 // next to this one, in the chips' order, All first (1.45.5). The list
 // follows the finger, then the next one comes in from that side. Not from
@@ -1915,7 +1971,7 @@ function swipeFeeds(root) {
   // The chips stay put; what's under them slides (Daniel, 1.45.6).
   // Discover's search and chips sit in one box at the top; it stays too,
   // and so does the search field over Feeds and Newsletters.
-  const parts = () => [...root.children].filter((x) => !x.matches(".feed-chips, .post-search") && !x.querySelector(".feed-chips"));
+  const parts = () => postParts(root);
   const move = (t) => parts().forEach((x) => { x.style.transform = t; });
   const play = (frames, timing) => parts().map((x) => x.animate(frames, timing));
   const neighbour = (d) => {
@@ -1958,7 +2014,8 @@ function swipeFeeds(root) {
     const out = play([{ transform: "translateX(" + g.dx + "px)" }, { transform: "translateX(" + -d * w + "px)" }], { ...M.timing("control"), fill: "forwards" });
     move("");
     Promise.all(out.map((a) => a.finished)).then(() => {
-      to.click();
+      chipSwiping = true;
+      try { to.click(); } finally { chipSwiping = false; }
       scrollTo(0, 0);
       play([{ transform: "translateX(" + d * w + "px)" }, { transform: "none" }], M.timing("sheetEdge"));
       out.forEach((a) => a.cancel());

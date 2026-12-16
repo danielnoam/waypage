@@ -1273,6 +1273,11 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .filters::-webkit-scrollbar { display: none; }
 .filters .chip { flex-shrink: 0; }
+.feed-chips { position: relative; }
+.chip-pill { position: absolute; border-radius: var(--r-full); background: var(--accent); pointer-events: none; }
+.chips-moving .chip { background: transparent; transition-property: transform; }
+.chips-moving .chip.on { border-color: transparent; }
+.chips-landed .chip { transition: none; }
 .tag-input {
   flex: 1; min-width: 120px; min-height: var(--tap); padding: 0 var(--s-3);
   border: 1px solid var(--line); border-radius: var(--r-md);

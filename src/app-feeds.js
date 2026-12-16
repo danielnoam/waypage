@@ -344,8 +344,7 @@ function paintFeeds() {
 }
 
 function pickFeed(url) {
-  state.feed = url;
-  renderFeeds();
+  chipPick($("feeds"), renderFeeds, url);
 }
 
 function renderFeeds() {

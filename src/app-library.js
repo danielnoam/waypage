@@ -1318,7 +1318,7 @@ function openFolderMenu() {
   pop.style.overflowY = "auto";
   $("folderView").append(pop);
   more.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   items()[0].focus();
   pop.addEventListener("keydown", (e) => {
@@ -1363,7 +1363,7 @@ function closeFolderMenu(away) {
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
   $("folderMore").setAttribute("aria-expanded", "false");
-  M.popOut(pop, $("folderMore").getBoundingClientRect()).then(() => pop.remove());
+  M.dropOut(pop, $("folderMore").getBoundingClientRect()).then(() => pop.remove());
   if (!away) $("folderMore").focus();
 }
 
@@ -2245,7 +2245,7 @@ function openSelectMenu() {
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   document.body.append(pop);
   more.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   if (items()[0]) items()[0].focus();
   pop.addEventListener("keydown", (e) => {
@@ -2270,7 +2270,7 @@ function closeSelectMenu(away) {
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
   $("selectMore").setAttribute("aria-expanded", "false");
-  M.popOut(pop, $("selectMore").getBoundingClientRect()).then(() => pop.remove());
+  M.dropOut(pop, $("selectMore").getBoundingClientRect()).then(() => pop.remove());
   if (!away) $("selectMore").focus();
 }
 
@@ -2561,7 +2561,7 @@ function clipMenu(node, x, y) {
   // It grows from the point it was asked for: the ⋯ button, or where the
   // card was pressed or right-clicked.
   pop.from = { left: x, top: y, right: x + 1, bottom: y + 1, width: 1, height: 1 };
-  M.popFrom(pop, pop.from);
+  M.dropIn(pop, pop.from);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   items()[0].focus({ preventScroll: true });
   pop.addEventListener("keydown", (e) => {
@@ -2592,7 +2592,7 @@ function closeClipMenu(away) {
   if (!pop) return;
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
-  M.popOut(pop, pop.from).then(() => pop.remove());
+  M.dropOut(pop, pop.from).then(() => pop.remove());
   if (!away && node) { const b = node.querySelector("button"); if (b) b.focus({ preventScroll: true }); }
 }
 
