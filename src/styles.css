@@ -1325,6 +1325,7 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .seg { position: relative; }
 .seg-pill { position: absolute; border-radius: var(--r-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
 .seg.seg-moving .seg-item input:checked + .seg-face { background: transparent; box-shadow: none; }
+.seg.seg-landed .seg-face { transition: none; }
 .seg-face .swatch { width: 20px; height: 20px; }
 .seg-face .swatch-dot { width: 6px; height: 6px; }
 .seg.themes .seg-face { flex-direction: column; gap: 2px; min-height: 52px; font-size: var(--fs-meta); line-height: var(--lh-meta); }

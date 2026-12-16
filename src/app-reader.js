@@ -2941,7 +2941,12 @@ function segSettle(seg) {
   was.anims.forEach((a) => a.cancel());
   was.pill.remove();
   if (was.leaving) was.leaving.classList.remove("seg-leaving");
+  // The face takes the pill's place at once: its own 120 ms fade of
+  // ground and ring flashed like a second press as the slide ended.
+  seg.classList.add("seg-landed");
   seg.classList.remove("seg-moving");
+  void seg.offsetWidth;
+  seg.classList.remove("seg-landed");
 }
 document.addEventListener("pointerdown", segBefore, true);
 document.addEventListener("keydown", (e) => { if (/^(Arrow|Home$|End$| $)/.test(e.key)) segBefore(e); }, true);
