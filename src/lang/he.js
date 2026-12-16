@@ -1,6 +1,7 @@
 // Hebrew. Keys are the English text; a missing key shows in English.
 // Plurals: one, two (optional), other. Keep {placeholders} and edge spaces.
 Keel.i18n.strings("he", {
+  "Only on this phone": "רק בטלפון הזה",
   "Add a Drive folder": "להוסיף תיקייה מ-Drive",
   "Folders in Drive": "תיקיות ב-Drive",
   "In the cloud": "בענן",

@@ -1595,6 +1595,15 @@ function filesAway() {
   return Object.entries(C.sync.files.files).filter(([fp]) => !here.has(fp)).map(([fp, e]) => ({ ...e, fp }))
     .sort((a, b) => b.at - a.at);
 }
+// Where a file read from outside is, with Sync files on (2026-12, Daniel's
+// ask): "going" up, "here" only (never syncs, or its folder's switch is
+// off), or null (on GitHub, not a file, or Sync files off).
+function fileWhere(p) {
+  if (!p || !p.link || !p.file || !p.file.fp || p.note || !filesOn()) return null;
+  const known = C.sync.files;
+  if (known.files[p.file.fp]) return null;
+  return filesToSend().includes(p) ? "going" : "here";
+}
 const fileOnGitHub = (p) => !!(filesOn() && p && p.link && p.file && p.file.fp && C.sync.files.files[p.file.fp]);
 function syncFilesSection() {
   const on = C.sync.what.files;

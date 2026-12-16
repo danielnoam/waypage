@@ -648,7 +648,9 @@ function pageCard(p, found, hero) {
     ? el("span", { class: "warn" }, tn(p.missing, "1 preview missing", "{n} previews missing"))
     : p.cut ? el("span", { class: "warn" }, t("Only the start"))
     : p.mode === "links" ? el("span", null, t("Images online"))
-    : tooBigLine(p) ? el("span", { class: "warn" }, t("Not synced, too big")) : null;
+    : tooBigLine(p) ? el("span", { class: "warn" }, t("Not synced, too big"))
+    : fileWhere(p) === "here" ? el("span", null, t("Only on this phone"))
+    : fileWhere(p) === "going" ? el("span", null, filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync")) : null;
   // The whole card opens the page (a button stretched under everything);
   // Retry sits above it, since a button can't hold another.
   const retry = p.missing && C.platform.native && navigator.onLine

@@ -165,11 +165,12 @@ function shown(p) {
   if (f === "favourites") return !!p.fav;
   if (f === "highlights") return !!(p.marks && p.marks.length) || hasDrawnMarks(p);
   if (f === "notes") return !!p.note;
+  if (f === "here") return fileWhere(p) === "here";
   if (f.startsWith("#")) return (p.tags || []).some((t) => sameTag(t, f.slice(1)));
   return true;
 }
 
-const FILTER_NAMES = { unread: t("Unread"), finished: t("Finished"), favourites: t("Favourites"), highlights: t("Highlighted"), notes: t("Notes") };
+const FILTER_NAMES = { unread: t("Unread"), finished: t("Finished"), favourites: t("Favourites"), highlights: t("Highlighted"), notes: t("Notes"), here: t("Only on this phone") };
 const filterName = () => FILTER_NAMES[state.filter] || state.filter;
 
 function setFilter(f) {
@@ -195,6 +196,7 @@ function renderTools() {
     options: [{ value: "all", label: t("All clips") },
       // Once there is a note (2.0.0), all of them in one list, right under All clips.
       ...(state.pages.some((p) => p.note) || state.filter === "notes" ? [{ value: "notes", label: t("All notes") }] : []),
+      ...(state.pages.some((p) => fileWhere(p) === "here") || state.filter === "here" ? [{ value: "here", label: t("Only on this phone") }] : []),
       { value: "unread", label: t("Unread") }, { value: "finished", label: t("Finished") }, { value: "favourites", label: t("Favourites") },
       ...(state.pages.some((p) => p.marks && p.marks.length) || state.filter === "highlights" ? [{ value: "highlights", label: t("Highlighted") }] : []),
       ...(tags.length ? [{ head: t("Tags") }, ...tags.map((t) => ({ value: "#" + t, label: "#" + t }))] : [])],
