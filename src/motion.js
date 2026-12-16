@@ -94,6 +94,9 @@
     moving++;
     return Promise.all(a.map((x) => x.finished)).then(() => a.forEach((x) => x.cancel()), () => {}).finally(() => { moving--; });
   }
+  // The fast springs, for small quick moves (the feed chips' pill).
+  M.fast = () => ({ ...dropScale });
+  M.fastFade = () => ({ ...dropFade });
   M.dropIn = (el, anchor) => drop(el, anchor, true);
   M.dropOut = (el, anchor) => drop(el, anchor, false);
 })();

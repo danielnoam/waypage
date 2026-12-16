@@ -81,7 +81,7 @@ function renderDiscover() {
   input.placeholder = dzPick === "feeds" ? t("Search feeds") : dzPick === "newsletters" ? t("Search newsletters")
     : dzPick === "stories" ? (!dzSiteOpen && dzSources().length ? t("Find a site") : src ? t("Search {label}", { label: src.label }) : t("Search web serials")) : t("Search Discover");
   const chip = (key, label) => el("button", { class: "chip" + (dzPick === key ? " on" : ""), type: "button", "aria-pressed": String(dzPick === key),
-    "data-key": "chip:" + key, onclick: () => { dzPick = key; dz.found = null; dzLeaveSite(); renderDiscover(); } }, el("span", { class: "chip-label" }, label));
+    "data-key": "chip:" + key, onclick: () => chipPick($("discover"), renderDiscover, key === "all" ? null : key, () => { dzPick = key; dz.found = null; dzLeaveSite(); }) }, el("span", { class: "chip-label" }, label));
   const chips = dzHead.querySelector(".feed-chips");
   const scrollX = chips.scrollLeft;
   fill(chips, ...DZ_KINDS.map(([k, l]) => chip(k, l)));

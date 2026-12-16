@@ -1912,13 +1912,13 @@ function chipPlace(row, c) {
   const r = c.getBoundingClientRect(), b = row.getBoundingClientRect();
   return { left: r.left - b.left - row.clientLeft + row.scrollLeft, top: r.top - b.top - row.clientTop, width: r.width, height: r.height };
 }
-function chipPick(root, draw, url) {
+function chipPick(root, draw, url, set) {
   const row = root.querySelector(".feed-chips:not([hidden])");
   const was = row && row.querySelector(".chip.on");
   const from = was && !M.reduced() ? { at: chipPlace(row, was), i: [...row.querySelectorAll(".chip")].indexOf(was), key: was.dataset.key } : null;
   const list = window.__chipList || "none";
   const go = () => {
-    state.feed = url;
+    if (set) set(); else state.feed = url;
     draw();
     const now = root.querySelector(".feed-chips:not([hidden])");
     const on = now && now.querySelector(".chip.on");
@@ -1926,7 +1926,8 @@ function chipPick(root, draw, url) {
     on.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (!from || on.dataset.key === from.key) return;
     const chips = [...now.querySelectorAll(".chip")], d = Math.sign(chips.indexOf(on) - from.i);
-    const to = chipPlace(now, on), t = { ...M.timing("control"), fill: "both" };
+    const quick = list !== "none" && list !== "nudge" && list !== "swipe";
+    const to = chipPlace(now, on), t = { ...(quick ? M.fast() : M.timing("control")), fill: "both" };
     const px = (o) => ({ left: o.left + "px", top: o.top + "px", width: o.width + "px", height: o.height + "px" });
     const pill = el("span", { class: "chip-pill", "aria-hidden": "true" });
     Object.assign(pill.style, px(to));
@@ -1936,6 +1937,11 @@ function chipPick(root, draw, url) {
     const anims = [pill.animate([px(from.at), px(to)], t), on.animate([{ color: "var(--ink)" }, { color: "var(--accent-ink)" }], t)];
     if (old) anims.push(old.animate([{ color: "var(--accent-ink)" }, { color: "var(--ink)" }], t));
     if (list === "nudge" && !chipSwiping) postParts(root).forEach((x) => anims.push(x.animate([{ transform: "translateX(" + M.x(d * 48) + "px)" }, { transform: "none" }], M.timing("control"))));
+    if (list === "nudge2" && !chipSwiping) postParts(root).forEach((x) => x.animate([{ transform: "translateX(" + M.x(d * 24) + "px)" }, { transform: "none" }], M.fast()));
+    if (list === "axis" && !chipSwiping) postParts(root).forEach((x) => {
+      x.animate([{ transform: "translateX(" + M.x(d * 32) + "px)" }, { transform: "none" }], M.fast());
+      x.animate([{ opacity: 0 }, { opacity: 1 }], { ...M.fastFade(), delay: 60, fill: "backwards" });
+    });
     if (list === "swipe" && !chipSwiping) { const w = root.offsetWidth || innerWidth; postParts(root).forEach((x) => x.animate([{ transform: "translateX(" + M.x(d * w) + "px)" }, { transform: "none" }], M.timing("sheetEdge"))); }
     Promise.all(anims.slice(0, 3).map((a) => a.finished)).then(() => {
       if (!pill.isConnected) return;
@@ -1947,6 +1953,15 @@ function chipPick(root, draw, url) {
       now.classList.remove("chips-landed");
     }, () => {});
   };
+  if (list === "axis" && from && !chipSwiping) {
+    const tapped = row.querySelector('.chip[data-key="chip:' + (url ? CSS.escape(url) : "all") + '"]');
+    const d = Math.sign([...row.querySelectorAll(".chip")].indexOf(tapped) - from.i);
+    if (d) {
+      const out = postParts(root).map((x) => x.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(" + M.x(-d * 32) + "px)", opacity: 0 }], { duration: 70, easing: "linear", fill: "forwards" }));
+      Promise.all(out.map((a) => a.finished)).then(() => { go(); out.forEach((a) => a.cancel()); }, () => {});
+      return;
+    }
+  }
   if (list === "swipe" && from && !chipSwiping) {
     const tapped = row.querySelector('.chip[data-key="chip:' + (url ? CSS.escape(url) : "all") + '"]');
     const d = Math.sign([...row.querySelectorAll(".chip")].indexOf(tapped) - from.i);
