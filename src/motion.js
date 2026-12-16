@@ -3,8 +3,8 @@
 // into CSS linear(): on touch stiffness 400, damping 32 for screens,
 // sheets and cards, 600 and 40 for small controls; on a desktop (1024 px
 // and up, a mouse or trackpad) the same shapes critically damped, quicker
-// and without overshoot. Nothing fades but dialogs (1.49.0) and drop-downs
-// (2026-12): what comes grows out of what was tapped or in from an edge,
+// and without overshoot. Nothing fades but dialogs (1.49.0), drop-downs
+// and the list under the feed chips (2026-12): what comes grows out of what was tapped or in from an edge,
 // and leaves the same way. Under prefers-reduced-motion every move becomes
 // a 120 ms fade, and Animations off in Settings (1.12.0) stops them all.
 // Nothing animates the text of a page being read, and nothing waits on an
