@@ -2911,6 +2911,80 @@ function seg(name, label, options, current, onpick, cls) {
       el("span", { class: "seg-face", style: o.style || null }, o.swatch ? swatch(o.swatch, o.auto ? "auto" : "") : null, o.label, o.sample || null))));
 }
 
+// A choice in a segmented control slides to the one picked, like a
+// switch's knob (2026-12), on the same control spring: a pill moves from
+// the old face to the new. Where the faces change width (the Aa tabs, the
+// open one with its name), the widths move with it, the new name showing
+// as its tab opens and the old one going as its tab closes. The "before"
+// is read when the finger or key goes down: by the change, the new choice
+// is already drawn.
+const segFrom = new WeakMap();
+const segMoves = new WeakMap();
+const segOf = (n) => n && n.closest && n.closest(".seg:not(.layout-tiles)");
+function segPlace(seg, r) {
+  const b = seg.getBoundingClientRect();
+  return { left: r.left - b.left - seg.clientLeft + seg.scrollLeft, top: r.top - b.top - seg.clientTop, width: r.width, height: r.height };
+}
+function segBefore(e) {
+  const seg = segOf(e.target);
+  if (!seg || M.reduced()) return;
+  const face = seg.querySelector("input:checked + .seg-face");
+  if (!face) return;
+  const was = segMoves.get(seg);
+  segFrom.set(seg, { at: segPlace(seg, (was ? was.pill : face).getBoundingClientRect()), item: face.parentElement,
+    widths: new Map([...seg.children].filter((x) => x.classList.contains("seg-item")).map((x) => [x, x.getBoundingClientRect().width])) });
+}
+function segSettle(seg) {
+  const was = segMoves.get(seg);
+  if (!was) return;
+  segMoves.delete(seg);
+  was.anims.forEach((a) => a.cancel());
+  was.pill.remove();
+  if (was.leaving) was.leaving.classList.remove("seg-leaving");
+  // The face takes the pill's place at once: its own 120 ms fade of
+  // ground and ring flashed like a second press as the slide ended.
+  seg.classList.add("seg-landed");
+  seg.classList.remove("seg-moving");
+  void seg.offsetWidth;
+  seg.classList.remove("seg-landed");
+}
+document.addEventListener("pointerdown", segBefore, true);
+document.addEventListener("keydown", (e) => { if (/^(Arrow|Home$|End$| $)/.test(e.key)) segBefore(e); }, true);
+document.addEventListener("change", (e) => {
+  const seg = segOf(e.target);
+  const was = seg && segFrom.get(seg);
+  if (!was) return;
+  segFrom.delete(seg);
+  segSettle(seg);
+  const face = seg.querySelector("input:checked + .seg-face");
+  if (!face || M.reduced()) return;
+  const to = segPlace(seg, face.getBoundingClientRect());
+  if (Math.abs(to.left - was.at.left) < 1 && Math.abs(to.top - was.at.top) < 1 && Math.abs(to.width - was.at.width) < 1) return;
+  const t = { ...M.timing("control"), fill: "both" };
+  const pill = el("span", { class: "seg-pill", "aria-hidden": "true" });
+  seg.prepend(pill);
+  seg.classList.add("seg-moving");
+  const px = (o) => ({ left: o.left + "px", top: o.top + "px", width: o.width + "px", height: o.height + "px" });
+  Object.assign(pill.style, px(to));
+  const anims = [pill.animate([px(was.at), px(to)], t)];
+  let leaving = null;
+  const grows = [...was.widths].map(([item, w]) => [item, w, item.getBoundingClientRect().width]).filter(([item, a, b]) => item.isConnected && Math.abs(a - b) >= 1);
+  if (grows.length) {
+    for (const [item, a, b] of grows) anims.push(item.animate([{ flex: "0 0 " + a + "px", minWidth: 0 }, { flex: "0 0 " + b + "px", minWidth: 0 }], t));
+    const name = face.querySelector(".tab-name");
+    if (name) anims.push(name.animate([{ opacity: 0 }, { opacity: 1 }], t));
+    const gone = was.item !== face.parentElement && was.item.isConnected && was.item.querySelector(".tab-name");
+    if (gone) {
+      leaving = was.item;
+      leaving.classList.add("seg-leaving");
+      anims.push(gone.animate([{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], t));
+    }
+  }
+  const me = { pill, anims, leaving };
+  segMoves.set(seg, me);
+  Promise.all(anims.map((a) => a.finished)).then(() => { if (segMoves.get(seg) === me) segSettle(seg); }, () => {});
+}, true);
+
 const themeOptions = (list, short) => list.map((t) => ({ value: t.value, label: (short && t.short) || t.label, swatch: [t.value] }));
 
 function slider(label, min, max, step, onvalue, pref) {

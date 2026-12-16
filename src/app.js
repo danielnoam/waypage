@@ -69,9 +69,9 @@ const MOTION_KEY = "waypage.animations";
 const LAYOUT_KEY = "waypage.layout";
 // The library's three looks (0.28.0); Settings, Library picks one.
 const LAYOUTS = [
-  { value: "shelf", label: t("Shelf"), note: t("Collections as a row of covers, clips listed under them") },
-  { value: "list", label: t("One list"), note: t("Collections and clips together, grouped by date or site") },
-  { value: "grid", label: t("Grid"), note: t("Covers three across, clips as picture cards") },
+  { value: "shelf", label: t("Shelf") },
+  { value: "list", label: t("One list") },
+  { value: "grid", label: t("Grid") },
 ];
 const NEW_KEY = "waypage.newChapters";
 const DAILY_KEY = "waypage.checkDaily";

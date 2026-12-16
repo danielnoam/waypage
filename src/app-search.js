@@ -275,15 +275,12 @@ function showChip(icon, label, on, set) {
   return b;
 }
 function libViewSheet() {
-  const note = el("p", { class: "choice-note" }, (LAYOUTS.find((l) => l.value === layout()) || LAYOUTS[0]).note);
   return el("div", { class: "page-controls lib-view" },
     el("h2", { class: "menu-title" }, t("View options")),
     seg("libViewLayout", t("Layout"), LAYOUTS.map((l) => ({ value: l.value, label: layoutFace(l) })), layout(), (v) => {
       store(LAYOUT_KEY, v);
-      note.textContent = LAYOUTS.find((l) => l.value === v).note;
       renderLibrary();
     }, "layout-tiles"),
-    note,
     el("h3", { class: "overline" }, t("Show")),
     el("div", { class: "show-chips", role: "group", "aria-label": t("Show") },
       showChip("continue", t("Continue"), load(CONTINUE_KEY, true), (on) => { store(CONTINUE_KEY, on); renderLibrary(); }),
@@ -406,7 +403,7 @@ function dropdown(o) {
     btn.setAttribute("aria-expanded", "false");
     const g = wrap.closest(".group");
     document.removeEventListener("pointerdown", outside, true);
-    M.popOut(m, btn.getBoundingClientRect()).then(() => {
+    M.dropOut(m, btn.getBoundingClientRect()).then(() => {
       m.remove();
       if (g && !menu) g.classList.remove("menu-open");
     });
@@ -484,7 +481,7 @@ function dropdown(o) {
     if (g) g.classList.add("menu-open");
     fit(menu);
     scrollHints(menu);
-    M.popFrom(menu, btn.getBoundingClientRect());
+    M.dropIn(menu, btn.getBoundingClientRect());
     document.addEventListener("pointerdown", outside, true);
     (items.find((b) => b.getAttribute("aria-selected") === "true") || items[0]).focus({ preventScroll: true });
   }

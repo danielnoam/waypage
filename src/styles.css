@@ -1240,7 +1240,6 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .lib-view .layout-tiles input:checked + .seg-face { color: var(--ink); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .layout-pic { display: flex; }
-.lib-view > .choice-note { margin: var(--s-2) var(--s-1) var(--s-4); }
 .show-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .show-chip .svg-icon { display: flex; }
 /* Scrolls edge to edge, so a long tag list isn't clipped at the gutter. */
@@ -1321,6 +1320,12 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .seg-item input:checked + .seg-face { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .seg-item input:focus-visible + .seg-face { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The choice sliding to the one picked (2026-12): a pill under the faces
+   while it moves, the picked face's own ground off until it lands. */
+.seg { position: relative; }
+.seg-pill { position: absolute; border-radius: var(--r-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
+.seg.seg-moving .seg-item input:checked + .seg-face { background: transparent; box-shadow: none; }
+.seg.seg-landed .seg-face { transition: none; }
 .seg-face .swatch { width: 20px; height: 20px; }
 .seg-face .swatch-dot { width: 6px; height: 6px; }
 .seg.themes .seg-face { flex-direction: column; gap: 2px; min-height: 52px; font-size: var(--fs-meta); line-height: var(--lh-meta); }
@@ -1387,9 +1392,12 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .sheet-tabs .seg-item:has(input:checked) { flex: 1 1 auto; }
 .sheet-tabs .seg-face { min-height: 44px; padding: 0 var(--s-3); gap: 6px; white-space: nowrap; }
 .sheet-tabs .svg-icon { display: flex; flex: none; }
-.sheet-tabs .seg-item:not(:has(input:checked)) .tab-name {
+.sheet-tabs .seg-item:not(:has(input:checked)):not(.seg-leaving) .tab-name {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
 }
+/* While the tabs change width (2026-12), a tab's icon and name keep to
+   its start edge once they no longer fit, and what's past its end is cut. */
+.sheet-tabs.seg-moving .seg-face { overflow: hidden; justify-content: safe center; }
 .font-pick { flex: 1; min-width: 0; display: flex; }
 .font-pick .dropdown-btn { width: 100%; }
 .switch-row { cursor: pointer; min-height: var(--tap); }
