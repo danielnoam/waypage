@@ -8267,6 +8267,37 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    // 1.78.1: Show and the word filter shared "waypage.filter"; the word
+    // list (an object) there crashed the library, and a Show pick wiped it.
+    await test("Show keeps its own key: a word filter list doesn't break the library, an old Show choice moves over", async () => {
+      const list = { on: true, mode: "hide", words: ["spoiler"], cuts: [], at: 5 };
+      const q = await page(browser, 390);
+      await q.evaluate(async (l) => {
+        state.pages = [{ id: "a", url: "https://example.org/a", title: "A", site: "example.org", savedAt: 1, minutes: 1, mode: "links", tags: ["Food"] }];
+        await window.Waypage.store.writeIndex(state.pages);
+        localStorage.removeItem("waypage.show");
+        localStorage.setItem("waypage.filter", JSON.stringify(l));
+      }, list);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await until(q, () => state.pages.length === 1 && !document.querySelector(".lib-stuck-text"));
+      assert.strictEqual(await q.evaluate(() => state.filter), "all");
+      assert.deepStrictEqual(await q.evaluate(() => window.Waypage.filter.global().words), ["spoiler"]);
+      // Picking in Show leaves the word list alone.
+      await q.evaluate(() => setFilter("unread"));
+      assert.strictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.show"))), "unread");
+      assert.deepStrictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.filter")).words), ["spoiler"]);
+      // An old Show choice under the shared key moves to its own, once.
+      await q.evaluate(() => { localStorage.removeItem("waypage.show"); localStorage.setItem("waypage.filter", JSON.stringify("#Food")); });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      assert.strictEqual(await q.evaluate(() => state.filter), "#Food");
+      assert.strictEqual(await q.evaluate(() => localStorage.getItem("waypage.filter")), null);
+      assert.ok(!(await q.locator(".lib-stuck-text").count()), "the library opened");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     for (const width of [390, 1280]) {
       for (const theme of THEMES) {
         await test("opens at " + width + " px in " + theme + " with no errors", async () => {

@@ -1501,6 +1501,11 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- localStorage keys (1.78.1): every setting has a key of its own. The
+  word filter (filter.js) took `waypage.filter`, which already held the
+  library's Show choice, so its object crashed the library on launch and
+  a Show pick wiped the word list. Show is `waypage.show` now (app.js
+  `showChoice` moves an old string over once). Grep a new key first.
 - Opening (2026-12, the library loading forever): "Opening your library"
   is in index.html, so anything that throws or never answers before the
   first draw leaves it up for good. The start chain ends in `openStuck`
