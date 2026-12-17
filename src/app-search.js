@@ -174,6 +174,7 @@ const FILTER_NAMES = { unread: t("Unread"), finished: t("Finished"), favourites:
 const filterName = () => FILTER_NAMES[state.filter] || state.filter;
 
 function setFilter(f) {
+  if (typeof f !== "string" || !f) f = "all";
   state.filter = f;
   store(FILTER_KEY, f);
   renderLibrary();
