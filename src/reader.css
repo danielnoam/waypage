@@ -3,6 +3,9 @@
    document's :root, so a theme change reaches both. */
 
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: var(--co-top, 0px); -webkit-tap-highlight-color: transparent; }
+/* While Narrate reads this page a double tap reads from its sentence
+   (reader.js twice), so the phone doesn't zoom on it (iOS). */
+html[data-co-aloud] { touch-action: manipulation; }
 body {
   margin: 0 auto;
   max-width: var(--reader-measure, var(--measure));

@@ -940,8 +940,10 @@ async function listenFrom(spot) {
   const p = state.open;
   const a = audioFor(p);
   if (!a) return false;
-  C.reader.readable(READ_OPTS);
+  const texts = C.reader.readable(READ_OPTS);
   const at = C.reader.spotIn(spot);
+  // A double tap (spot.sentence) plays from the start of its sentence.
+  if (spot.sentence && at.offset && texts[at.index]) at.offset = sentenceAt(texts[at.index], at.offset);
   const s = await syncFor(a, p).catch(() => null);
   const t = s ? L.timeAt(s, at.index, at.offset) : null;
   if (t == null) { toast(modeOf(a) === "listen" ? i18n.t("Pick a way to read along first, in ⋯.") : i18n.t("That part hasn't been heard yet. It plays from here once the transcript reaches it.")); return true; }

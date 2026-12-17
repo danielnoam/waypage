@@ -1569,6 +1569,13 @@ area.
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's
   scroll can't keep it there: a hidden page doesn't scroll.
+- While Narrate plays in the open clip, a tap on its text (or a highlight)
+  waits 280 ms for a second one (`reader.js twice`, `onTwice`): a double tap
+  reads from the start of the sentence under it (`pointSpot`, then
+  `startAloud`'s `spot.sentence`). Any new gesture on the reader's text
+  (a pinch, a swipe, a press) must clear `tapTimer`, or the waiting tap
+  still shows or hides the bar after it. `html[data-co-aloud]` (set in
+  `light`) turns off the double-tap zoom meanwhile.
 - Chrome and Android's WebView ignore `touch-action` on SVG shapes. A drag that
   starts on one (a comment bubble in `ink.js`) is cancelled by the browser's
   own pan (`pointercancel`), and the item snaps back. Give the shape a real
