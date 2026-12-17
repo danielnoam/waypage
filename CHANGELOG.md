@@ -2,6 +2,45 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.78.0] - 2026-12-17
+
+### Added
+- A watched folder that's in Google Drive shows the Drive icon in Settings › Library.
+- Sync files (off by default, Settings › GitHub sync › Files): books, PDFs and comics read from outside go up to your waypage-data repo, and your other devices list them in Files and download one when you open it, at your place. Wi-Fi only unless you change it; Delete everywhere in a file's menu removes it from every device, and for 30 days you can bring it back from Synced files. Watched folders' files too, with a switch under each folder to leave one out. Never audiobooks. Android app only for now.
+- Folders in Drive (Settings › Google Drive, Android): pick a Google Drive folder and Waypage keeps a copy of every book in it on the phone, to read offline. A book added in Drive comes in, one removed there leaves. A watched folder in another cloud, like OneDrive, keeps copies too.
+- With Sync files on, a file that stays on this phone shows a crossed-out cloud on its card, and one waiting to go up a cloud with an arrow, which moves while it's sent. Show has a new Only on this phone choice.
+- On Android, pressing the pen's side button twice quickly while it hovers swaps the pen or highlighter to the colour used just before, and again swaps back. Android only; not built for iOS or the web copy.
+
+### Changed
+- Discover: on a site's page, its lists (Popular this week, Top rated and the rest) are one drop-down beside the genre's, on one line, instead of a row of buttons running off the screen.
+- A watched folder that would lose a lot of files at once asks first, in case the folder is offline or still loading.
+- The Aa sheet's tabs are icons now, each the same as its button in the reader's bar; the open tab shows its name beside its icon.
+- The library's View options show each layout as a small drawing, and Continue, Series and Tags as chips to turn on and off, in place of switches.
+- The ⋯ menus, the highlight colours and the Aa panel on a tablet open and close like the drop-downs, growing out of their button.
+- Feeds, Newsletters and Discover: the picked chip's fill slides to the one you tap or swipe to.
+- Screens and the sidebar come to rest softly instead of stopping dead at the edge.
+- Show's first choice is All, not All clips. Cards under On GitHub show just the size. Download, Delete and Retry sit on the line with the size.
+- Sync keeps where you are (reading, listening, files read from outside, and when you last opened Feeds) only in its small progress files, no longer also in the whole library file. The library file is smaller, and syncing a new clip, a tag or a feed no longer sends every clip's place along with it. A device that hasn't updated asks you to Update or Sync anyway the first time it syncs after this. Update every device: one on 1.71.0 or older syncs without asking and stops seeing places from your other devices.
+- Segmented choices (Scroll or Pages, Margins, themes and the rest) slide to the one you pick, like a switch's knob.
+- The Aa sheet's tabs slide to the one you pick: the tab opens as its name comes in, and the last one closes as its name goes.
+- Drop-downs open as Android's own menus do: they grow out of their button as they fade in, and go back into it the same way.
+- Panels from the bottom of the screen ease into place instead of stopping short at the top.
+- Select is a button in a collection's top bar, not in its ⋯ menu.
+
+### Fixed
+- A switch in Settings that redraws its page (an extension's) slides again instead of jumping.
+- A big library is quicker: going back from a clip, the sidebar and scrolling no longer stall while the collections are worked out again and again.
+- A sync that brings nothing new no longer saves and redraws the whole library, which made the app stall every few minutes with a big library.
+- A collection's name in the top bar sits at the start, beside Back, not against the buttons at the end.
+- The library no longer spins on “Opening your library” forever when something goes wrong as Waypage opens: after a while it says so, with Try again and Report a problem, and Report a problem keeps what went wrong. Sync, feeds and new-chapter checks also wait until the library is read.
+- A clip or note renamed in the reader keeps its new name. With sync on, a rename made while a sync was running came undone when it finished, and the old name was back after leaving the clip. Edits made in Edit clips during a sync are kept the same way.
+- On a computer, the rows of feeds, newsletters, tags and collections scroll sideways with the mouse wheel or a drag, so the ones past the edge can be reached.
+- A note zoomed in Pages with two pages side by side: both pages can be drawn on and erased again, and a page chosen in Page view is the one shown, not a later one.
+
+### Removed
+- Aa › Layout's switches for the Narrate button and the Filter tab: both are always there.
+- The line under the layouts in the library's View options.
+
 ## [1.77.0] - 2026-12-12
 
 ### Added
