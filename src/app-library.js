@@ -1153,6 +1153,10 @@ async function moveInFolder(p, to) {
 // places handed out again in number order, so an app from before
 // numbers shows the same order.
 async function numbersMoved(name) {
+  // A number typed as the list is drawn again lands in that draw (the
+  // focused field is replaced and its change fires), and the draw holds
+  // the folders as they were: read them as they are now (2026-12).
+  folderHeld = null;
   const list = folderPages(name);
   const places = list.map(folderPlace).sort((a, b) => a - b);
   for (let k = 1; k < places.length; k++) if (places[k] <= places[k - 1]) places[k] = places[k - 1] + 1;

@@ -43,7 +43,14 @@ async function test(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   if (!mine(fn)) return;
   try { await fn(); passed++; console.log("  ok - " + name); }
-  catch (e) { fails.push(name); console.error("  FAIL - " + name); console.error("    " + (process.env.ONLY ? String(e.message) : String(e.message).split("\n")[0])); process.exitCode = 1; }
+  catch (e) {
+    fails.push(name); console.error("  FAIL - " + name); console.error("    " + (process.env.ONLY ? String(e.message) : String(e.message).split("\n")[0]));
+    // The line of this file it stopped at: a failure seen only now and
+    // then in CI says where without a rerun (2026-12).
+    const at = String(e.stack || "").split("\n").find((l) => /ui\.test\.js:\d+/.test(l));
+    if (at) console.error("    " + at.trim());
+    process.exitCode = 1;
+  }
 }
 
 const PORT = 5300 + Math.floor(Math.random() * 500);
@@ -2425,6 +2432,19 @@ function zipOf(files) {
       await until(q, () => document.querySelector('#folderBody li[data-id="rr300"] .chapter-no').value === "3");
       // folderAt follows the numbers, for apps from before them.
       assert.strictEqual(await q.evaluate(() => folderPages("Serial").every((p, i, l) => !i || p.folderAt > l[i - 1].folderAt)), true);
+      // A number typed as the list is drawn again (a cover landing, a sync)
+      // is taken in the middle of that draw: folderAt follows the new
+      // order, not the one the draw began with (2026-12).
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("9");
+      await q.evaluate(() => renderFolder());
+      // Drawn in the new order: the move is written and drawn again, so
+      // the next number typed isn't drawn over.
+      await until(q, () => [...document.querySelectorAll("#folderBody li[data-id]")].map((li) => li.dataset.id).join() === "rr300,rr500,rr100");
+      assert.strictEqual(await q.evaluate(() => folderPages("Serial").every((p, i, l) => !i || p.folderAt > l[i - 1].folderAt)), true);
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("1");
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').press("Enter");
+      await until(q, () => folderPages("Serial")[0].id === "rr100");
+      assert.strictEqual(await order(), "rr100=1,rr300=3,rr500=5.5");
       await q.click("#folderDone");
       await until(q, () => !folderMode);
       // Edit's Renumber from 1 closes the gaps; Undo puts them back.

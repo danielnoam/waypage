@@ -1518,7 +1518,10 @@ area.
   cache with a pass over every clip, so a draw holds it once
   (`holdFolders`, around `renderLibrary`, `renderFolder`, `renderSide` and
   the widgets); a new screen that asks per collection goes inside one too.
-  Sync calls `setPages` only when something came in, and compares clips
+  A draw can still move clips: it replaces a focused number field, whose
+  change then fires inside it. So code that moves clips drops the hold
+  first (`numbersMoved` sets `folderHeld = null`), or it reads the order
+  from before the move. Sync calls `setPages` only when something came in, and compares clips
   with `alike` (field order differs between GitHub's copy and this one's).
   ui.test.js and syncquiet.test.js count both.
 - The word filter (filter.js) never takes text out of the page: it wraps
