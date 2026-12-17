@@ -4840,11 +4840,36 @@ c("bk1", { at: 0.01 })]);
         return [Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height), svg.getAttribute("viewBox")];
       });
       assert.ok(fit.slice(0, 4).every((v) => v < 1.5), JSON.stringify(fit));
+      // The pen's side button pressed twice while it hovers (Android, the Pen plugin's word)
+      // swaps the colour with the one used before it, and the bar shows it.
+      await q.locator('.ink-bar [data-act="tool:pen"]').click();
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
+      await q.locator('.ink-bar [data-act="color:red"]').click();
+      const pressedDot = () => q.evaluate(() => [...document.querySelectorAll('.ink-bar [data-act^="color:"][aria-pressed="true"]')].map((b) => b.dataset.act).join());
+      const pressTwice = () => q.evaluate(() => {
+        const hover = { near: true, down: false, button: false, eraser: false, tool: 2, buttons: 0 }, press = { ...hover, button: true, eraser: true, buttons: 32 };
+        for (const s of [hover, press, hover, press, hover]) Waypage.ink.fromPhone(s);
+        Waypage.ink.fromPhone({ near: false });
+      });
+      assert.strictEqual(await pressedDot(), "color:red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:ink", "a double press brings the colour before back");
+      assert.deepStrictEqual(await q.evaluate(() => { const o = JSON.parse(localStorage.getItem("waypage.ink")); return [o.colors.pen, o.prev.pen]; }), ["ink", "red"], "and it's kept, with the one before");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "again swaps back");
+      await pressTwice();
       // Kept: on this device, beside the clip, and back when the clip is opened again.
       await q.waitForTimeout(1200);
       const saved = await q.evaluate((i) => Waypage.store.readInk(i), noteId);
       assert.strictEqual(saved.pages["1"].length, 3);
       await open();
+      // The colour and the one before it come back with the app.
+      await until(q, () => !!document.querySelector('.ink-bar [data-act^="color:"]'));
+      assert.strictEqual(await pressedDot(), "color:ink");
+      assert.strictEqual(await q.evaluate(() => Waypage.ink.state().prevColors.pen), "red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "and still swap");
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
       await until(q, () => !!document.getElementById("readerFrame").contentDocument.querySelector(".co-ink[data-page='1'] path"));
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-ink[data-page='1'] path").length), 3);
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelector(".co-ink").dataset.on), "1", "a note opens with its pen ready");
