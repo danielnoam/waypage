@@ -1578,6 +1578,13 @@ area.
   turn ends after 1 s regardless (`me.dog`), and a scroll that settles off a page
   boundary is put back on the nearest page (`realign`). Stop a turn with
   `endTurn()`, not by setting `turning = null`.
+- A zoom in Pages (`pz`) is a transform on `.co-comic`, so while it's on every
+  page's rect, and the row's `scrollWidth`, are scaled. `pageOf` reads a page
+  with the transform off for the moment, or a jump from Page view while
+  zoomed went to the wrong screen and `lockedPages` kept one of two facing
+  pages, so Draw refused the other (Dec 2026). `goPage` out of a zoom calls
+  `placeText()` after `resetPz()`, as `endPz` does, so the layers and their
+  margins are put back at 1.
 - The page's own touch gestures (pull to check, swipe between chips, swipe
   in the sidebar) listen on the whole view, so they also see a drag inside
   an open drop-down: pulling its list to the top reloaded Discover and shut
