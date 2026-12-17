@@ -594,7 +594,10 @@ is drawn with an attribute and, on Dark PDF pages, inverted with its hue
 kept (`.custom`). The bar's colours are slots (`inkSlots`, kept in
 `waypage.ink` as `slots`): a long press, right click or Shift+Enter opens
 the colour sheet for one; its eyedropper (`ink.pick`, `colorAt`) takes the
-colour of the stroke tapped, else the pixel of the page's picture there.
+colour of the stroke tapped, else the pixel of the page's picture there. The pen's side button pressed twice
+while it hovers (Android) swaps the pen's or highlighter's colour with the
+one used just before it, and again swaps back (`swapColor`; the traps,
+"A stylus's side button").
 
 A comment bubble (2026-11, `ink.js` `t: "n"`) is a third box item beside text
 and pictures: `{ id, t: "n", c, x, y, w, h, text, tags? }`, `w` and `h` one fixed
@@ -1498,6 +1501,11 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- localStorage keys (1.78.1): every setting has a key of its own. The
+  word filter (filter.js) took `waypage.filter`, which already held the
+  library's Show choice, so its object crashed the library on launch and
+  a Show pick wiped the word list. Show is `waypage.show` now (app.js
+  `showChoice` moves an old string over once). Grep a new key first.
 - Opening (2026-12, the library loading forever): "Opening your library"
   is in index.html, so anything that throws or never answers before the
   first draw leaves it up for good. The start chain ends in `openStuck`
@@ -1582,6 +1590,13 @@ area.
   turn ends after 1 s regardless (`me.dog`), and a scroll that settles off a page
   boundary is put back on the nearest page (`realign`). Stop a turn with
   `endTurn()`, not by setting `turning = null`.
+- A zoom in Pages (`pz`) is a transform on `.co-comic`, so while it's on every
+  page's rect, and the row's `scrollWidth`, are scaled. `pageOf` reads a page
+  with the transform off for the moment, or a jump from Page view while
+  zoomed went to the wrong screen and `lockedPages` kept one of two facing
+  pages, so Draw refused the other (Dec 2026). `goPage` out of a zoom calls
+  `placeText()` after `resetPz()`, as `endPz` does, so the layers and their
+  margins are put back at 1.
 - The page's own touch gestures (pull to check, swipe between chips, swipe
   in the sidebar) listen on the whole view, so they also see a drag inside
   an open drop-down: pulling its list to the top reloaded Discover and shut
@@ -1775,6 +1790,16 @@ area.
   touch, and the phone's word for the touch after it has begun: so "near"
   lasts 1.5 s past the exit, or the touch has no lock (`touch-action: none`
   on the page while Draw is on and a pen is near).
+  The button pressed twice within 400 ms while the pen *hovers* (Android
+  only, 2026-12) swaps the tool's colour with the one used before it, as
+  Apple Pencil's double tap does (`ink.js fromPhone`, `swapColor`): only a
+  press edge with `near` and not `down`, Draw on, not the eraser end (tool
+  4); a press while touching is the eraser's and never counts, and a touch
+  or the pen leaving in between starts again. Each tool's colour before
+  is `prev` (`state().prevColors`), set when the pen's or highlighter's
+  colour changes and kept in `waypage.ink` as `prev`. On One UI a hover
+  press can also open Air Command when the phone has it turned on; the
+  page can't stop that.
 - **Drawing on a page:** the layer is `pointer-events: none` until Draw
   is on, or words couldn't be selected under it. A pen would scroll the
   page as a finger does, so its `touchstart` is `preventDefault`ed on the

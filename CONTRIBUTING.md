@@ -235,6 +235,7 @@ listed here adds its line in the same pull request.
 - **Something the user stopped says "Stopped.", never "Couldn't …".** (#346)
 - **A login, token or cookie goes only to the origin it was given for** (or the same host moved up to https, never down), whatever link, cover, page or redirect the server's answer points to. (#347)
 - **Before writing a guard or helper, look for the one a sibling area already has.** WebDAV had the login guard Catalogs lacked. (#347)
+- **A clip changed here while a sync runs keeps its change unless the sync's copy is newer** (`ver`), not merely different. (fix/rename-during-sync: a rename in the reader came undone)
 - **Code that must run after every shell file waits for `DOMContentLoaded`;** a `<script>` added while the page is still parsing can run first. (#372: Audiobookshelf before `REMOTE_AUDIO`)
 
 **UI**

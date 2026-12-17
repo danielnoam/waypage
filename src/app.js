@@ -11,7 +11,7 @@
 // part, since nothing is tapped until all of them have loaded. The order
 // is index.html's: app (this file: version, helpers, theme, state) first,
 // app-start last, which starts things up.
-const APP_VERSION = "1.77.0";
+const APP_VERSION = "1.78.1";
 window.Waypage.version = APP_VERSION;
 
 const C = window.Waypage;
@@ -54,7 +54,10 @@ const feedImages = () => { const m = load(IMAGES_KEY, "previews"); return m === 
 const DATA_SAVE_KEY = "waypage.saveOnData";
 const DATA_SYNC_KEY = "waypage.syncOnData";
 const READING_KEY = "waypage.reading";
-const FILTER_KEY = "waypage.filter";
+// The library's Show choice (1.78.1: its own key; it shared
+// "waypage.filter" with the word filter's list, src/filter.js, and an
+// object there crashed the library). An old string there moves over once.
+const FILTER_KEY = "waypage.show";
 const SEEN_KEY = "waypage.seenVersion";
 const SORT_KEY = "waypage.sort";
 const CONTINUE_KEY = "waypage.continue";
@@ -109,6 +112,19 @@ function store(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* not kept */ }
 }
 M.setStill(load(MOTION_KEY, true) === false);
+function showChoice() {
+  let f = load(FILTER_KEY, null);
+  if (f == null) {
+    const old = load("waypage.filter", null);
+    // Only a string is the old Show choice: an object is the word filter's list.
+    if (typeof old === "string") {
+      f = old;
+      store(FILTER_KEY, f);
+      try { localStorage.removeItem("waypage.filter"); } catch (e) { /* stays */ }
+    }
+  }
+  return typeof f === "string" && f ? f : "all";
+}
 
 let toastTimer = null;
 function toast(text, act, onAct) {
@@ -203,7 +219,7 @@ const state = {
   // The folder whose screen is up (its name), under the reader if a page is open.
   folder: null,
   // Which pages the library shows: "all", "unread", "finished" or "#tag".
-  filter: load(FILTER_KEY, "all"),
+  filter: showChoice(),
   // What's typed in the library's search field.
   query: "",
   // The library's order: "saved", "read", "length" or "site".

@@ -2741,6 +2741,57 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("a note zoomed in Pages, two up: both pages can be drawn on, and a sheet chosen in Page view is the one shown", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.waitForTimeout(800);
+      await q.evaluate(async () => {
+        const h = C.files.noteHeld(), order = [{ from: 1 }, ...Array.from({ length: 7 }, () => ({ sheet: { bg: "paper" }, strokes: [], images: {} }))];
+        await C.ink.flush(); C.ink.arrange(order); await C.notes.arrange(state.open.id, h.data, order); await C.ink.flush(); C.files.resheet();
+      });
+      await until(q, () => C.reader.frameDoc.querySelectorAll(".co-comic > img").length === 8);
+      await q.evaluate(() => setNoteLook({ layout: "pages" }));
+      await until(q, () => C.reader.paged && C.reader.pageInfo() && C.reader.frameDoc.documentElement.classList.contains("co-two"));
+      await q.evaluate(() => { inkStart(); C.ink.setting({ finger: true }); });
+      await until(q, () => C.ink.on);
+      // The screen with sheets 4 and 5, zoomed in by a pinch.
+      await q.evaluate(() => C.reader.turn(2, true));
+      await until(q, () => String(C.reader.lockedPages()) === "4,5");
+      await q.evaluate(async () => {
+        const d = C.reader.frameDoc, target = d.querySelector(".co-ink") || d.body;
+        const t = (id, x, y) => new Touch({ identifier: id, target, clientX: x, clientY: y, screenX: x, screenY: y });
+        const fire = (type, list, ch) => target.dispatchEvent(new TouchEvent(type, { touches: list.map((p) => t(...p)), changedTouches: (ch || list).map((p) => t(...p)), bubbles: true, cancelable: true }));
+        const steps = [["touchstart", [[1, 600, 400]]], ["touchstart", [[1, 600, 400], [2, 700, 400]], [[2, 700, 400]]]];
+        for (let i = 1; i <= 8; i++) steps.push(["touchmove", [[1, 600 - i * 10, 400], [2, 700 + i * 10, 400]]]);
+        steps.push(["touchend", [], [[1, 520, 400], [2, 780, 400]]]);
+        for (const [type, list, ch] of steps) { fire(type, list, ch); await new Promise((r) => setTimeout(r, 16)); }
+      });
+      await until(q, () => C.reader.pageZoom() > 1.5);
+      // Zoomed, the screen is still the two sheets it was: the transform doesn't count.
+      assert.strictEqual(String(await q.evaluate(() => C.reader.lockedPages())), "4,5", "both pages of the screen can be drawn on while zoomed");
+      // Page view's sheet 3 is a jump to the screen it's on, zoom or not.
+      await q.evaluate(() => openPageView());
+      await q.locator('#readingSheet[data-kind="pageview"]:not([hidden]) .pv-sheet[data-n="3"]').click();
+      await until(q, () => !state.sheet);
+      const o = await q.evaluate(() => ({ locked: String(C.reader.lockedPages()), zoom: C.reader.pageZoom(), x: Math.abs(C.reader.frameWin.scrollX) / C.reader.frameDoc.documentElement.getBoundingClientRect().width }));
+      assert.deepStrictEqual(o, { locked: "2,3", zoom: 1, x: 1 });
+      // Each layer back over its own sheet.
+      const off = await q.evaluate(() => [...C.reader.frameDoc.querySelectorAll(".co-ink")].map((svg) => {
+        const img = C.reader.pageImg(svg.dataset.page), b = C.reader.pageBox(img), ir = img.getBoundingClientRect(), r = svg.getBoundingClientRect();
+        return Math.max(Math.abs(r.left - (ir.left + b.left - img.offsetLeft)), Math.abs(r.top - (ir.top + b.top - img.offsetTop)), Math.abs(r.width - b.width));
+      }));
+      assert.ok(off.length && Math.max(...off) < 1, "layers over their sheets: " + off);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
     await test("in Scroll, a selection dragged to the bottom edge scrolls the page along with it", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
@@ -4965,11 +5016,36 @@ c("bk1", { at: 0.01 })]);
         return [Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height), svg.getAttribute("viewBox")];
       });
       assert.ok(fit.slice(0, 4).every((v) => v < 1.5), JSON.stringify(fit));
+      // The pen's side button pressed twice while it hovers (Android, the Pen plugin's word)
+      // swaps the colour with the one used before it, and the bar shows it.
+      await q.locator('.ink-bar [data-act="tool:pen"]').click();
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
+      await q.locator('.ink-bar [data-act="color:red"]').click();
+      const pressedDot = () => q.evaluate(() => [...document.querySelectorAll('.ink-bar [data-act^="color:"][aria-pressed="true"]')].map((b) => b.dataset.act).join());
+      const pressTwice = () => q.evaluate(() => {
+        const hover = { near: true, down: false, button: false, eraser: false, tool: 2, buttons: 0 }, press = { ...hover, button: true, eraser: true, buttons: 32 };
+        for (const s of [hover, press, hover, press, hover]) Waypage.ink.fromPhone(s);
+        Waypage.ink.fromPhone({ near: false });
+      });
+      assert.strictEqual(await pressedDot(), "color:red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:ink", "a double press brings the colour before back");
+      assert.deepStrictEqual(await q.evaluate(() => { const o = JSON.parse(localStorage.getItem("waypage.ink")); return [o.colors.pen, o.prev.pen]; }), ["ink", "red"], "and it's kept, with the one before");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "again swaps back");
+      await pressTwice();
       // Kept: on this device, beside the clip, and back when the clip is opened again.
       await q.waitForTimeout(1200);
       const saved = await q.evaluate((i) => Waypage.store.readInk(i), noteId);
       assert.strictEqual(saved.pages["1"].length, 3);
       await open();
+      // The colour and the one before it come back with the app.
+      await until(q, () => !!document.querySelector('.ink-bar [data-act^="color:"]'));
+      assert.strictEqual(await pressedDot(), "color:ink");
+      assert.strictEqual(await q.evaluate(() => Waypage.ink.state().prevColors.pen), "red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "and still swap");
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
       await until(q, () => !!document.getElementById("readerFrame").contentDocument.querySelector(".co-ink[data-page='1'] path"));
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-ink[data-page='1'] path").length), 3);
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelector(".co-ink").dataset.on), "1", "a note opens with its pen ready");
@@ -8292,6 +8368,37 @@ c("bk1", { at: 0.01 })]);
       await q.waitForSelector("#saveUrl");
       await q.evaluate(() => goPlace("reading"));
       await until(q, () => { const h = document.getElementById("placeTitle"); return h.textContent === "Stats" && h.getBoundingClientRect().height > 0; });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    // 1.78.1: Show and the word filter shared "waypage.filter"; the word
+    // list (an object) there crashed the library, and a Show pick wiped it.
+    await test("Show keeps its own key: a word filter list doesn't break the library, an old Show choice moves over", async () => {
+      const list = { on: true, mode: "hide", words: ["spoiler"], cuts: [], at: 5 };
+      const q = await page(browser, 390);
+      await q.evaluate(async (l) => {
+        state.pages = [{ id: "a", url: "https://example.org/a", title: "A", site: "example.org", savedAt: 1, minutes: 1, mode: "links", tags: ["Food"] }];
+        await window.Waypage.store.writeIndex(state.pages);
+        localStorage.removeItem("waypage.show");
+        localStorage.setItem("waypage.filter", JSON.stringify(l));
+      }, list);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await until(q, () => state.pages.length === 1 && !document.querySelector(".lib-stuck-text"));
+      assert.strictEqual(await q.evaluate(() => state.filter), "all");
+      assert.deepStrictEqual(await q.evaluate(() => window.Waypage.filter.global().words), ["spoiler"]);
+      // Picking in Show leaves the word list alone.
+      await q.evaluate(() => setFilter("unread"));
+      assert.strictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.show"))), "unread");
+      assert.deepStrictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.filter")).words), ["spoiler"]);
+      // An old Show choice under the shared key moves to its own, once.
+      await q.evaluate(() => { localStorage.removeItem("waypage.show"); localStorage.setItem("waypage.filter", JSON.stringify("#Food")); });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      assert.strictEqual(await q.evaluate(() => state.filter), "#Food");
+      assert.strictEqual(await q.evaluate(() => localStorage.getItem("waypage.filter")), null);
+      assert.ok(!(await q.locator(".lib-stuck-text").count()), "the library opened");
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
