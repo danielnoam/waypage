@@ -2741,6 +2741,57 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("a note zoomed in Pages, two up: both pages can be drawn on, and a sheet chosen in Page view is the one shown", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.waitForTimeout(800);
+      await q.evaluate(async () => {
+        const h = C.files.noteHeld(), order = [{ from: 1 }, ...Array.from({ length: 7 }, () => ({ sheet: { bg: "paper" }, strokes: [], images: {} }))];
+        await C.ink.flush(); C.ink.arrange(order); await C.notes.arrange(state.open.id, h.data, order); await C.ink.flush(); C.files.resheet();
+      });
+      await until(q, () => C.reader.frameDoc.querySelectorAll(".co-comic > img").length === 8);
+      await q.evaluate(() => setNoteLook({ layout: "pages" }));
+      await until(q, () => C.reader.paged && C.reader.pageInfo() && C.reader.frameDoc.documentElement.classList.contains("co-two"));
+      await q.evaluate(() => { inkStart(); C.ink.setting({ finger: true }); });
+      await until(q, () => C.ink.on);
+      // The screen with sheets 4 and 5, zoomed in by a pinch.
+      await q.evaluate(() => C.reader.turn(2, true));
+      await until(q, () => String(C.reader.lockedPages()) === "4,5");
+      await q.evaluate(async () => {
+        const d = C.reader.frameDoc, target = d.querySelector(".co-ink") || d.body;
+        const t = (id, x, y) => new Touch({ identifier: id, target, clientX: x, clientY: y, screenX: x, screenY: y });
+        const fire = (type, list, ch) => target.dispatchEvent(new TouchEvent(type, { touches: list.map((p) => t(...p)), changedTouches: (ch || list).map((p) => t(...p)), bubbles: true, cancelable: true }));
+        const steps = [["touchstart", [[1, 600, 400]]], ["touchstart", [[1, 600, 400], [2, 700, 400]], [[2, 700, 400]]]];
+        for (let i = 1; i <= 8; i++) steps.push(["touchmove", [[1, 600 - i * 10, 400], [2, 700 + i * 10, 400]]]);
+        steps.push(["touchend", [], [[1, 520, 400], [2, 780, 400]]]);
+        for (const [type, list, ch] of steps) { fire(type, list, ch); await new Promise((r) => setTimeout(r, 16)); }
+      });
+      await until(q, () => C.reader.pageZoom() > 1.5);
+      // Zoomed, the screen is still the two sheets it was: the transform doesn't count.
+      assert.strictEqual(String(await q.evaluate(() => C.reader.lockedPages())), "4,5", "both pages of the screen can be drawn on while zoomed");
+      // Page view's sheet 3 is a jump to the screen it's on, zoom or not.
+      await q.evaluate(() => openPageView());
+      await q.locator('#readingSheet[data-kind="pageview"]:not([hidden]) .pv-sheet[data-n="3"]').click();
+      await until(q, () => !state.sheet);
+      const o = await q.evaluate(() => ({ locked: String(C.reader.lockedPages()), zoom: C.reader.pageZoom(), x: Math.abs(C.reader.frameWin.scrollX) / C.reader.frameDoc.documentElement.getBoundingClientRect().width }));
+      assert.deepStrictEqual(o, { locked: "2,3", zoom: 1, x: 1 });
+      // Each layer back over its own sheet.
+      const off = await q.evaluate(() => [...C.reader.frameDoc.querySelectorAll(".co-ink")].map((svg) => {
+        const img = C.reader.pageImg(svg.dataset.page), b = C.reader.pageBox(img), ir = img.getBoundingClientRect(), r = svg.getBoundingClientRect();
+        return Math.max(Math.abs(r.left - (ir.left + b.left - img.offsetLeft)), Math.abs(r.top - (ir.top + b.top - img.offsetTop)), Math.abs(r.width - b.width));
+      }));
+      assert.ok(off.length && Math.max(...off) < 1, "layers over their sheets: " + off);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
     await test("in Scroll, a selection dragged to the bottom edge scrolls the page along with it", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();

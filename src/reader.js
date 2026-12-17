@@ -2037,10 +2037,18 @@
   // The page an element starts on, from where it sits on screen now and
   // how far the frame has really scrolled (mid-turn, page() is the one
   // the turn is going to, so it can't be the base).
+  // A zoom in Pages (pz) scales the row of pages, and with it every rect and
+  // the row's width: the page is read with the zoom off for the moment, or a
+  // jump from Page view went to the wrong screen and Draw kept only one of
+  // two facing pages.
   function pageOf(el) {
+    const zoomed = pz.s > 1 && doc.querySelector(".co-comic"), was = zoomed ? zoomed.style.transform : "";
+    if (zoomed) zoomed.style.transform = "";
     const r = el.getBoundingClientRect(), w = width();
     const x = rtl() ? w - r.right : r.left;
-    return Math.max(0, Math.min(pages() - 1, Math.floor((x + Math.abs(frame.contentWindow.scrollX) + 1) / w)));
+    const n = Math.max(0, Math.min(pages() - 1, Math.floor((x + Math.abs(frame.contentWindow.scrollX) + 1) / w)));
+    if (zoomed) zoomed.style.transform = was;
+    return n;
   }
   // A turn runs on a spring of its own (1.11.0; an ease-out before): the
   // WebView's smooth scroll takes most of a second for a screen's width.
@@ -2052,7 +2060,9 @@
   let lock = -1, pagedDrag = false;
   function goPage(n, now, v = 0) {
     const w = frame.contentWindow;
-    if (pz.s > 1) resetPz();
+    // Out of a zoom, the layers (words, drawings and their margins) are put
+    // back over the pages at 1, as endPz does.
+    if (pz.s > 1) { resetPz(); placeText(); }
     const to = Math.max(0, Math.min(pages() - 1, n));
     lock = to;
     const x = to * width() * (rtl() ? -1 : 1);
