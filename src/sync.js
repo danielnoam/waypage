@@ -1562,7 +1562,7 @@
         const d = some.get(p.id);
         if (!snapshot.has(p.id) || !some.has(p.id)) out.push(p);
         else if (snapshot.get(p.id) !== JSON.stringify(p)) {
-          if (d && ver(d) !== ver(p)) { const both = { ...p }; for (const k of CONTENT.concat(DEVICE)) { if (d[k] === undefined) delete both[k]; else both[k] = d[k]; } out.push(both); mixed = true; }
+          if (d && ver(d) > ver(p)) { const both = { ...p }; for (const k of CONTENT.concat(DEVICE)) { if (d[k] === undefined) delete both[k]; else both[k] = d[k]; } out.push(both); mixed = true; }
           else out.push(p);
         } else if (d) { out.push(d); took.add(p.id); }
       }
