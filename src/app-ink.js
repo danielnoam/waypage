@@ -176,14 +176,14 @@ function inkPrefs() {
     inkSlots[kind] = INK_COLORS[kind].map((x, i) => (typeof mine[i] === "string" && inkColorOk(kind, mine[i]) ? mine[i] : x[0])).slice(0, n);
   }
   inkSmall = saved.small === true;
-  return { tool: ["pen", "highlighter", "eraser", "select"].includes(saved.tool) ? saved.tool : "pen", colors: saved.colors || {}, size: [0, 1, 2, 3, 4].includes(size) ? size : 2,
+  return { tool: ["pen", "highlighter", "eraser", "select"].includes(saved.tool) ? saved.tool : "pen", colors: saved.colors || {}, prev: saved.prev || {}, size: [0, 1, 2, 3, 4].includes(size) ? size : 2,
     style: C.ink.STYLES.includes(saved.style) ? saved.style : "ball",
     finger: typeof saved.finger === "boolean" ? saved.finger : !matchMedia("(pointer: coarse)").matches,
     shapes: saved.shapes !== false };
 }
 function inkKeep() {
   const s = C.ink.state();
-  store(INK_KEY, { v: 2, tool: s.tool, colors: s.colors, slots: inkSlots || undefined, small: inkSmall || undefined, size: s.size, style: s.style, finger: s.finger, shapes: s.shapes });
+  store(INK_KEY, { v: 2, tool: s.tool, colors: s.colors, prev: Object.keys(s.prevColors).length ? s.prevColors : undefined, slots: inkSlots || undefined, small: inkSmall || undefined, size: s.size, style: s.style, finger: s.finger, shapes: s.shapes });
 }
 // Whether a held line or circle is made straight or round (the Draw tab's switch).
 const inkShapesOn = () => ((load(INK_KEY, {}) || {}).shapes !== false);
@@ -543,6 +543,8 @@ C.ink.onSaved = (id) => {
   } else return;
   indexSoon();
 };
+// The pen's side button pressed twice while hovering swapped the colour (Android, the Pen plugin).
+C.ink.onSwap = () => inkKeep();
 // The first time a pen touches something drawable, Draw is offered, once.
 C.ink.onPen = () => {
   if (C.ink.on || !inkReady() || state.sheet || load(INK_OFFER_KEY, false)) return;

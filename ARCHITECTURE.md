@@ -594,7 +594,10 @@ is drawn with an attribute and, on Dark PDF pages, inverted with its hue
 kept (`.custom`). The bar's colours are slots (`inkSlots`, kept in
 `waypage.ink` as `slots`): a long press, right click or Shift+Enter opens
 the colour sheet for one; its eyedropper (`ink.pick`, `colorAt`) takes the
-colour of the stroke tapped, else the pixel of the page's picture there.
+colour of the stroke tapped, else the pixel of the page's picture there. The pen's side button pressed twice
+while it hovers (Android) swaps the pen's or highlighter's colour with the
+one used just before it, and again swaps back (`swapColor`; the traps,
+"A stylus's side button").
 
 A comment bubble (2026-11, `ink.js` `t: "n"`) is a third box item beside text
 and pictures: `{ id, t: "n", c, x, y, w, h, text, tags? }`, `w` and `h` one fixed
@@ -1775,6 +1778,16 @@ area.
   touch, and the phone's word for the touch after it has begun: so "near"
   lasts 1.5 s past the exit, or the touch has no lock (`touch-action: none`
   on the page while Draw is on and a pen is near).
+  The button pressed twice within 400 ms while the pen *hovers* (Android
+  only, 2026-12) swaps the tool's colour with the one used before it, as
+  Apple Pencil's double tap does (`ink.js fromPhone`, `swapColor`): only a
+  press edge with `near` and not `down`, Draw on, not the eraser end (tool
+  4); a press while touching is the eraser's and never counts, and a touch
+  or the pen leaving in between starts again. Each tool's colour before
+  is `prev` (`state().prevColors`), set when the pen's or highlighter's
+  colour changes and kept in `waypage.ink` as `prev`. On One UI a hover
+  press can also open Air Command when the phone has it turned on; the
+  page can't stop that.
 - **Drawing on a page:** the layer is `pointer-events: none` until Draw
   is on, or words couldn't be selected under it. A pen would scroll the
   page as a finger does, so its `touchstart` is `preventDefault`ed on the
