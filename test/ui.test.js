@@ -2437,7 +2437,9 @@ function zipOf(files) {
       // order, not the one the draw began with (2026-12).
       await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("9");
       await q.evaluate(() => renderFolder());
-      await until(q, () => folderPages("Serial").map((p) => p.id).join() === "rr300,rr500,rr100");
+      // Drawn in the new order: the move is written and drawn again, so
+      // the next number typed isn't drawn over.
+      await until(q, () => [...document.querySelectorAll("#folderBody li[data-id]")].map((li) => li.dataset.id).join() === "rr300,rr500,rr100");
       assert.strictEqual(await q.evaluate(() => folderPages("Serial").every((p, i, l) => !i || p.folderAt > l[i - 1].folderAt)), true);
       await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("1");
       await q.locator('#folderBody li[data-id="rr100"] .chapter-no').press("Enter");
