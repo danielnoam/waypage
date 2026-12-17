@@ -446,6 +446,8 @@ function show(p, html) {
     onScroll: readerScrolled,
     onImage: openImage,
     onTap: toggleBar,
+    // While Narrate plays here, a double tap reads from its sentence.
+    onTwice: { on: () => aloud.state === "playing" && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
     onMark: openMark,
     onSelect: showReadHere,
     pages: pagesOn(p),
@@ -1526,8 +1528,9 @@ async function startAloud(from, spot) {
   if (from == null && !spot) { await C.reader.placed(); if (state.open !== p) return; }
   const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
   if (!texts.length) { toast(C.files.printed(p) ? t("Switch this PDF to Show as text, in ⋯, to narrate it.") : t("There's no text in this clip to narrate.")); return; }
-  // From the selected word, or the sentence on the reading line.
-  const at = spot ? C.reader.spotIn(spot) : from == null ? C.reader.firstShown() : { index: from, offset: 0 };
+  // From the selected word, the sentence on the reading line, or the one
+  // double tapped (spot.sentence).
+  const at = spot ? { ...C.reader.spotIn(spot), sentence: !!spot.sentence } : from == null ? C.reader.firstShown() : { index: from, offset: 0 };
   const block = at.index;
   const parts = [];
   texts.forEach((text, b) => {
@@ -1790,6 +1793,14 @@ function filterAdd(w, where) {
   });
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
+// A double tap on a sentence while Narrate plays reads on from its start,
+// as the selection's Narrate does from a word.
+function aloudTwice(spot) {
+  hideReadHere();
+  quietUntil = Date.now() + 400;
+  if (audioFor(state.open)) listenFrom(spot);
+  else startAloud(null, spot);
+}
 
 // The five colours (2026-11, Daniel's ask): one Highlight button. A tap
 // highlights in the last colour; a hold opens the five in a row under the

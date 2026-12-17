@@ -4078,6 +4078,131 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    // A double tap on a sentence while Narrate plays reads from its start
+    // (Unreleased): on a phone, in Hebrew, and with a mouse's double click.
+    const dtClip = async (q, id, he) => {
+      await q.evaluate(async ([id, he]) => {
+        const S = window.Waypage.store;
+        const c = { id, url: "https://example.com/" + id, title: he ? "כאן" : "Here", site: "example.com", savedAt: 1001, minutes: 3, mode: "links", at: 0, lang: he ? "he" : "" };
+        await S.writeIndex([c]);
+        let body = "<h1>" + c.title + "</h1>";
+        for (let i = 0; i < 40; i++) body += he ? "<p>פסקה " + i + " יש בה מילים ועוד מילים. משפט שני " + i + " ממשיך הלאה עוד קצת. משפט שלישי " + i + " מסיים אותה.</p>"
+          : "<p>Paragraph " + i + " has words and more words. Second sentence " + i + " goes on a little further. Third sentence " + i + " ends it.</p>";
+        await S.writePage(id, "<!doctype html><html" + (he ? ' lang="he" dir="rtl"' : "") + "><body>" + body + "</body></html>", c);
+      }, [id, he]);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async (id) => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = (o) => { window.played = o; return Promise.resolve(); };
+        sp.stop = () => Promise.resolve();
+        sp.pause = () => Promise.resolve();
+        openPage(id);
+        await new Promise((ok) => { const t = setInterval(() => { if (state.open && C.reader.readable().length > 40) { clearInterval(t); ok(); } }, 50); });
+        await C.reader.placed();
+      }, id);
+    };
+    // Where a word of the paragraph across the middle of the screen is, in the app's coordinates.
+    const dtWord = (q, word) => q.evaluate((word) => {
+      const f = document.getElementById("readerFrame"), d = f.contentDocument, fr = f.getBoundingClientRect();
+      const para = [...d.querySelectorAll("p")].find((x) => { const r = x.getBoundingClientRect(); return r.top > 250 && r.bottom < 600; });
+      const text = [...para.childNodes].find((n) => n.nodeType === 3 && n.data.includes(word));
+      const r = d.createRange();
+      r.setStart(text, text.data.indexOf(word));
+      r.setEnd(text, text.data.indexOf(word) + word.length);
+      const b = r.getBoundingClientRect();
+      return { x: fr.left + b.left + b.width / 2, y: fr.top + b.top + b.height / 2, n: para.textContent.match(/\d+/)[0] };
+    }, word);
+    const dtFirst = (q) => q.evaluate(() => (window.played ? window.played.items[Math.max(0, window.played.start)] : null));
+    const dtTwice = async (q, at) => { await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(80); await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(450); };
+    const barAway = (q) => q.evaluate(() => document.getElementById("readerView").classList.contains("bar-away"));
+
+    await test("a double tap on a sentence while Narrate plays reads from its start; a tap waits only while it plays (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "dt01", false);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing" && document.getElementById("readerFrame").contentDocument.documentElement.hasAttribute("data-co-aloud"));
+      await q.waitForTimeout(600);
+      // Double tap "goes" in the middle of the second sentence.
+      let at = await dtWord(q, "goes");
+      const bar = await barAway(q);
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => aloud.state), "playing");
+      assert.strictEqual(await barAway(q), bar, "the bar stays as it was");
+      assert.strictEqual(await q.evaluate(() => { const r = document.querySelector(".read-here"); return !!r && !r.hidden; }), false);
+      assert.strictEqual(await q.evaluate(() => String(document.getElementById("readerFrame").contentDocument.getSelection())), "");
+      // One tap while it plays shows or hides the bar after the wait, and reads nothing again.
+      await q.waitForTimeout(400);
+      at = await dtWord(q, "ends");
+      await q.evaluate(() => { window.played = null; });
+      await q.touchscreen.tap(at.x, at.y);
+      await q.waitForTimeout(100);
+      assert.strictEqual(await barAway(q), bar, "not yet");
+      await q.waitForTimeout(300);
+      assert.strictEqual(await barAway(q), !bar, "after the wait");
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      // Paused: a tap is at once, and a double tap reads nothing.
+      await q.evaluate(() => setAloud("paused", aloud.index));
+      at = await dtWord(q, "goes");
+      const was = await barAway(q);
+      await q.touchscreen.tap(at.x, at.y);
+      await q.waitForTimeout(60);
+      assert.strictEqual(await barAway(q), !was, "at once while paused");
+      await q.waitForTimeout(500);
+      await dtTwice(q, at);
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      // Narrate off: the same.
+      await q.evaluate(() => stopAloud());
+      await q.waitForTimeout(300);
+      await dtTwice(q, await dtWord(q, "goes"));
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.documentElement.hasAttribute("data-co-aloud")), false);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("a double tap while Narrate plays reads from its sentence in a Hebrew clip, right to left (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "dt02", true);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "ממשיך");
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("a double click on a sentence while Narrate plays reads from it, and leaves no word selected (Unreleased)", async () => {
+      const q = await page(browser, 1280);
+      await dtClip(q, "dt03", false);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "goes");
+      await q.evaluate(() => { window.played = null; });
+      await q.mouse.dblclick(at.x, at.y);
+      await q.waitForTimeout(450);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => String(document.getElementById("readerFrame").contentDocument.getSelection())), "");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("Continue reading goes to the next chapter once one is finished, and a widget's Continue to the collection's next as it is now (1.40.1)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {

@@ -27,7 +27,7 @@
   let picsDir = "ltr", wideMode = "split";
   // The "Next" link this file adds at the end of a page in a folder; only
   // that element (not a look-alike in the page) moves on.
-  let nextLink = null, onNext = null, prevLink = null, onPrev = null, onImage = null, onTap = null, onMark = null;
+  let nextLink = null, onNext = null, prevLink = null, onPrev = null, onImage = null, onTap = null, onMark = null, onTwice = null;
   let onLink = null, onNote = null, onJump = null;
   // The page's h2 and h3 headings, found once it's shown.
   let heads = [];
@@ -216,6 +216,30 @@
   // In an image chapter a tap shows or hides the bar, as text does, and a
   // double tap zooms in on that spot, or back out (1.2.2).
   let tapTimer = 0;
+  // While Narrate plays (Unreleased), a double tap on the text reads on from
+  // the start of the sentence tapped: a tap waits 280 ms for a second one
+  // before it shows or hides the bar, or opens a highlight. `twiceAt` is
+  // where the first tap was and what it does if no second comes.
+  let twiceAt = null;
+  const twiceOn = () => !!(onTwice && onTwice.on());
+  // Only while its own timer runs: a pinch or a swipe clears tapTimer.
+  const waiting = () => !!(tapTimer && twiceAt && twiceAt.timer === tapTimer);
+  const secondTap = (e) => !!(waiting() && Math.hypot(e.clientX - twiceAt.x, e.clientY - twiceAt.y) < 30);
+  function twice(e, then) {
+    if (secondTap(e)) {
+      clearTimeout(tapTimer);
+      tapTimer = 0;
+      twiceAt = null;
+      const s = pointSpot(e.clientX, e.clientY);
+      clearSelection();
+      if (s) onTwice.go(s);
+      return;
+    }
+    // A tap somewhere else: the one before does what it does now.
+    if (waiting()) { clearTimeout(tapTimer); tapTimer = 0; twiceAt.then(); }
+    tapTimer = setTimeout(() => { tapTimer = 0; twiceAt = null; then(); }, 280);
+    twiceAt = { x: e.clientX, y: e.clientY, then, timer: tapTimer };
+  }
   function loadHeld(img) {
     const full = img.getAttribute("data-full");
     if (!full || img.hasAttribute("data-swapped")) return;
@@ -284,7 +308,14 @@
     }
     const a = e.target.closest && e.target.closest("a[href]");
     const mk = !a && e.target.closest && e.target.closest("mark.co-mark");
-    if (mk && onMark && doc.getSelection().isCollapsed) { onMark(mk.dataset.mark); return; }
+    // The second tap of a double tap while Narrate plays, even if the
+    // phone selected a word on it.
+    if (!a && secondTap(e) && twiceOn() && !(e.target.closest && e.target.closest("button, summary, input, label"))) { twice(e, null); return; }
+    if (mk && onMark && doc.getSelection().isCollapsed) {
+      const id = mk.dataset.mark;
+      if (twiceOn()) twice(e, () => { if (onMark) onMark(id); }); else onMark(id);
+      return;
+    }
     if (!a) {
       const sel = doc.getSelection();
       if ((sel && !sel.isCollapsed) || (e.target.closest && e.target.closest("button, summary, input, label"))) return;
@@ -292,7 +323,8 @@
       const w = frame.contentWindow.innerWidth;
       if (isPaged() && e.clientX < w * 0.3) { turn(rtl() ? 1 : -1); return; }
       if (isPaged() && e.clientX > w * 0.7) { turn(rtl() ? -1 : 1); return; }
-      if (onTap) onTap();
+      if (twiceOn()) twice(e, () => { if (onTap) onTap(); });
+      else if (onTap) onTap();
       return;
     }
     e.preventDefault();
@@ -1217,6 +1249,9 @@
     litLines(null);
     lit = blocks[i] ? blocks[i].el : null;
     if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
+    // Narrate is on in the page: no double-tap zoom (reader.css), so a
+    // double tap can read from its sentence.
+    if (doc) doc.documentElement.toggleAttribute("data-co-aloud", i >= 0);
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
     if (frame.contentWindow.getComputedStyle(lit).display === "inline") {
@@ -1407,6 +1442,25 @@
     const inside = r.startContainer.nodeType === 1 && r.startContainer.childNodes[r.startOffset];
     return { node: inside || r.startContainer, nodeOffset: inside ? 0 : r.startOffset,
       word: sel.toString().trim().split(/\s+/)[0], top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+  }
+  // The text under a point (the frame's own coordinates), for a double
+  // tap while Narrate plays: the same shape as selectionSpot, from the
+  // start of its sentence. Not in what Narrate skips or a closed cut.
+  function pointSpot(x, y) {
+    if (!doc) return null;
+    let node = null, off = 0;
+    if (doc.caretRangeFromPoint) {
+      const r = doc.caretRangeFromPoint(x, y);
+      if (r) { node = r.startContainer; off = r.startOffset; }
+    } else if (doc.caretPositionFromPoint) {
+      const p = doc.caretPositionFromPoint(x, y);
+      if (p) { node = p.offsetNode; off = p.offset; }
+    }
+    if (!node || node.nodeType !== 3 || !node.parentElement) return null;
+    const at = node.parentElement;
+    if (!at.closest(BLOCKS + ", .co-run") || at.closest(SKIP) || at.closest(".co-flt:not(.co-flt-open), .co-flt-cut:not(.co-flt-open)")) return null;
+    const box = at.getBoundingClientRect();
+    return { node, nodeOffset: off, word: "", sentence: true, top: box.top, bottom: box.bottom, left: box.left, right: box.right };
   }
   // Android's WebView can leave its Copy and Share bar up after a script
   // clears the selection (1.7.1): taking focus out of the frame ends it.
@@ -2852,7 +2906,7 @@
   // `next` ({ over, title, go }) adds a link to the next page at the end;
   // `top` () gives the height the bar covers; onImage(info) opens a tapped
   // image.
-  function open(iframe, html, meta, { at = 0, spot: spotAt = "", onPosition, onScroll, next, prev, top, onImage: image, onTap: tap, onMark: mark, onSelect, pages: asPages, turn: turnWay, wide: wideWay, bottom, onKey, onEdge: edge, pullNext, onPinch: pinchTo, onSwipe: swipeTo, onLink: link, onNote: note, onJump: jumped, spotWords: wordsAt, end } = {}) {
+  function open(iframe, html, meta, { at = 0, spot: spotAt = "", onPosition, onScroll, next, prev, top, onImage: image, onTap: tap, onTwice: tapTwice, onMark: mark, onSelect, pages: asPages, turn: turnWay, wide: wideWay, bottom, onKey, onEdge: edge, pullNext, onPinch: pinchTo, onSwipe: swipeTo, onLink: link, onNote: note, onJump: jumped, spotWords: wordsAt, end } = {}) {
     // The clip before tells where it was left before this one comes in.
     settle();
     // Not while a big book fills without knowing its blocks' numbers.
@@ -2878,6 +2932,7 @@
     lit = null;
     onImage = image || null;
     onTap = tap || null;
+    onTwice = tapTwice || null;
     onMark = mark || null;
     onEdge = edge || null;
     onPullNext = pullNext || null;
@@ -2942,6 +2997,9 @@
         // else the page's h2 and h3 headings.
         heads = headsOf();
         doc.addEventListener("click", onClick);
+        // A double click while Narrate plays reads from its sentence; it
+        // doesn't select a word too.
+        doc.addEventListener("mousedown", (e) => { if (e.detail > 1 && twiceOn()) e.preventDefault(); });
         // The line over the title is where it's from and when it was
         // saved; clips saved before 1.37.0 also carry "· 18 min", which
         // the bottom line says better.
@@ -3134,6 +3192,7 @@
     bottomSpace = null;
     onImage = null;
     onTap = null;
+    onTwice = null;
     onMark = null;
     onLink = null;
     onNote = null;
@@ -3183,5 +3242,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();
