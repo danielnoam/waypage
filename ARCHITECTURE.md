@@ -1644,6 +1644,11 @@ area.
   in slice 1 after them. One that leans on an earlier test some other
   way (a variable it set) passes alone in order and fails in CI's
   slices; run `TEST_SHARD=i/4` for each slice to check.
+- A `ui.test.js` tap inside the reader's frame just after a clip opens
+  waits for `screensStill` first. While the reader screen slides in,
+  Playwright aims at where the frame was, and the tap lands beside its
+  target, with no click in the frame at all (the Filter ⋯ sign test
+  failed about one run in three that way).
 - The reader's sideways swipe to the next or previous clip (`swipeInput`
   in reader.js, `clipSwipe` in app-reader.js) shares the page with the
   brightness edge, the pinch, the Pages turn, selection and Draw. It
