@@ -1,0 +1,2 @@
+### Added
+- Narrate can mark the sentence being read instead of its paragraph: pick Mark › Sentence in Narrate's settings. The page follows the sentence down a long paragraph, and a double tap reads from the sentence as it's marked. The phone's voices say only which few sentences they're on, so the sentence is worked out from the time, at a pace each voice learns as it reads; it can be a moment early or late.
