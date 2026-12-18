@@ -7886,6 +7886,27 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("the reader's bar shows a name changed elsewhere (a sync, Edit clips) at once, but never over one being typed (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.fill("#saveUrl", ARTICLE);
+      await q.press("#saveUrl", "Enter");
+      await q.locator(".page-card .card-title", { hasText: "The Long Haul Flight" }).waitFor({ timeout: 10000 });
+      await q.locator(".page-card", { hasText: "The Long Haul Flight" }).first().click();
+      await q.locator("#readerView:not([hidden])").waitFor();
+      await frameText(q).getByText("oceanic track").waitFor();
+      // As sync's setPages does: the open clip's own object changed in place, then the library drawn.
+      await q.evaluate(() => { state.open.title = "Named on the tablet"; renderLibrary(); });
+      assert.strictEqual(await q.locator("#readerName .reader-title").innerText(), "Named on the tablet");
+      // A name being typed in the bar stays as it is.
+      await q.locator("#readerName .reader-title").click();
+      await q.locator(".reader-title-input").fill("My own name");
+      await q.evaluate(() => { state.open.title = "Named again"; renderLibrary(); });
+      assert.strictEqual(await q.locator(".reader-title-input").inputValue(), "My own name");
+      assert.ok(await q.locator(".reader-title-input").evaluate((n) => n === document.activeElement), "still being typed in");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("renames a clip or a note from the name in the reader's bar, on a phone too, with smaller icons there (2.0.0)", async () => {
       const q = await page(browser, 390);
       await q.fill("#saveUrl", ARTICLE);
