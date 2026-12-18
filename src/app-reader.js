@@ -447,7 +447,7 @@ function show(p, html) {
     onImage: openImage,
     onTap: toggleBar,
     // While Narrate plays here, a double tap reads from its sentence.
-    onTwice: { on: () => aloud.state === "playing" && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
+    onTwice: { on: () => (aloud.state === "playing" || (aloud.state === "paused" && !audioFor(state.open))) && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
     onMark: openMark,
     onSelect: showReadHere,
     pages: pagesOn(p),
@@ -1526,8 +1526,14 @@ const voiceFor = (p) => load(VOICE_KEY, {})[voiceKey(primary(langOf(p)))] || "";
 // engine's voices, and picking one switches to its engine.
 const ALL_ENGINES_KEY = "waypage.aloudAll";
 
-// From a block, or from a word in it (`spot` from a selection).
-async function startAloud(from, spot) {
+// A double tap while Narrate is paused (2026-12, Daniel's ask): the place
+// moves to the sentence and it stays paused; Play reads from there. The
+// phone keeps its paused reading (the lock screen still shows it) until
+// Play, here or there, starts the new one (`playPending`).
+let pendingPlay = null;
+// From a block, or from a word in it (`spot` from a selection). `paused`:
+// moved to, but not read until Play.
+async function startAloud(from, spot, paused) {
   const p = state.open;
   if (!p) return;
   // One voice at a time: Narrate stops an audiobook (app-listen.js).
@@ -1550,11 +1556,34 @@ async function startAloud(from, spot) {
   const { items, map, first } = pieces(parts);
   const start = Math.max(0, first);
   Object.assign(aloud, { key: p.id, map, items, places: C.reader.places() });
-  setAloud("playing", start);
   queued = null;
+  const run = (at) => speech.play({ items, start: at, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
+    key: p.id, blocks: map, ...mediaInfo(p) });
+  if (paused) {
+    pendingPlay = { key: p.id, items, run };
+    Object.assign(pipClock, { key: p.id, index: start, spent: 0, since: 0 });
+    setAloud("paused", start);
+    return;
+  }
+  pendingPlay = null;
+  setAloud("playing", start);
   try {
-    await speech.play({ items, start, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
-      key: p.id, blocks: map, ...mediaInfo(p) });
+    await run(start);
+    queueNext();
+  } catch (e) {
+    setAloud("stopped", -1);
+    toast(t("Couldn't narrate. Check the phone's text-to-speech settings."));
+  }
+}
+// Play after a paused double tap: the new reading, from where it moved to
+// (previous and next while paused move it too).
+async function playPending() {
+  const go = pendingPlay;
+  pendingPlay = null;
+  if (!go || go.key !== aloud.key || go.items !== aloud.items) { setAloud("playing", aloud.index); speech.resume(); return; }
+  setAloud("playing", aloud.index);
+  try {
+    await go.run(aloud.index);
     queueNext();
   } catch (e) {
     setAloud("stopped", -1);
@@ -1803,12 +1832,13 @@ function filterAdd(w, where) {
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
 // A double tap on a sentence while Narrate plays reads on from its start,
-// as the selection's Narrate does from a word.
+// as the selection's Narrate does from a word. Paused, it moves there and
+// stays paused (2026-12): Play reads from it.
 function aloudTwice(spot) {
   hideReadHere();
   quietUntil = Date.now() + 400;
   if (audioFor(state.open)) listenFrom(spot);
-  else startAloud(null, spot);
+  else startAloud(null, spot, aloud.state === "paused");
 }
 
 // The five colours (2026-11, Daniel's ask): one Highlight button. A tap
@@ -2208,7 +2238,8 @@ function moveAloud(d) {
   const i = aloud.map.indexOf(b);
   if (i < 0) return;
   setAloud(aloud.state, i);
-  speech.seek(i);
+  // Moved by a paused double tap: the phone's reading is the old one.
+  if (!pendingPlay) speech.seek(i);
 }
 
 // With "Keep the screen on" (1.24.0), only while the voice is speaking:
@@ -2434,6 +2465,7 @@ function setAloud(st, index) {
   const p = aloudPage();
   const ended = st === "ended" && !!(p && endLink(p));
   aloud.state = on ? st : ended ? "ended" : "stopped";
+  if (!on) pendingPlay = null;
   if (index >= 0 || !on) aloud.index = index;
   C.stats.aloud(st === "playing", aloud.key);
   const here = aloudHere();
@@ -2616,16 +2648,24 @@ $("aloudBarOpen").addEventListener("click", async () => {
 });
 addEventListener("resize", () => { if (!$("aloudBar").hidden) placeAloudBar(); });
 
-speech.onProgress(({ key, index, state: st, thinking }) => {
+function heardProgress({ key, index, state: st, thinking }) {
   if (!key) return;
   const moved = key !== aloud.key;
   if (moved && !wentOn(key)) return;
+  // Moved while paused: the phone's old reading says nothing that counts,
+  // and Play on the lock screen starts the new one.
+  if (pendingPlay && key === pendingPlay.key) {
+    if (st === "playing") { playPending(); return; }
+    if (st === "paused") return;
+    pendingPlay = null;
+  }
   pipTick(key, index, st === "playing" && !thinking);
   setAloud(st, index);
   keepAloudPlace(index);
   if (moved) queueNext();
   aloudThinking(!!thinking && st === "playing");
-});
+}
+speech.onProgress(heardProgress);
 // The reading place follows the voice (2026-11) where the page can't:
 // with the clip closed (the bar on Home) or the phone locked. An open
 // page on screen scrolls with it and keeps its own place.
@@ -2720,6 +2760,7 @@ $("readerAloud").addEventListener("click", () => (aloudOn() && aloudHere() ? sto
 $("readerScroll").addEventListener("click", () => (glide.on ? stopGlide() : startGlide()));
 $("aloudPlay").addEventListener("click", () => {
   if (aloud.state === "playing") { setAloud("paused", aloud.index); speech.pause(); }
+  else if (pendingPlay) playPending();
   else { setAloud("playing", aloud.index); speech.resume(); }
 });
 $("aloudPrev").addEventListener("click", () => moveAloud(-1));

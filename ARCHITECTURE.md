@@ -1579,10 +1579,16 @@ area.
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's
   scroll can't keep it there: a hidden page doesn't scroll.
-- While Narrate plays in the open clip, a tap on its text (or a highlight)
-  waits 280 ms for a second one (`reader.js twice`, `onTwice`): a double tap
-  reads from the start of the sentence under it (`pointSpot`, then
-  `startAloud`'s `spot.sentence`). Any new gesture on the reader's text
+- While Narrate plays or is paused in the open clip, a tap on its text (or
+  a highlight) waits 280 ms for a second one (`reader.js twice`, `onTwice`):
+  a double tap reads from the start of the sentence under it (`pointSpot`,
+  then `startAloud`'s `spot.sentence`). Paused (2026-12), it only moves
+  there: `startAloud(…, paused)` makes the new reading's pieces and keeps
+  them in `pendingPlay` without handing them to the phone, which still
+  holds its old, paused reading for the lock screen. Play (the app's, or
+  the lock screen's as an old "playing" report in `heardProgress`) starts
+  the new one, and previous and next move it without `speech.seek`, whose
+  numbers are the old reading's. Any new gesture on the reader's text
   (a pinch, a swipe, a press) must clear `tapTimer`, or the waiting tap
   still shows or hides the bar after it. `html[data-co-aloud]` (set in
   `light`) turns off the double-tap zoom meanwhile.

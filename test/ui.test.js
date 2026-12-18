@@ -4188,7 +4188,7 @@ c("bk1", { at: 0.01 })]);
     const dtTwice = async (q, at) => { await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(80); await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(450); };
     const barAway = (q) => q.evaluate(() => document.getElementById("readerView").classList.contains("bar-away"));
 
-    await test("a double tap on a sentence while Narrate plays reads from its start; a tap waits only while it plays (Unreleased)", async () => {
+    await test("a double tap on a sentence while Narrate plays reads from its start, paused moves there; a tap waits while it plays or is paused (Unreleased)", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
       q.errors = [];
@@ -4219,18 +4219,43 @@ c("bk1", { at: 0.01 })]);
       await q.waitForTimeout(300);
       assert.strictEqual(await barAway(q), !bar, "after the wait");
       assert.strictEqual(await q.evaluate(() => window.played), null);
-      // Paused: a tap is at once, and a double tap reads nothing.
+      // Paused (2026-12): a tap waits too; a double tap moves the place to
+      // its sentence and stays paused, reading nothing until Play.
       await q.evaluate(() => setAloud("paused", aloud.index));
       at = await dtWord(q, "goes");
       const was = await barAway(q);
       await q.touchscreen.tap(at.x, at.y);
       await q.waitForTimeout(60);
-      assert.strictEqual(await barAway(q), !was, "at once while paused");
-      await q.waitForTimeout(500);
+      assert.strictEqual(await barAway(q), was, "not yet while paused either");
+      await q.waitForTimeout(400);
+      assert.strictEqual(await barAway(q), !was, "after the wait");
+      await q.waitForTimeout(300);
+      await q.evaluate(() => { window.resumed = 0; const sp = window.Waypage.platform.speech; sp.resume = () => { window.resumed++; return Promise.resolve(); }; sp.seek = () => { window.sought = (window.sought || 0) + 1; return Promise.resolve(); }; });
+      await dtTwice(q, at);
+      assert.strictEqual(await q.evaluate(() => window.played), null, "nothing read yet");
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Second sentence " + at.n + " goes"));
+      // Next while it's moved: the place moves on, still paused, the phone's old reading left alone.
+      await q.evaluate(() => moveAloud(1));
+      assert.strictEqual(await q.evaluate(() => window.sought || 0), 0);
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Paragraph " + (Number(at.n) + 1) + " has"));
+      await q.evaluate(() => moveAloud(-1));
+      // Play reads the new reading from there, not the old one.
+      await q.locator("#aloudPlay").click();
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Paragraph " + at.n + " has"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => window.resumed), 0);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "playing");
+      // Paused again and moved, then Play on the lock screen (the phone's old reading says playing): the new one starts.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
       await dtTwice(q, at);
       assert.strictEqual(await q.evaluate(() => window.played), null);
+      await q.evaluate(() => heardProgress({ key: aloud.key, index: 0, state: "playing" }));
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      await q.evaluate(() => setAloud("paused", aloud.index));
       // Narrate off: the same.
-      await q.evaluate(() => stopAloud());
+      await q.evaluate(() => { stopAloud(); window.played = null; });
       await q.waitForTimeout(300);
       await dtTwice(q, await dtWord(q, "goes"));
       assert.strictEqual(await q.evaluate(() => window.played), null);
@@ -4333,6 +4358,13 @@ c("bk1", { at: 0.01 })]);
       await q.evaluate(() => { window.played = null; });
       await dtTwice(q, at);
       assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      // Paused, a double tap moves the mark to its sentence and stays paused.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
+      const third = await dtWord(q, "מסיים");
+      await dtTwice(q, third);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      assert.strictEqual((await sentLit(q)).text, "משפט שלישי " + third.n + " מסיים אותה.");
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await ctx.close();
     });
