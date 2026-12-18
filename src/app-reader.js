@@ -447,7 +447,7 @@ function show(p, html) {
     onImage: openImage,
     onTap: toggleBar,
     // While Narrate plays here, a double tap reads from its sentence.
-    onTwice: { on: () => aloud.state === "playing" && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
+    onTwice: { on: () => (aloud.state === "playing" || (aloud.state === "paused" && !audioFor(state.open))) && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
     onMark: openMark,
     onSelect: showReadHere,
     pages: pagesOn(p),
@@ -1412,6 +1412,14 @@ const MIX_VOLUME_KEY = "waypage.aloudVolume";
 const aloudVolume = () => (load(MIX_KEY, false) ? clamp(Number(load(MIX_VOLUME_KEY, 1)), 0, 2) : 1);
 let wentOnFrom = "";
 const PIECE = 600;
+// Mark: Sentence (2026-12, Daniel's ask): Narrate lights the sentence
+// being said, not its paragraph. The voice says only which piece it's
+// on, so the sentence is reckoned from the time it has spent there
+// (src/narrate.js), at a pace learned per voice and kept on this device
+// (PACE_KEY). Paragraph, the default, uses none of it.
+const MARK_KEY = "waypage.aloudMark";
+const PACE_KEY = "waypage.aloudPace";
+const bySentence = () => load(MARK_KEY, "paragraph") === "sentence" && !!C.narrate;
 
 // The sleep timer (1.32.0): pause after a while, or stop at the end of
 // this clip. For this reading only, not kept; a pause, so Play goes on.
@@ -1518,8 +1526,14 @@ const voiceFor = (p) => load(VOICE_KEY, {})[voiceKey(primary(langOf(p)))] || "";
 // engine's voices, and picking one switches to its engine.
 const ALL_ENGINES_KEY = "waypage.aloudAll";
 
-// From a block, or from a word in it (`spot` from a selection).
-async function startAloud(from, spot) {
+// A double tap while Narrate is paused (2026-12, Daniel's ask): the place
+// moves to the sentence and it stays paused; Play reads from there. The
+// phone keeps its paused reading (the lock screen still shows it) until
+// Play, here or there, starts the new one (`playPending`).
+let pendingPlay = null;
+// From a block, or from a word in it (`spot` from a selection). `paused`:
+// moved to, but not read until Play.
+async function startAloud(from, spot, paused) {
   const p = state.open;
   if (!p) return;
   // One voice at a time: Narrate stops an audiobook (app-listen.js).
@@ -1542,11 +1556,34 @@ async function startAloud(from, spot) {
   const { items, map, first } = pieces(parts);
   const start = Math.max(0, first);
   Object.assign(aloud, { key: p.id, map, items, places: C.reader.places() });
-  setAloud("playing", start);
   queued = null;
+  const run = (at) => speech.play({ items, start: at, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
+    key: p.id, blocks: map, ...mediaInfo(p) });
+  if (paused) {
+    pendingPlay = { key: p.id, items, run };
+    Object.assign(pipClock, { key: p.id, index: start, spent: 0, since: 0 });
+    setAloud("paused", start);
+    return;
+  }
+  pendingPlay = null;
+  setAloud("playing", start);
   try {
-    await speech.play({ items, start, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
-      key: p.id, blocks: map, ...mediaInfo(p) });
+    await run(start);
+    queueNext();
+  } catch (e) {
+    setAloud("stopped", -1);
+    toast(t("Couldn't narrate. Check the phone's text-to-speech settings."));
+  }
+}
+// Play after a paused double tap: the new reading, from where it moved to
+// (previous and next while paused move it too).
+async function playPending() {
+  const go = pendingPlay;
+  pendingPlay = null;
+  if (!go || go.key !== aloud.key || go.items !== aloud.items) { setAloud("playing", aloud.index); speech.resume(); return; }
+  setAloud("playing", aloud.index);
+  try {
+    await go.run(aloud.index);
     queueNext();
   } catch (e) {
     setAloud("stopped", -1);
@@ -1614,6 +1651,7 @@ function wentOn(key) {
 
 // Where the sentence holding a point in a block's spoken text starts.
 function sentenceAt(text, offset) {
+  if (bySentence()) return C.narrate.sentenceAt(text, offset);
   const end = /[.!?。！？]["'”’)\]]*\s+/g;
   let start = 0;
   for (let m = end.exec(text); m && m.index + m[0].length <= offset; m = end.exec(text)) start = m.index + m[0].length;
@@ -1794,12 +1832,13 @@ function filterAdd(w, where) {
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
 // A double tap on a sentence while Narrate plays reads on from its start,
-// as the selection's Narrate does from a word.
+// as the selection's Narrate does from a word. Paused, it moves there and
+// stays paused (2026-12): Play reads from it.
 function aloudTwice(spot) {
   hideReadHere();
   quietUntil = Date.now() + 400;
   if (audioFor(state.open)) listenFrom(spot);
-  else startAloud(null, spot);
+  else startAloud(null, spot, aloud.state === "paused");
 }
 
 // The five colours (2026-11, Daniel's ask): one Highlight button. A tap
@@ -2199,7 +2238,8 @@ function moveAloud(d) {
   const i = aloud.map.indexOf(b);
   if (i < 0) return;
   setAloud(aloud.state, i);
-  speech.seek(i);
+  // Moved by a paused double tap: the phone's reading is the old one.
+  if (!pendingPlay) speech.seek(i);
 }
 
 // With "Keep the screen on" (1.24.0), only while the voice is speaking:
@@ -2259,6 +2299,7 @@ function pipTick(key, index, running) {
       const pace = len / (c.spent / 1000);
       c.perSec = c.perSec ? c.perSec * 0.6 + pace * 0.4 : pace;
     }
+    if (key === c.key && index === c.index + 1 && c.spent > 0 && bySentence()) learnPace(aloud.items[c.index], c.spent);
     Object.assign(c, { key, index, spent: 0 });
   }
   c.since = running ? now : 0;
@@ -2266,6 +2307,61 @@ function pipTick(key, index, running) {
   if (c.rate && c.rate !== rate && c.perSec) c.perSec *= rate / c.rate;
   c.rate = rate;
 }
+// Mark: Sentence's pace, for the voice reading now at its speed.
+let saidPace = { key: "", pace: null }, paceSaveTimer = 0;
+function paceFor() {
+  const p = aloudPage(), rate = Number(load(RATE_KEY, 1)) || 1;
+  const key = engineFor(p) + "|" + voiceFor(p) + "|" + primary(langOf(p));
+  if (saidPace.key !== key || !saidPace.pace) saidPace = { key, pace: C.narrate.paceFrom(load(PACE_KEY, {})[key], rate) };
+  else if (saidPace.pace.rate !== rate) saidPace.pace = C.narrate.retime(saidPace.pace, rate);
+  return saidPace.pace;
+}
+function learnPace(piece, ms) {
+  if (!piece) return;
+  C.narrate.learn(paceFor(), piece, ms);
+  clearTimeout(paceSaveTimer);
+  paceSaveTimer = setTimeout(() => { if (saidPace.pace) store(PACE_KEY, { ...load(PACE_KEY, {}), [saidPace.key]: C.narrate.paceSaved(saidPace.pace) }); }, 3000);
+}
+// The sentence of the piece being said, in the piece: { from, to }.
+function sentenceNow() {
+  const c = pipClock, item = aloud.items[aloud.index] || "";
+  const ms = c.key === aloud.key && c.index === aloud.index ? c.spent + (c.since ? Date.now() - c.since : 0) : 0;
+  return C.narrate.sentenceSaid(item, ms, paceFor());
+}
+// Lights the sentence being said in the open clip, again and again while
+// the voice plays (the mark moves between the voice's reports).
+let saidCache = { items: null, b: -1, text: "" }, saidTimer = 0;
+function paintSaid() {
+  const on = aloudOn() && bySentence() && !!state.open && state.open.id === aloud.key && !(skim && skim.dragging);
+  C.reader.bySentence = on;
+  clearInterval(saidTimer);
+  saidTimer = 0;
+  if (!on) return;
+  const b = blockAt(aloud.index);
+  if (saidCache.items !== aloud.items || saidCache.b !== b) {
+    const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
+    saidCache = { items: aloud.items, b, text: texts[b] || "" };
+  }
+  const text = saidCache.text, piece = text ? pieceIn(text, aloud.index) : null;
+  if (!piece) C.reader.markSentence(b, 0, text.length);
+  else {
+    const s = sentenceNow();
+    let end = piece.from + s.to;
+    while (end > piece.from + s.from && /\s/.test(text[end - 1])) end--;
+    C.reader.markSentence(b, piece.from + s.from, end);
+  }
+  if (aloud.state === "playing" && !document.hidden) saidTimer = setInterval(paintSaidAgain, 150);
+}
+function paintSaidAgain() {
+  if (aloud.state !== "playing" || document.hidden || !bySentence()) { clearInterval(saidTimer); saidTimer = 0; return; }
+  const text = saidCache.text, piece = text && saidCache.items === aloud.items ? pieceIn(text, aloud.index) : null;
+  if (!piece) return;
+  const s = sentenceNow();
+  let end = piece.from + s.to;
+  while (end > piece.from + s.from && /\s/.test(text[end - 1])) end--;
+  C.reader.markSentence(saidCache.b, piece.from + s.from, end);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && saidTimer === 0 && aloudOn()) paintSaid(); });
 // How far into the piece being said the voice is, in letters.
 function pipSaid() {
   const c = pipClock;
@@ -2279,6 +2375,16 @@ function pipFollow(text, b) {
   const piece = text && pipClock.key === aloud.key && pipClock.index === aloud.index ? pieceIn(text, aloud.index) : null;
   const show = (from) => { const want = from ? "… " + text.slice(from) : text; const had = el.firstChild; if (!had || had.nodeType !== 3 || had.data !== want) el.textContent = want; };
   if (!piece) { pipAt.from = 0; show(0); return; }
+  // Mark: Sentence: the window turns at a sentence, to start with it,
+  // when the one being said doesn't fit in what shows.
+  if (bySentence()) {
+    const s = sentenceNow(), from = piece.from + s.from, to = piece.from + s.to;
+    if (from < pipAt.from) pipAt.from = 0;
+    show(pipAt.from);
+    const cut = pipCut(el, pipAt.from);
+    if (cut >= 0 && cut < to && from > pipAt.from) { pipAt.from = from; show(from); }
+    return;
+  }
   // The letter being said; it shows on the first page that has it.
   const at = Math.min(piece.from + pipSaid(), piece.to - 1);
   if (at < pipAt.from) pipAt.from = 0;
@@ -2359,6 +2465,7 @@ function setAloud(st, index) {
   const p = aloudPage();
   const ended = st === "ended" && !!(p && endLink(p));
   aloud.state = on ? st : ended ? "ended" : "stopped";
+  if (!on) pendingPlay = null;
   if (index >= 0 || !on) aloud.index = index;
   C.stats.aloud(st === "playing", aloud.key);
   const here = aloudHere();
@@ -2375,7 +2482,11 @@ function setAloud(st, index) {
   const b = blockAt(aloud.index);
   $("aloudPrev").disabled = !on || b <= 0;
   $("aloudNext").disabled = !on || b >= (aloud.map[aloud.map.length - 1] ?? 0);
-  if (state.open && state.open.id === aloud.key && !(skim && skim.dragging)) C.reader.light(on ? b : -1);
+  if (state.open && state.open.id === aloud.key && !(skim && skim.dragging)) {
+    C.reader.bySentence = on && bySentence();
+    C.reader.light(on ? b : -1);
+    paintSaid();
+  }
   if (st === "playing") wentOnFrom = "";
   if (ended && st === "ended" && load(GO_ON_KEY, false) && !sleepEnd() && wentOnFrom !== aloud.key) {
     wentOnFrom = aloud.key;
@@ -2537,16 +2648,24 @@ $("aloudBarOpen").addEventListener("click", async () => {
 });
 addEventListener("resize", () => { if (!$("aloudBar").hidden) placeAloudBar(); });
 
-speech.onProgress(({ key, index, state: st, thinking }) => {
+function heardProgress({ key, index, state: st, thinking }) {
   if (!key) return;
   const moved = key !== aloud.key;
   if (moved && !wentOn(key)) return;
+  // Moved while paused: the phone's old reading says nothing that counts,
+  // and Play on the lock screen starts the new one.
+  if (pendingPlay && key === pendingPlay.key) {
+    if (st === "playing") { playPending(); return; }
+    if (st === "paused") return;
+    pendingPlay = null;
+  }
   pipTick(key, index, st === "playing" && !thinking);
   setAloud(st, index);
   keepAloudPlace(index);
   if (moved) queueNext();
   aloudThinking(!!thinking && st === "playing");
-});
+}
+speech.onProgress(heardProgress);
 // The reading place follows the voice (2026-11) where the page can't:
 // with the clip closed (the bar on Home) or the phone locked. An open
 // page on screen scrolls with it and keeps its own place.
@@ -2641,6 +2760,7 @@ $("readerAloud").addEventListener("click", () => (aloudOn() && aloudHere() ? sto
 $("readerScroll").addEventListener("click", () => (glide.on ? stopGlide() : startGlide()));
 $("aloudPlay").addEventListener("click", () => {
   if (aloud.state === "playing") { setAloud("paused", aloud.index); speech.pause(); }
+  else if (pendingPlay) playPending();
   else { setAloud("playing", aloud.index); speech.resume(); }
 });
 $("aloudPrev").addEventListener("click", () => moveAloud(-1));
@@ -2849,6 +2969,7 @@ function aloudControls() {
     el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Speed"), shown),
       el("div", { class: "stepper" }, speed)),
     pausesSlot,
+    markRow(),
     check(FOOTNOTES_KEY, t("Read footnotes"), t("The notes at the end, as part of the clip.")),
     check(EDGES_KEY, t("Skip headers and footers"), t("Just the body: no title, captions or page heads.")),
     check(GO_ON_KEY, t("Go on to the next clip"), t("At the end, the next chapter or the page it links to starts by itself."), false),
@@ -2874,6 +2995,22 @@ function volumeRow(value, set, cls) {
   return cls === "rc-row"
     ? el("div", { class: "rc-row volume-row" }, el("span", { class: "rc-label" }, t("Volume"), shown), el("div", { class: "stepper" }, input))
     : el("div", { class: "row volume-row" }, el("span", { class: "choice-text" }, el("span", { class: "choice-label" }, t("Volume")), el("span", { class: "choice-note" }, shown)), el("div", { class: "stepper" }, input));
+}
+// Mark (2026-12): what Narrate lights as it reads, the paragraph or the
+// sentence. Every copy of the row (the Aa sheet, Settings) shows the pick.
+let markRows = 0;
+function markRow() {
+  return el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Mark")),
+    seg("aloudMark-" + ++markRows, t("Mark"), [
+      { value: "paragraph", label: t("Paragraph") }, { value: "sentence", label: t("Sentence") },
+    ], load(MARK_KEY, "paragraph") === "sentence" ? "sentence" : "paragraph", (v) => {
+      store(MARK_KEY, v);
+      document.querySelectorAll('input[name^="aloudMark-"]').forEach((i) => { i.checked = i.value === v; });
+      if (!aloudOn() || !state.open || aloud.key !== state.open.id) return;
+      C.reader.bySentence = v === "sentence";
+      C.reader.light(blockAt(aloud.index));
+      paintSaid();
+    }));
 }
 function aloudSwitch(key, text, note, restart = true, on = false) {
   const input = el("input", { class: "switch", type: "checkbox", role: "switch", checked: !!load(key, on),

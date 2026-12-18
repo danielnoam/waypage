@@ -1245,20 +1245,73 @@
     // afresh, so the one being read lights up and comes into view.
     if (!blocks.length && doc && i >= 0) readable();
     const was = lit;
-    if (lit) lit.classList.remove("co-speaking", "co-inline", "co-painted");
+    if (lit) lit.classList.remove("co-speaking", "co-inline", "co-painted", "co-by-sentence");
     litLines(null);
     lit = blocks[i] ? blocks[i].el : null;
+    if (was !== lit || !lit) markSentence(-1);
     if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
     // Narrate is on in the page: no double-tap zoom (reader.css), so a
     // double tap can read from its sentence.
     if (doc) doc.documentElement.toggleAttribute("data-co-aloud", i >= 0);
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
+    // Mark: Sentence: the block keeps its light for everything else, but
+    // shows none; markSentence lights the sentence and follows it.
+    if (bySentence && highlights()) { lit.classList.add("co-by-sentence"); return; }
     if (frame.contentWindow.getComputedStyle(lit).display === "inline") {
       lit.classList.add("co-inline");
       if (litLines(lit)) lit.classList.add("co-painted");
     }
     if (!stillHeld) follow();
+  }
+  const highlights = () => {
+    const w = frame && frame.contentWindow;
+    return w && w.CSS && w.CSS.highlights && w.Highlight ? w.CSS.highlights : null;
+  };
+  // Narrate's Mark: Sentence (2026-12): only the sentence being said is
+  // lit, by ::highlight(co-sent) (reader.css), `start` and `end` counted
+  // on the block's text as read, as say() counts them. The page follows
+  // the sentence, not the top of its block, so a paragraph taller than
+  // the screen is read down it. markSentence(-1) clears it. Without the
+  // Highlight API (an old WebView) the paragraph is lit as before.
+  let bySentence = false, sentAt = "";
+  function setBySentence(on) {
+    if (bySentence === !!on) return;
+    bySentence = !!on;
+    markSentence(-1);
+    if (lit) light(blocks.findIndex((b) => b.el === lit));
+  }
+  function markSentence(i, start, end) {
+    const hl = highlights();
+    if (i == null || i < 0 || !hl || !bySentence || !blocks[i] || blocks[i].el !== lit) {
+      if (hl) hl.delete("co-sent");
+      sentAt = "";
+      return false;
+    }
+    const key = i + ":" + start + ":" + end;
+    if (key === sentAt && hl.has("co-sent")) return true;
+    const r = rangeIn(blocks[i].el, start, end);
+    if (!r) { hl.delete("co-sent"); sentAt = ""; return false; }
+    hl.set("co-sent", new frame.contentWindow.Highlight(r));
+    sentAt = key;
+    if (!stillHeld) followSentence(r);
+    return true;
+  }
+  function followSentence(r) {
+    const first = [...r.getClientRects()].find((q) => q.width > 1) || r.getBoundingClientRect();
+    if (isPaged()) {
+      const n = pageOf({ getBoundingClientRect: () => first });
+      if (n !== page()) { followUntil = Date.now() + 1000; goPage(n); }
+      return;
+    }
+    const w = frame.contentWindow, box = r.getBoundingClientRect();
+    const edge = (topSpace ? topSpace() : 0) + 8, bottom = w.innerHeight - 48;
+    if (first.top >= edge && box.bottom <= bottom) return;
+    // From its first line, unless the paragraph's top fits above it too.
+    const top = lit.getBoundingClientRect().top;
+    const to = box.bottom - top <= bottom - edge - 16 ? top : first.top;
+    followUntil = Date.now() + 1000;
+    w.scrollTo({ top: to + w.scrollY - edge - 16, behavior: C.motion.reduced() ? "auto" : "smooth" });
   }
   // A block that's only words between line breaks (wrapLoose's .co-run,
   // most of some books) is inline: its background, drawn line by line,
@@ -3252,5 +3305,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

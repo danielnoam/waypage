@@ -4197,7 +4197,7 @@ c("bk1", { at: 0.01 })]);
     const dtTwice = async (q, at) => { await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(80); await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(450); };
     const barAway = (q) => q.evaluate(() => document.getElementById("readerView").classList.contains("bar-away"));
 
-    await test("a double tap on a sentence while Narrate plays reads from its start; a tap waits only while it plays (Unreleased)", async () => {
+    await test("a double tap on a sentence while Narrate plays reads from its start, paused moves there; a tap waits while it plays or is paused (Unreleased)", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
       q.errors = [];
@@ -4228,18 +4228,43 @@ c("bk1", { at: 0.01 })]);
       await q.waitForTimeout(300);
       assert.strictEqual(await barAway(q), !bar, "after the wait");
       assert.strictEqual(await q.evaluate(() => window.played), null);
-      // Paused: a tap is at once, and a double tap reads nothing.
+      // Paused (2026-12): a tap waits too; a double tap moves the place to
+      // its sentence and stays paused, reading nothing until Play.
       await q.evaluate(() => setAloud("paused", aloud.index));
       at = await dtWord(q, "goes");
       const was = await barAway(q);
       await q.touchscreen.tap(at.x, at.y);
       await q.waitForTimeout(60);
-      assert.strictEqual(await barAway(q), !was, "at once while paused");
-      await q.waitForTimeout(500);
+      assert.strictEqual(await barAway(q), was, "not yet while paused either");
+      await q.waitForTimeout(400);
+      assert.strictEqual(await barAway(q), !was, "after the wait");
+      await q.waitForTimeout(300);
+      await q.evaluate(() => { window.resumed = 0; const sp = window.Waypage.platform.speech; sp.resume = () => { window.resumed++; return Promise.resolve(); }; sp.seek = () => { window.sought = (window.sought || 0) + 1; return Promise.resolve(); }; });
+      await dtTwice(q, at);
+      assert.strictEqual(await q.evaluate(() => window.played), null, "nothing read yet");
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Second sentence " + at.n + " goes"));
+      // Next while it's moved: the place moves on, still paused, the phone's old reading left alone.
+      await q.evaluate(() => moveAloud(1));
+      assert.strictEqual(await q.evaluate(() => window.sought || 0), 0);
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Paragraph " + (Number(at.n) + 1) + " has"));
+      await q.evaluate(() => moveAloud(-1));
+      // Play reads the new reading from there, not the old one.
+      await q.locator("#aloudPlay").click();
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Paragraph " + at.n + " has"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => window.resumed), 0);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "playing");
+      // Paused again and moved, then Play on the lock screen (the phone's old reading says playing): the new one starts.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
       await dtTwice(q, at);
       assert.strictEqual(await q.evaluate(() => window.played), null);
+      await q.evaluate(() => heardProgress({ key: aloud.key, index: 0, state: "playing" }));
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      await q.evaluate(() => setAloud("paused", aloud.index));
       // Narrate off: the same.
-      await q.evaluate(() => stopAloud());
+      await q.evaluate(() => { stopAloud(); window.played = null; });
       await q.waitForTimeout(300);
       await dtTwice(q, await dtWord(q, "goes"));
       assert.strictEqual(await q.evaluate(() => window.played), null);
@@ -4263,6 +4288,155 @@ c("bk1", { at: 0.01 })]);
       await q.evaluate(() => { window.played = null; });
       await dtTwice(q, at);
       assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    // Mark: Sentence (Unreleased): only the sentence being said is lit,
+    // reckoned from the time the voice has spent on its piece; Paragraph
+    // (the default) lights the paragraph as before.
+    const sentLit = (q) => q.evaluate(() => {
+      const w = C.reader.frameWin, h = w.CSS.highlights.get("co-sent"), r = h && [...h][0];
+      const el = C.reader.frameDoc.querySelector(".co-speaking");
+      return { text: r ? r.toString() : "", by: !!el && el.classList.contains("co-by-sentence"), bg: el ? w.getComputedStyle(el).backgroundColor : "" };
+    });
+    // Puts the voice `ms` into the piece it's on and paints.
+    const sentAt = (q, ms) => q.evaluate((ms) => { pipTick(aloud.key, aloud.index, true); pipClock.since = Date.now() - ms; pipClock.spent = 0; paintSaid(); }, ms);
+    // How long into the piece the reckoning moves to its sentence `n`.
+    const sentMs = (q, n) => q.evaluate((n) => { const item = aloud.items[aloud.index]; for (let ms = 0; ms < 60000; ms += 50) if (C.narrate.sentenceSaid(item, ms, paceFor()).index === n) return ms + 100; return -1; }, n);
+
+    await test("Mark: Sentence lights only the sentence being said and moves on with the voice; Paragraph lights the paragraph (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await dtClip(q, "ms01", false);
+      await q.evaluate(() => store("waypage.aloudMark", "sentence"));
+      await q.evaluate(() => startAloud(3));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(300);
+      let lit = await sentLit(q);
+      assert.strictEqual(lit.text, "Paragraph 2 has words and more words.");
+      assert.ok(lit.by, "the paragraph shows no light of its own");
+      assert.strictEqual(lit.bg, "rgba(0, 0, 0, 0)");
+      await sentAt(q, await sentMs(q, 1));
+      assert.strictEqual((await sentLit(q)).text, "Second sentence 2 goes on a little further.");
+      await sentAt(q, await sentMs(q, 2));
+      assert.strictEqual((await sentLit(q)).text, "Third sentence 2 ends it.");
+      // The mark moves by itself while the voice plays.
+      await sentAt(q, 0);
+      const next = await sentMs(q, 1);
+      await q.waitForTimeout(next + 400);
+      assert.strictEqual((await sentLit(q)).text, "Second sentence 2 goes on a little further.");
+      // The next piece starts at its first sentence.
+      await q.evaluate(() => { const i = aloud.index + 1; pipTick(aloud.key, i, true); setAloud("playing", i); });
+      assert.strictEqual((await sentLit(q)).text, "Paragraph 3 has words and more words.");
+      // Paragraph, picked in Narrate's settings: the paragraph is lit as before, no sentence.
+      await q.evaluate(() => { store("waypage.sheetTab", "aloud"); toggleSheet("reading"); });
+      await q.locator('[data-part="aloud"]:not([hidden]) .seg-item', { hasText: "Paragraph" }).click();
+      assert.strictEqual(await q.evaluate(() => load("waypage.aloudMark", "")), "paragraph");
+      lit = await sentLit(q);
+      assert.strictEqual(lit.text, "");
+      assert.ok(!lit.by);
+      assert.notStrictEqual(lit.bg, "rgba(0, 0, 0, 0)");
+      // And back: the row shows the pick, the sentence is lit again.
+      await q.locator('[data-part="aloud"]:not([hidden]) .seg-item', { hasText: "Sentence" }).click();
+      assert.strictEqual((await sentLit(q)).text, "Paragraph 3 has words and more words.");
+      // Stopped: nothing lit.
+      await q.evaluate(() => stopAloud());
+      await q.waitForTimeout(200);
+      assert.strictEqual((await sentLit(q)).text, "");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Mark: Sentence in a Hebrew clip, right to left, and the double tap reads from the sentence as it's marked (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "ms02", true);
+      await q.evaluate(() => store("waypage.aloudMark", "sentence"));
+      await q.evaluate(() => startAloud(3));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(300);
+      assert.strictEqual((await sentLit(q)).text, "פסקה 2 יש בה מילים ועוד מילים.");
+      await sentAt(q, await sentMs(q, 1));
+      assert.strictEqual((await sentLit(q)).text, "משפט שני 2 ממשיך הלאה עוד קצת.");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "ממשיך");
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      // Paused, a double tap moves the mark to its sentence and stays paused.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
+      const third = await dtWord(q, "מסיים");
+      await dtTwice(q, third);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      assert.strictEqual((await sentLit(q)).text, "משפט שלישי " + third.n + " מסיים אותה.");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("Mark: Sentence follows the sentence down a paragraph taller than the screen (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "ms03", url: "https://example.com/ms03", title: "Tall", site: "example.com", savedAt: 1001, minutes: 3, mode: "links", at: 0, lang: "" };
+        await S.writeIndex([c]);
+        let p = "";
+        for (let i = 0; i < 40; i++) p += "Sentence number " + i + " of the tall paragraph says a few words. ";
+        await S.writePage("ms03", "<!doctype html><html><body><h1>Tall</h1><p>" + p + "</p><p>After.</p></body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async () => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = () => Promise.resolve(); sp.stop = () => Promise.resolve(); sp.pause = () => Promise.resolve();
+        store("waypage.aloudMark", "sentence");
+        openPage("ms03");
+        await new Promise((ok) => { const t = setInterval(() => { if (state.open && C.reader.readable().length >= 3) { clearInterval(t); ok(); } }, 50); });
+        await C.reader.placed();
+        startAloud(1);
+      });
+      await until(q, () => aloud.state === "playing");
+      // The voice on the paragraph's last piece, at its last sentence.
+      await q.evaluate(() => {
+        const last = aloud.map.lastIndexOf(1);
+        pipTick(aloud.key, last, true);
+        setAloud("playing", last);
+        pipClock.since = Date.now() - 600000;
+        paintSaid();
+      });
+      await q.waitForTimeout(1200);
+      const seen = await q.evaluate(() => {
+        const w = C.reader.frameWin, r = [...w.CSS.highlights.get("co-sent")][0], b = r.getBoundingClientRect();
+        return { text: r.toString(), top: b.top, bottom: b.bottom, h: w.innerHeight, para: C.reader.frameDoc.querySelector("p").getBoundingClientRect().top };
+      });
+      assert.ok(seen.text.startsWith("Sentence number 39"), seen.text);
+      assert.ok(seen.top > 0 && seen.bottom < seen.h, JSON.stringify(seen));
+      assert.ok(seen.para < 0, "scrolled down the paragraph, not back to its top");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Mark sits in Narrate's settings in Settings too, in Hebrew (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      await ctx.addInitScript(() => localStorage.setItem("waypage.lang", "he"));
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => openSettings(false, "reading"));
+      await q.locator("#settingsView:not([hidden])").waitFor();
+      await until(q, () => !!document.querySelector('input[name^="aloudMark-"]'));
+      const row = await q.evaluate(() => {
+        const r = document.querySelector('input[name^="aloudMark-"]').closest(".rc-row");
+        return r ? { label: r.querySelector(".rc-label").textContent, faces: [...r.querySelectorAll(".seg-face")].map((f) => f.textContent), on: r.querySelector("input:checked").value } : null;
+      });
+      assert.strictEqual(await q.evaluate(() => document.documentElement.lang), "he");
+      assert.deepStrictEqual(row, { label: "סימון", faces: ["פסקה", "משפט"], on: "paragraph" });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await ctx.close();
     });

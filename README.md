@@ -168,7 +168,8 @@ Each section below shows the computer (left) and the phone (right).
 
 - The device's own voices, offline, with the screen off and lock-screen controls.
 - Read from here, a voice per language, speed 0.5x to 4x, footnotes on or off.
-- While it plays, double tap a sentence to read on from its start.
+- While it plays, double tap a sentence to read on from its start; paused, a double tap moves there for Play.
+- Mark the paragraph being read, or just the sentence (Mark in Narrate's settings).
 - Goes on to the next clip; keeps the screen on if you like; picture in picture; Bluetooth previous and next.
 - Sleep timer from the moon on the player, and Sleep 15 min on the lock screen.
 - Speech engine picker on Android; Allow mixing with other apps' sound.
