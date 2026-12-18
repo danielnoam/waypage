@@ -94,6 +94,14 @@ async function until(p, fn, arg, ms = 10000) {
   }
 }
 const frameText = (p) => p.frameLocator("#readerFrame").locator("body");
+// Waits until the reader and library screens stop sliding (2026-12, the
+// screen animations): Playwright aims a tap inside the reader's frame
+// from where the frame was, so one sent while it moves lands beside its
+// target and nothing gets it.
+const screensStill = (p) => until(p, () => !["readerView", "libraryView"].some((id) => {
+  const el = document.getElementById(id);
+  return el && el.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+}));
 
 
 // A three-page PDF with two bookmarks, Part One on page 1 and Part Two on
@@ -420,6 +428,7 @@ function zipOf(files) {
       await q.press("#saveUrl", "Enter");
       await q.locator(".page-card", { hasText: "The Long Haul Flight" }).first().click();
       await frameText(q).getByText("oceanic track").waitFor();
+      await screensStill(q);
       const pick = (words) => q.frameLocator("#readerFrame").locator("p", { hasText: words }).first().evaluate((el, w) => {
         const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.data.includes(w));
         const r = el.ownerDocument.createRange();
@@ -5856,6 +5865,7 @@ c("bk1", { at: 0.01 })]);
       });
       const doc = () => document.getElementById("readerFrame").contentDocument;
       await until(q, () => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt-sign").length === 2);
+      await screensStill(q);
       const seen = () => q.evaluate(() => {
         const d = document.getElementById("readerFrame").contentDocument;
         const w = d.createTreeWalker(d.body, 4);
