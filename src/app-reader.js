@@ -4410,6 +4410,16 @@ function paintReaderName(p) {
   fill($("readerName"), siteOf(p) ? el("span", { class: "reader-site" }, siteOf(p)) : null, title, el("span", { class: "reader-part", dir: "auto", hidden: "" }));
   paintPart();
 }
+// The open clip's name changed elsewhere (a sync, Sync history, Edit
+// clips, Rename from the library beside a pane): the bar shows it at once,
+// never over a name being typed there. Run on every library draw (2026-12).
+function freshReaderName() {
+  const p = state.open, box = $("readerName");
+  if (!p || box.querySelector(".reader-title-input")) return;
+  const title = box.querySelector(".reader-title"), site = box.querySelector(".reader-site");
+  if (title && title.textContent === p.title && (site ? site.textContent : "") === (siteOf(p) || "")) return;
+  paintReaderName(p);
+}
 // The name becomes a field where it is: Enter or tapping away saves, Escape
 // leaves it as it was.
 function renameInReader(p) {
