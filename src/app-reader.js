@@ -235,7 +235,7 @@ let waiting = null;
 function readerWait(p, fromHistory) {
   waiting = p.id;
   const swap = state.open && $("readerView").dataset.pane && !$("readerView").dataset.leaving;
-  if (state.open) { closeSheet(true); hideReadHere(); brightClose(); closeFind(true); stopGlide(); inkClose(); state.open = null; volumeWatch(); }
+  if (state.open) { closeSheet(true); hideReadHere(); brightClose(); closeFind(true); stopGlide(); inkClose(); state.open = null; volumeWatch(); sysMenuWatch(); }
   C.reader.close();
   C.files.closeHeld();
   $("readerView").classList.add("waiting");
@@ -392,6 +392,7 @@ function show(p, html) {
   if (skim) { C.reader.settle(); skimDrop(); }
   closeSkim();
   state.open = p;
+  sysMenuWatch();
   paintReading(false);
   paintTheme();
   $("aloudPlay").style.visibility = "";
@@ -1254,6 +1255,7 @@ function closeReader() {
   stopGlide();
   inkClose();
   state.open = null;
+  sysMenuWatch();
   listenClosed();
   paintReading(false);
   paintTheme();
@@ -1669,6 +1671,38 @@ function wordAt(text, spot) {
   return space < 0 ? 0 : space + 1;
 }
 
+// The bar's buttons are an icon over a word, the phone's own Copy and
+// Share folded in (2026-12, Daniel's ask): its bar is kept away in the
+// reader (sysMenuWatch).
+const selSvg = (icon) => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + "</svg>";
+const SEL_COPY = '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>';
+function selCopy(text) {
+  hideReadHere();
+  C.reader.clearSelection();
+  copyText(text, t("Copied"));
+}
+// The words in quotes, then where they're from, with the link back.
+function selShare(text) {
+  const p = state.open;
+  hideReadHere();
+  C.reader.clearSelection();
+  const from = p ? [p.title, p.url].filter(Boolean).join("\n") : "";
+  const all = "“" + text.trim() + "”" + (from ? "\n\n" + from : "");
+  // No share sheet (a computer's browser): it's copied instead.
+  C.platform.shareText(p ? p.title : t("Share"), all).then((ok) => ok || copyText(all, t("Copied")), () => copyText(all, t("Copied")));
+}
+let sysMenuHidden = false;
+function sysMenuWatch() {
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const want = !!state.open && !typing;
+  if (want === sysMenuHidden) return;
+  sysMenuHidden = want;
+  C.platform.selectionMenu.hide(want);
+}
+document.addEventListener("focusin", sysMenuWatch);
+document.addEventListener("focusout", () => setTimeout(sysMenuWatch));
+
 // Under a selection while one is up: Highlight (1.7.0), Read from here
 // when the phone can read aloud, and Translate (1.8.0). Look up, which
 // searched Wiktionary, went in 1.11.1; it came back in 1.45.0 looking in
@@ -1710,7 +1744,7 @@ function showReadHere() {
       if (markHeld) { markHeld = false; e.preventDefault(); return; }
       if (markBtn.dataset.remove) removeMarks(markBtn.dataset.remove.split(",")); else addMark();
     } });
-    markBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS.mark + "</svg>";
+    markBtn.innerHTML = selSvg(ICONS.mark);
     markBtn.append(el("span", { class: "sel-mark-dot", "aria-hidden": "true" }), el("span", { class: "sel-label sel-mark-label" }, t("Mark")));
     markHold(markBtn);
     // The colour the next highlight takes (1.42.0). With a mouse its dot
@@ -1719,22 +1753,25 @@ function showReadHere() {
       onclick: () => (selColors && !selColors.hidden ? closeSelColors() : openSelColors()) }, swatchDot(markColor()));
     markBtn.addEventListener("contextmenu", (e) => { e.preventDefault(); openSelColors(); });
     const outBtn = (cls, label, icon, act) => {
-      const b = el("button", { class: cls + " sel-icon", type: "button", "aria-label": label, title: label, onclick: () => {
+      const b = el("button", { class: cls, type: "button", "aria-label": label, title: label, onclick: () => {
         const s = C.reader.selectionText();
         if (s) act(s.text);
       } });
-      b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + "</svg>";
+      b.innerHTML = selSvg(icon);
+      b.append(el("span", { class: "sel-label" }, label));
       return b;
     };
     // Draw from here (2026-11): the words stay selected while you draw.
     const drawBtn = el("button", { class: "sel-draw", type: "button", "aria-label": t("Draw"), title: t("Draw (D)"), onclick: () => { hideReadHere(); inkStart(); } });
     drawBtn.append(inkIcon("pen"), el("span", { class: "sel-label" }, t("Draw")));
-    drawBtn.querySelector("svg").setAttribute("width", "20");
-    drawBtn.querySelector("svg").setAttribute("height", "20");
+    drawBtn.querySelector("svg").setAttribute("width", "22");
+    drawBtn.querySelector("svg").setAttribute("height", "22");
     const filterBtn = outBtn("sel-filter", t("Filter"), '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>', (words) => filterAsk(words));
-    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn, filterBtn,
+    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn,
+      outBtn("sel-copy", t("Copy"), SEL_COPY, selCopy),
+      outBtn("sel-share", t("Share"), ICONS.share, selShare),
       outBtn("sel-lookup", t("Look up"), ICONS.lookup, lookUp),
-      outBtn("sel-translate", t("Translate"), ICONS.translate, translate));
+      outBtn("sel-translate", t("Translate"), ICONS.translate, translate), filterBtn);
     $("readerView").append(readHere);
   }
   const markBtn = readHere.querySelector(".sel-mark");
@@ -1755,11 +1792,15 @@ function showReadHere() {
   listenSelection(readHere, picked);
   if (typeof ankiSelection === "function") ankiSelection(readHere, picked);
   readHere.querySelector(".sel-translate").hidden = !picked;
+  readHere.querySelector(".sel-copy").hidden = !picked;
+  readHere.querySelector(".sel-share").hidden = !picked;
   // Not over highlighted words: the bar has Unmark and the colours there, and no room.
   readHere.querySelector(".sel-filter").hidden = !picked || on.all;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
+  readHere.hidden = false;
+  readHere.style.maxWidth = innerWidth - 16 + "px";
   const frame = $("readerFrame").getBoundingClientRect();
-  const h = 44, room = frame.bottom - 72;
+  const h = readHere.offsetHeight, room = frame.bottom - 72;
   const bar = $("readerView").classList.contains("bar-away") ? 0 : $("readerView").querySelector(".reader-bar").offsetHeight;
   // Under the selection, else over it; a selection taller than the
   // screen pins it to the bottom (1.7.1), since at the top it sat under
@@ -1768,13 +1809,7 @@ function showReadHere() {
   if (top + h > room) top = frame.top + box.top - h - 12;
   if (top < frame.top + bar + 8) top = room - h;
   readHere.style.top = top + "px";
-  readHere.hidden = false;
-  // Too wide for the screen, Read from here is its icon alone, then
-  // every button is.
-  readHere.classList.remove("tight", "tighter");
-  if (readHere.offsetWidth > innerWidth - 16) readHere.classList.add("tight");
-  if (readHere.offsetWidth > innerWidth - 16) readHere.classList.add("tighter");
-  // Kept on screen whole, however wide its buttons make it.
+  // Wider than the screen, the bar scrolls sideways (2026-12).
   const half = readHere.offsetWidth / 2;
   // Inside the reader, clear of the page rail beside a PDF (1.56.0).
   readHere.style.left = Math.max(Math.max(0, frame.left) + 8 + half, Math.min(frame.left + (box.left + box.right) / 2, innerWidth - 8 - half)) + "px";
