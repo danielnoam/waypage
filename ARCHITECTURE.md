@@ -1511,6 +1511,14 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- The phone's own selection menu (2026-12): in the reader it's kept away
+  by native/share's SelectionMenu (app-reader.js `sysMenuWatch`), so the
+  selection bar is the only one. Android hands the web view a stand-in
+  floating ActionMode that shows nothing (returning none would make the
+  web view drop the selection); iOS makes WKContentView answer no to every
+  menu action. It's back whenever a text field has focus, for Paste, so a
+  new typing place in the reader needs nothing, but a new place outside
+  the reader that wants the bar must call it itself.
 - localStorage keys (1.78.1): every setting has a key of its own. The
   word filter (filter.js) took `waypage.filter`, which already held the
   library's Show choice, so its object crashed the library on launch and

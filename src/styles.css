@@ -858,25 +858,30 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 .ink-pop-tick { width: 18px; text-align: center; }
 .ink-bar button svg { flex-shrink: 0; }
 .ink-size { display: block; border-radius: var(--r-full); background: currentColor; }
+/* The selection bar (2026-12): one panel with the phone's Copy and Share
+   folded in, each button an icon over its word; wider than the screen it
+   scrolls sideways. */
 .read-here {
   position: fixed; z-index: 3; transform: translateX(-50%);
-  display: inline-flex; align-items: stretch;
-  height: var(--tap); overflow: hidden;
-  border-radius: var(--r-full);
-  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: stretch;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  padding: var(--s-1);
+  border-radius: var(--r-lg); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink);
   box-shadow: 0 8px 24px var(--shadow), 0 1px 4px var(--shadow);
 }
+.read-here::-webkit-scrollbar { display: none; }
 .read-here[hidden] { display: none; }
 .read-here button {
-  display: inline-flex; align-items: center; gap: var(--s-2);
-  padding: 0 var(--s-4) 0 var(--s-3); border: 0; background: none; color: inherit;
-  font: 600 var(--fs-label)/1 var(--sans); white-space: nowrap; cursor: pointer;
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1);
+  min-width: 64px; min-height: 60px; padding: var(--s-2) var(--s-2);
+  border: 0; border-radius: var(--r-md); background: none; color: inherit;
+  font: 500 var(--fs-meta)/var(--lh-meta) var(--sans); white-space: nowrap; cursor: pointer;
 }
 .read-here button[hidden] { display: none; }
-.read-here button:not([hidden]) ~ button:not([hidden]) { border-inline-start: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent); }
-.read-here button:active { background-image: linear-gradient(var(--press), var(--press)); }
-.read-here .sel-icon, .read-here.tight .sel-aloud, .read-here.tighter button { width: var(--tap); padding: 0; justify-content: center; }
-.read-here.tight .sel-aloud .sel-label, .read-here.tighter .sel-label { display: none; }
+.read-here button:active { background: var(--press); }
+.read-here button svg { flex-shrink: 0; }
+.read-here .sel-color { min-width: 40px; }
 /* Highlight colours (1.42.0): a dot for each, ringed so it shows on any
    ground. On the selection bar the dot opens the five in its place. */
 .swatch-dot {
@@ -887,21 +892,20 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 .swatch-dot[data-c="blue"] { background: var(--mark-blue); }
 .swatch-dot[data-c="pink"] { background: var(--mark-pink); }
 .swatch-dot[data-c="purple"] { background: var(--mark-purple); }
-.read-here .swatch-dot { box-shadow: 0 0 0 2px var(--accent-ink); }
+.read-here .swatch-dot { box-shadow: 0 0 0 1px var(--line); }
 /* One Highlight button (2026-11): a hold opens the five in a row under the
    bar. A dot on its pen shows the colour a tap gives; with a mouse the
    separate dot beside it opens the row instead. */
 .read-here .sel-mark { position: relative; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .sel-mark-dot {
-  position: absolute; inset-inline-start: calc(var(--s-3) + 12px); top: calc(50% + 3px);
+  position: absolute; inset-inline-start: calc(50% + 4px); top: calc(var(--s-2) + 13px);
   width: 9px; height: 9px; border-radius: var(--r-full);
-  background: var(--mark); box-shadow: 0 0 0 1.5px var(--accent);
+  background: var(--mark); box-shadow: 0 0 0 1.5px var(--surface);
 }
 .sel-mark-dot[data-c="green"] { background: var(--mark-green); }
 .sel-mark-dot[data-c="blue"] { background: var(--mark-blue); }
 .sel-mark-dot[data-c="pink"] { background: var(--mark-pink); }
 .sel-mark-dot[data-c="purple"] { background: var(--mark-purple); }
-.read-here.tighter .sel-mark-dot { inset-inline-start: calc(50% + 3px); }
 @media (hover: hover) and (pointer: fine) { .sel-mark-dot { display: none; } }
 @media not ((hover: hover) and (pointer: fine)) { .read-here .sel-color { display: none; } }
 .sel-colors {

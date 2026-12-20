@@ -1534,8 +1534,9 @@ function listenFixSheet() {
 function listenSelection(bar, picked) {
   let b = bar.querySelector(".sel-fix");
   if (!b) {
-    b = el("button", { class: "sel-fix sel-icon", type: "button", "aria-label": t("Fix"), title: t("Fix"), onclick: () => { const s = C.reader.selectionText(); if (s) listenFix(s.text); } });
-    b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"></path></svg>';
+    b = el("button", { class: "sel-fix", type: "button", "aria-label": t("Fix"), title: t("Fix"), onclick: () => { const s = C.reader.selectionText(); if (s) listenFix(s.text); } });
+    b.innerHTML = selSvg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"></path>');
+    b.append(el("span", { class: "sel-label" }, t("Fix")));
     bar.append(b);
   }
   const p = state.open;

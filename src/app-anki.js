@@ -22,11 +22,12 @@ let ankiNow = null;
 function ankiSelection(bar, picked) {
   let b = bar.querySelector(".sel-anki");
   if (!b) {
-    b = el("button", { class: "sel-anki sel-icon", type: "button", "aria-label": t("Anki card"), title: t("Anki card"), onclick: () => {
+    b = el("button", { class: "sel-anki", type: "button", "aria-label": t("Anki card"), title: t("Anki card"), onclick: () => {
       const s = C.reader.selectionText();
       if (s) ankiCard(s.text, C.reader.selectionContext());
     } });
-    b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SIDE_SVG.anki + "</svg>";
+    b.innerHTML = selSvg(SIDE_SVG.anki);
+    b.append(el("span", { class: "sel-label" }, "Anki"));
     bar.append(b);
   }
   b.hidden = !(picked && C.ext.on("anki") && C.anki && picked.text.trim().split(/\s+/).length <= 6);
