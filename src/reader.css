@@ -275,10 +275,13 @@ html[data-co-pdf-dark] .co-ink .pen.c-green { fill: #5CCB8A; }
 }
 .co-speaking.co-inline { box-shadow: none; border-radius: 0; }
 .co-speaking.co-painted { background: none; }
-::highlight(co-lit) { background-color: var(--preview); }
 /* Mark: Sentence (2026-12): the sentence being said, not its block. */
 .co-speaking.co-by-sentence { background: none; box-shadow: none; }
-::highlight(co-sent) { background-color: var(--preview); }
+/* An inline block or a sentence is lit by boxes under all the words
+   (reader.js glow), not by a ::highlight, which covered the bottom of
+   the line above. */
+.co-glow { position: absolute; top: 0; left: 0; width: 0; height: 0; z-index: -1; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.co-glow > span { position: absolute; background: var(--preview); }
 
 /* Narrate still making the block's sound (2026-11-29): a light streak
    over its words, line by line (reader.js streak). */

@@ -6654,7 +6654,7 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
-    await test("Narrate lights words between line breaks under the words, not over the line above", async () => {
+    await test("Narrate lights words between line breaks under all the words, not over the line above", async () => {
       const q = await page(browser, 390);
       await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");
       await q.press("#saveUrl", "Enter");
@@ -6672,11 +6672,19 @@ c("bk1", { at: 0.01 })]);
         const i = texts.findIndex((t) => t.startsWith("Second run"));
         R.light(i);
         const el = runs.find((r) => r.textContent.startsWith("Second run"));
-        const lit = { painted: el.classList.contains("co-painted"), bg: w.getComputedStyle(el).backgroundColor, hl: w.CSS.highlights.has("co-lit") };
+        const r = d.createRange();
+        r.selectNodeContents(el);
+        const lines = new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size;
+        const layer = d.querySelector(".co-glow"), boxes = layer ? [...layer.children] : [];
+        // Under the words: beside <body>, behind it, one box a line, each
+        // over its own line.
+        const under = !!layer && layer.parentNode === d.documentElement && w.getComputedStyle(layer).zIndex === "-1";
+        const over = boxes.every((b) => { const q = b.getBoundingClientRect(); return [...r.getClientRects()].some((t) => Math.abs(t.top - q.top) < 2 && t.left >= q.left - 1 && t.right <= q.right + 1); });
+        const lit = { painted: el.classList.contains("co-painted"), bg: w.getComputedStyle(el).backgroundColor, hl: w.CSS.highlights.has("co-lit"), under, over, perLine: boxes.length > 1 && boxes.length <= lines };
         R.light(0);
-        return { lit, after: { hl: w.CSS.highlights.has("co-lit"), painted: d.querySelectorAll(".co-painted").length, block: !d.querySelector(".co-speaking").classList.contains("co-inline") } };
+        return { lit, after: { hl: w.CSS.highlights.has("co-lit"), glow: !!d.querySelector(".co-glow"), painted: d.querySelectorAll(".co-painted").length, block: !d.querySelector(".co-speaking").classList.contains("co-inline") } };
       });
-      assert.deepStrictEqual(out, { lit: { painted: true, bg: "rgba(0, 0, 0, 0)", hl: true }, after: { hl: false, painted: 0, block: true } });
+      assert.deepStrictEqual(out, { lit: { painted: true, bg: "rgba(0, 0, 0, 0)", hl: true, under: true, over: true, perLine: true }, after: { hl: false, glow: false, painted: 0, block: true } });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });

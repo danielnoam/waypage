@@ -1580,9 +1580,13 @@ area.
   added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a
   test that taps it for real (Playwright click, not `el.click()`): Narrate on
   Continue reading only opened the clip for a week.
-- A background on an inline element (Narrate's lit `.co-run`) is drawn line by
-  line over the line above wherever the font is taller than the line height.
-  Light inline blocks with a `::highlight` (`co-lit`), not a background.
+- A background on an inline element (Narrate's lit `.co-run`) and a
+  `::highlight` are both drawn line by line, each over the bottom of the line
+  above wherever the font is taller than the line height (Merriweather's
+  descenders cut off). Narrate lights inline blocks and sentences with boxes
+  in a layer under all the words (`reader.js glow`, `.co-glow` in `<html>`
+  beside `<body>`, z-index -1); `co-lit`/`co-sent` stay registered, unpainted,
+  only to find the ranges.
 - Narrate's reading place with the page off screen (clip closed, phone locked)
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's
@@ -1601,7 +1605,7 @@ area.
   still shows or hides the bar after it. `html[data-co-aloud]` (set in
   `light`) turns off the double-tap zoom meanwhile.
 - Narrate's Mark: Sentence (2026-12) lights the sentence being said with
-  `::highlight(co-sent)` (`reader.markSentence`) and keeps the block lit
+  `glow` boxes (range kept as `co-sent`, `reader.markSentence`) and keeps the block lit
   for everything else (`co-speaking.co-by-sentence`, no background). The
   app sets `reader.bySentence` *before* `light()`: in that mode `light()`
   neither paints the paragraph nor scrolls to its top, or a paragraph
