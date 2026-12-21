@@ -6372,6 +6372,8 @@ c("bk1", { at: 0.01 })]);
         await q.locator('#folderBody li[data-id="' + id + '"] button').first().click();
         assert.strictEqual(await q.locator('#folderBody li[data-id="' + id + '"].picked').count(), 1, name);
         assert.strictEqual(await q.textContent("#selectCount"), "1 clip picked");
+        // A title ends before the tick (it sat on it, seen in Hebrew with an English title).
+        if (name === "Saga") assert.ok(await q.evaluate(() => { const r = (s) => document.querySelector('#folderBody li[data-id="m2"] ' + s).getBoundingClientRect(); return r(".choice-text").right + 7 <= r(".pick").left; }), "the tick is clear of the title");
         await q.click("#selectCancel");
         await until(q, () => !state.select);
       }
