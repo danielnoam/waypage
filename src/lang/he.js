@@ -2963,6 +2963,7 @@ Keel.i18n.strings("he", {
   "A clip for each chapter": "קליפ לכל פרק",
   "A text in parts saves as a collection, a series or one EPUB book; a short one saves as one clip.": "טקסט בחלקים נשמר כאוסף, כסדרה או כספר EPUB אחד; טקסט קצר נשמר כקליפ אחד.",
   "CBZ file": "קובץ CBZ",
+  "Clips in a series keep the order of the links. It goes in {collection}, and shows under Series in your Library.": "קליפים בסדרה שומרים על סדר הקישורים. היא נכנסת לתוך {collection}, ומופיעה תחת סדרות בספרייה.",
   "Clips in a series keep the order of the links. It shows under Series in your Library.": "קליפים בסדרה שומרים על סדר הקישורים. היא מופיעה תחת סדרות בספרייה.",
   "Couldn't save its chapters. Try again.": "לא ניתן היה לשמור את הפרקים. כדאי לנסות שוב.",
   "Episode {done} of {total}": "פרק {done} מתוך {total}",

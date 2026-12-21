@@ -161,11 +161,24 @@ async function saveWaiting() {
   try { for (const x of list) await savePage(x.url, x.folder || undefined); } finally { savingWaiting = false; }
 }
 
-// A link that turned out to be a contents page opens as a list to check.
+// A clip saved as part of a series. The first one says which collection
+// it sits in; later ones follow the series, which may have moved since.
+function joinNewSeries(p, name, host) {
+  const mates = folderPages(name).filter((x) => x !== p);
+  const at = mates.length ? (mates.find((x) => x.folderIn) || {}).folderIn : host;
+  p.folderSeries = true;
+  if (at && !sameTag(at, name)) p.folderIn = at; else delete p.folderIn;
+}
+
+// A link that turned out to be a contents page opens as a list to check:
+// saved into a collection its story is a series there, into a series its
+// chapters join it.
 function contentsFound(job) {
   dropFailed(job);
   noteStatus({ ...job.contents, page: job.url });
-  openBatch(job.contents.links.join("\n"), false, folderName(job.contents.title || job.site), job.url, job.contents.siteTags);
+  const inSeries = isSeriesFolder(job.folder);
+  openBatch(job.contents.links.join("\n"), false, inSeries ? job.folder : folderName(job.contents.title || job.site), job.url, job.contents.siteTags,
+    job.host || (inSeries ? "" : folderCanon(job.folder || "")));
   toast(t("That's a list of chapters. Check them, then save."));
 }
 
@@ -204,15 +217,16 @@ const PACE_MS = 500;
 // `tagNew`: the collection's later clips take the tags its clips share.
 // `siteTags` ({ site, tags }): the story page's, kept on each of the
 // collection's clips for its Tags sheet to offer.
+// `host`: the collection a new series goes in (`folderIn`).
 // `order`: the site's whole list, numbering the chapters (sourceNo).
-async function saveAll(all, folder, tags = [], mode, skipSaved, kind, source, tagNew, siteTags, series, order) {
+async function saveAll(all, folder, tags = [], mode, skipSaved, kind, source, tagNew, siteTags, series, order, host) {
   const name = folder ? folderName(folder) : null;
   const per = typeof tags === "function" ? tags : () => ({ tags });
   const places = skipSaved && name ? placesBetween(all, name) : new Map();
   if (name && tagNew) for (const p of folderPages(name)) p.folderTagNew = true;
   const urls = skipSaved ? all.filter((u) => !savedAs(u)) : all;
   const numberOf = (u) => (name && source ? sourceNo(name, u, order) : null);
-  const jobs = urls.filter((u) => !savingAs(u)).map((u) => ({ ...newJob(u, name), tags: [], ...per(u), mode, kind, source: name ? source : undefined, tagNew: !!(name && tagNew), siteTags: name ? siteTags : undefined, series: !!(name && series), folderNo: numberOf(u) ?? undefined }));
+  const jobs = urls.filter((u) => !savingAs(u)).map((u) => ({ ...newJob(u, name), tags: [], ...per(u), mode, kind, source: name ? source : undefined, tagNew: !!(name && tagNew), siteTags: name ? siteTags : undefined, series: !!(name && series), host: name && series ? host : undefined, folderNo: numberOf(u) ?? undefined }));
   state.saving = state.saving.filter((s) => !(s.error && jobs.some((j) => sameUrl(j.url, s.url))));
   const fresh = jobs.filter((j) => !savedAs(j.url));
   fresh.forEach((j) => { if (places.has(j.url)) j.folderAt = places.get(j.url); });
@@ -231,7 +245,7 @@ async function saveAll(all, folder, tags = [], mode, skipSaved, kind, source, ta
       if (name) {
         const kept = existing.folder && sameTag(existing.folder, name) ? existing.folderNo : undefined;
         if (existing.folder && kept === undefined) keepNumbers([existing]);
-        joinFav(existing, name); if (tagNew) existing.folderTagNew = true; existing.folder = name; existing.folderAt = Date.now(); if (source) existing.source = source;
+        joinFav(existing, name); if (series) joinNewSeries(existing, name, host); if (tagNew) existing.folderTagNew = true; existing.folder = name; existing.folderAt = Date.now(); if (source) existing.source = source;
         const n = kept ?? numberOf(existing.url);
         if (n != null) existing.folderNo = n;
       }
@@ -388,7 +402,7 @@ async function runJob(job) {
         if (mates.some((x) => x.folderNoStatus)) meta.folderNoStatus = true;
       } else takeSiteTags(meta);
       if (meta.folder) joinTags(meta, meta.folder, job.tagNew);
-      if (meta.folder && job.series) meta.folderSeries = true;
+      if (meta.folder && job.series) joinNewSeries(meta, meta.folder, job.host);
       if (job.finished) meta.finished = true;
       state.pages.unshift(meta);
       C.stats.saved();

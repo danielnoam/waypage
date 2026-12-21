@@ -434,6 +434,9 @@ no clip of its own: it exists through the `folderIn` its series carry
 library, its tile (`shelfPages`) and `openFolder` know it. It goes when
 its last series leaves. A device that deletes a host's last clip under
 older rules leaves `folderIn` pointing at it, which shows it again.
+A story found from a collection's + (Find chapters, or a pasted link that
+is a contents page) is a new series in it: `openBatch`'s `host`, then
+`saveAll`'s, which `joinNewSeries` puts on the first clip as `folderIn`.
 
 ## Where clips live
 
