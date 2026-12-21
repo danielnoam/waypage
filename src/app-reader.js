@@ -1691,6 +1691,13 @@ function selShare(text) {
   // No share sheet (a computer's browser): it's copied instead.
   C.platform.shareText(p ? p.title : t("Share"), all).then((ok) => ok || copyText(all, t("Copied")), () => copyText(all, t("Copied")));
 }
+// The words searched on the web (2026-12, Daniel's ask), in the browser.
+function selSearch(text) {
+  hideReadHere();
+  C.reader.clearSelection();
+  if (!navigator.onLine) { toast(t("You're offline. Search when you're back online.")); return; }
+  C.platform.openOutside("https://www.google.com/search?q=" + encodeURIComponent(text.replace(/\s+/g, " ").trim().slice(0, 300)));
+}
 let sysMenuHidden = false;
 function sysMenuWatch() {
   const a = document.activeElement;
@@ -1771,6 +1778,7 @@ function showReadHere() {
       outBtn("sel-copy", t("Copy"), SEL_COPY, selCopy),
       outBtn("sel-share", t("Share"), ICONS.share, selShare),
       outBtn("sel-lookup", t("Look up"), ICONS.lookup, lookUp),
+      outBtn("sel-search", t("Search"), '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', selSearch),
       outBtn("sel-translate", t("Translate"), ICONS.translate, translate), filterBtn);
     $("readerView").append(readHere);
   }
@@ -1794,6 +1802,7 @@ function showReadHere() {
   readHere.querySelector(".sel-translate").hidden = !picked;
   readHere.querySelector(".sel-copy").hidden = !picked;
   readHere.querySelector(".sel-share").hidden = !picked;
+  readHere.querySelector(".sel-search").hidden = !picked;
   // Not over highlighted words: the bar has Unmark and the colours there, and no room.
   readHere.querySelector(".sel-filter").hidden = !picked || on.all;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
