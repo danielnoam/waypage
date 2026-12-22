@@ -1318,7 +1318,7 @@ function openFolderMenu() {
   if (document.dir === "rtl") pop.style.left = Math.max(8, at.left) + "px";
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   // A phone on its side is shorter than the menu: it scrolls.
-  pop.style.maxHeight = innerHeight - at.bottom - 12 + "px";
+  pop.style.maxHeight = innerHeight - safeInsets().bottom - at.bottom - 12 + "px";
   pop.style.overflowY = "auto";
   $("folderView").append(pop);
   more.setAttribute("aria-expanded", "true");
@@ -2557,9 +2557,13 @@ function clipMenu(node, x, y) {
     sep(),
     item("remove", p.link ? t("Remove from Waypage") : t("Delete"), () => deletePage(p, "keys"), { warn: true, key: "Del" }));
   document.body.append(pop);
+  // Clear of the phone's own bars; taller than what's left, it scrolls.
+  const safe = safeInsets();
+  pop.style.maxHeight = innerHeight - safe.top - safe.bottom - 16 + "px";
+  pop.style.overflowY = "auto";
   const w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
-  pop.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+  pop.style.top = Math.max(safe.top + 8, Math.min(y, innerHeight - safe.bottom - h - 8)) + "px";
   node.classList.add("menu-on");
   clipMenuFor = node;
   // It grows from the point it was asked for: the ⋯ button, or where the

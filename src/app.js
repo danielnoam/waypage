@@ -105,6 +105,12 @@ const fill = (node, ...children) => node.replaceChildren(...children.filter((c) 
 
 // Browser storage can be missing or throw (private windows, cleared data);
 // the app has to render without it.
+// What the phone's own bars (status, navigation) cover of the screen: the
+// app draws behind them, so a menu placed by innerHeight stops short of them.
+function safeInsets() {
+  const css = getComputedStyle(document.documentElement);
+  return { top: parseFloat(css.getPropertyValue("--safe-top")) || 0, bottom: parseFloat(css.getPropertyValue("--safe-bottom")) || 0 };
+}
 function load(key, fallback) {
   try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch (e) { return fallback; }
 }

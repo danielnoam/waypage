@@ -240,6 +240,9 @@
 }
 
 :root {
+  /* The phone's own bars, for code that places things (safeInsets in app.js). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --serif: "Source Serif 4", "Frank Ruhl Libre", "New York", "Noto Serif", Georgia, serif;
   --sans: "Instrument Sans", "Heebo", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* A QR code's paper, the same in every theme: scanners read black on white. */
@@ -717,7 +720,6 @@ html.native .reader-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top
    (1.4.1): app.js places it (left and top), a drag takes it anywhere, and
    it snaps to a side when let go. */
 .aloud-bar {
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed; left: 0; top: 0; z-index: 12;
   width: min(240px, calc(100vw - 2 * var(--gutter)));
   display: flex; align-items: center; gap: var(--s-1);
@@ -803,7 +805,6 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 /* The bar tucked away: one round button with the tool and its colour,
    35 px with a 44 px tap, dragged anywhere and snapped to a side (app-ink.js places it). */
 .ink-mini {
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
   left: 0; top: 0; width: 35px; height: 35px; border-radius: var(--r-full); color: var(--accent);
   box-shadow: 0 8px 24px var(--shadow), 0 1px 4px var(--shadow);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;

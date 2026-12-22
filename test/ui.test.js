@@ -6574,6 +6574,71 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    // Android's status and navigation bars, which the app draws behind.
+    const barsOn = async (q, insets) => {
+      const cdp = await q.context().newCDPSession(q);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
+      await until(q, (b) => safeInsets().bottom === b, insets.bottom);
+    };
+    // Where a menu and its last row (scrolled to) sit, once it has settled.
+    const lastRow = async (q, menu, row) => {
+      await q.waitForTimeout(500);
+      return q.evaluate(([menu, row]) => {
+        const m = document.querySelector(menu);
+        m.scrollTop = m.scrollHeight;
+        const r = m.getBoundingClientRect(), l = [...m.querySelectorAll(row)].pop().getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), row: Math.round(l.bottom) };
+      }, [menu, row]);
+    };
+
+    await test("a menu stays clear of the phone's navigation and status bars", async () => {
+      const q = await page(browser, 390);
+      await barsOn(q, { top: 32, bottom: 48 });
+      const long = (id, host, pad, n) => q.evaluate(([id, host, pad, n]) => {
+        const d = dropdown({ label: id, cls: "field-pick", options: Array.from({ length: n }, (_, i) => ({ value: "v" + i, label: "Collection " + i })), value: "v0", onpick() {} });
+        d.id = id;
+        document.querySelector(host).prepend(el("div", { style: "flex:none;height:" + pad + "px" }), d);
+      }, [id, host, pad, n]);
+      // On a screen: Save with options' Collection list.
+      await q.click("#severalBtn");
+      await q.locator("#batchView:not([hidden])").waitFor();
+      await long("ddScreen", "#batchView .screen-body", 250, 14);
+      await q.click("#ddScreen .dropdown-btn");
+      let at = await lastRow(q, "#ddScreen .dropdown-menu", ".dropdown-item");
+      assert.ok(at.bottom <= 844 - 48 && at.row <= 844 - 48, "under the navigation bar: " + JSON.stringify(at));
+      // In a sheet too short for it, down and up.
+      await q.evaluate(() => { document.body.append(el("div", { class: "sheet", id: "shortSheet", style: "overflow-y:auto;height:200px;bottom:auto;top:200px" })); });
+      await long("ddSheet", "#shortSheet", 0, 30);
+      await q.evaluate(() => document.querySelector("#ddSheet .dropdown-btn").click());
+      at = await lastRow(q, "#ddSheet .dropdown-menu", ".dropdown-item");
+      assert.ok(at.top > 200 && at.bottom <= 844 - 48 && at.row <= 844 - 48, "the sheet's menu is under the navigation bar: " + JSON.stringify(at));
+      await q.evaluate(() => { document.querySelector("#ddSheet .dropdown-btn").click(); document.querySelector("#shortSheet").style.top = "600px"; });
+      await until(q, () => !document.querySelector("#ddSheet .dropdown-menu"));
+      await q.evaluate(() => document.querySelector("#ddSheet .dropdown-btn").click());
+      at = await lastRow(q, "#ddSheet .dropdown-menu", ".dropdown-item");
+      assert.ok(at.bottom <= 620 && at.top >= 32, "the sheet's menu is under the status bar: " + JSON.stringify(at));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a collection's and a clip's own menus stay clear of the navigation bar", async () => {
+      const q = await page(browser, 1280);
+      await q.fill("#saveUrl", ARTICLE);
+      await q.press("#saveUrl", "Enter");
+      await q.locator("#library .page-card").first().waitFor();
+      await barsOn(q, { top: 32, bottom: 48 });
+      await q.evaluate(() => { const n = document.querySelector("#library .page-card"); clipMenu(n, 600, innerHeight - 4); });
+      let at = await lastRow(q, ".pop-menu", ".pop-item");
+      assert.ok(at.bottom <= 800 - 48 && at.row <= 800 - 48 && at.top >= 32, "the clip's menu is under a bar: " + JSON.stringify(at));
+      await q.evaluate(async () => { closeClipMenu(true); state.pages[0].folder = "Shelf"; openFolder("Shelf"); });
+      await q.setViewportSize({ width: 844, height: 390 });
+      await q.click("#folderMore");
+      at = await lastRow(q, "#folderPop", ".pop-item");
+      assert.ok(at.bottom <= 390 - 48 && at.row <= 390 - 48, "the collection's menu is under the navigation bar: " + JSON.stringify(at));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a drag in a drop-down moves only its list: not the page, not a pull to check (2026-11)", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
