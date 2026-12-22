@@ -74,7 +74,8 @@ function updateCard() {
         st === "downloading" ? el("span", { class: "spinner", "aria-hidden": "true" }) : null,
         el("span", { class: "status-text" }, updStatus())),
       el("span", { class: "card-actions" },
-        el("button", { class: st === "ready" ? "btn-small" : "btn-quiet", type: "button", onclick: act[1] }, act[0]))));
+        el("button", { class: st === "ready" ? "btn-small" : "btn-quiet", type: "button", onclick: act[1] }, act[0]),
+        st === "ready" ? null : el("button", { class: "btn-quiet danger", type: "button", onclick: cancelUpdate }, t("Cancel")))));
 }
 function updStatus() {
   if (upd.phase === "ready") return t("Ready to install");

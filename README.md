@@ -255,7 +255,7 @@ Features you turn on in Settings › Extensions, above About. Their code ships w
 - About has the version, the changelog, and Credits: what Waypage is built with.
 - App lock: passcode, fingerprint or face on Android, erase when forgotten.
 - Home screen widgets on Android and iOS: Keep reading, Feeds, Favourites, Collection, Highlight; app icon shortcuts.
-- The Android app updates itself and shows What's new; About › Test builds installs a branch's build before it's released, and puts the release back.
+- The Android app updates itself and shows What's new; About › Test builds installs a branch's build before it's released, with a list of what to test to tick off, and puts the release back. A download goes on with the app closed, can be cancelled, and says when it's ready to install.
 - Report a problem with a local error log, and Recover Notes and Highlights to find highlights and drawings an update left behind.
 - Animations switch; motion zooms and moves, and only dialogs fade.
 

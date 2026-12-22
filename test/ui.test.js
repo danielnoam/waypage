@@ -4687,6 +4687,158 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    // Test builds as the app has them: two builds, a pull request's
+    // description, and a download the test ends itself.
+    const testBuilds = (q) => q.evaluate(async () => {
+      const P = window.Waypage.platform, sha = (c) => c.repeat(40);
+      P.native = P.android = true;
+      Object.defineProperty(P, "build", { value: { repo: "o/r", sha: sha("f") } });
+      const rel = (tag, title, pr, c, size) => ({ tag_name: tag, name: "Test: " + title, prerelease: true, published_at: new Date().toISOString(),
+        body: "version: " + APP_VERSION + "\nbranch: b\ncommit: " + sha(c) + "\npr: " + pr + "\n\nx", assets: [{ name: "Waypage.apk", size }] });
+      const body = "## What to test\nInstall it first.\n\n1. **Open** it\n   - Tap **here** <b id=evil>x</b>\n   - [ ] It opens\n   - [ ] It stays\n";
+      window.asked = [];
+      P.fetchText = async (u) => { window.asked.push(u); return { status: 200, text: JSON.stringify(/\/pulls\//.test(u) ? { body } : [rel("test-a", "First build", 11, "a", 49e6), rel("test-b", "Second build", 12, "b", 48e6), { tag_name: "app-v" + APP_VERSION, assets: [] }]) }; };
+      window.runs = []; window.cancelled = []; window.installed = [];
+      P.downloadUpdate = (v, onProgress) => new Promise((ok, no) => { onProgress(0.4, 4e6, 1e7); window.runs.push({ v, onProgress, ok, no }); });
+      P.cancelUpdate = async (k) => { window.cancelled.push(k); return true; };
+      P.openInstaller = async (u) => { window.installed.push(u); };
+      openSettings();
+      openPreviews();
+    });
+    const testRowText = (q, n) => q.evaluate((i) => { const r = document.querySelectorAll("#previewsSection .test-row")[i]; return r ? r.innerText.replace(/\n+/g, "|") : ""; }, n);
+
+    await test("Test builds: one download at a time, and Cancel ends it for good", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      assert.ok(/First build.*#11 · 49 MB\|Install/.test(await testRowText(q, 0)), await testRowText(q, 0));
+      await q.locator(".test-row").nth(0).locator(".btn-small").click();
+      await until(q, () => upd.phase === "downloading");
+      assert.ok(/Downloading · 40% · 4.0 of 10 MB/.test(await testRowText(q, 0)));
+      // Progress leaves the X where it is, so a press on it lands.
+      const kept = await q.evaluate(() => { const x = document.querySelector('.test-row [aria-label="Cancel the download"]'); window.runs[0].onProgress(0.5, 5e6, 1e7); return x.isConnected && document.querySelector(".test-row .choice-note").textContent; });
+      assert.ok(/50%/.test(kept), String(kept));
+      await q.locator(".test-row").nth(1).locator(".btn-small").click();
+      const second = await q.evaluate(() => ({ runs: window.runs.length, tag: upd.tag, phase: upd.phase, said: $("toast").innerText }));
+      assert.deepStrictEqual([second.runs, second.tag, second.phase], [1, "test-a", "downloading"]);
+      assert.ok(/already downloading/.test(second.said), second.said);
+      await q.locator('.test-row [aria-label="Cancel the download"]').click();
+      assert.ok(/49 MB\|Install/.test(await testRowText(q, 0)), await testRowText(q, 0));
+      assert.deepStrictEqual(await q.evaluate(() => window.cancelled), ["test-a-aaaaaaa"]);
+      // The other one starts, and the cancelled one's end doesn't touch it.
+      await q.locator(".test-row").nth(1).locator(".btn-small").click();
+      const after = await q.evaluate(async () => {
+        window.runs[0].onProgress(0.9, 9e6, 1e7);
+        window.runs[0].no(Object.assign(new Error("x"), { code: "CANCELLED" }));
+        await new Promise((r) => setTimeout(r, 50));
+        const mid = [upd.tag, upd.phase, upd.pct];
+        window.runs[1].ok("file:///b.apk");
+        await new Promise((r) => setTimeout(r, 50));
+        return { mid, phase: upd.phase, installed: window.installed, kept: load("waypage.update", null) };
+      });
+      assert.deepStrictEqual(after.mid, ["test-b", "downloading", 40]);
+      assert.deepStrictEqual([after.phase, after.installed, after.kept.ready, after.kept.key], ["ready", ["file:///b.apk"], true, "test-b-bbbbbbb"]);
+      assert.ok(/Downloaded, ready to install\|Install/.test(await testRowText(q, 1)));
+      // Still ready once an update check has taken the state over.
+      await q.evaluate(() => setUpd({ phase: "current", tag: null, key: null, latest: null }));
+      assert.ok(/Downloaded, ready to install/.test(await testRowText(q, 1)));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("an update cancelled in Downloads is on offer again; a cancelled test build gives the update back", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      const got = await q.evaluate(async () => {
+        setUpd({ phase: "available", latest: "9.9.9", notes: "n" });
+        startUpdate();
+        cancelUpdate();
+        const one = [upd.phase, upd.latest, load("waypage.update", null)];
+        installPreview(pv.list[0]);
+        pauseUpdate();
+        window.runs[1].no(Object.assign(new Error("Paused"), { code: "PAUSED" }));
+        await new Promise((r) => setTimeout(r, 30));
+        const two = [upd.phase, upd.tag];
+        cancelUpdate();
+        return { one, two, three: [upd.phase, upd.latest, upd.tag] };
+      });
+      assert.deepStrictEqual(got, { one: ["available", "9.9.9", null], two: ["paused", "test-a"], three: ["available", "9.9.9", null] });
+      await q.context().close();
+    });
+
+    await test("a download that ended or goes on after Android closed the app is picked up", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      const got = await q.evaluate(async () => {
+        const P = window.Waypage.platform, out = [];
+        P.clearOldUpdates = async () => {};
+        const fresh = (kept) => { Object.assign(upd, { phase: "idle", latest: null, tag: null, key: null, apk: null }); updKept = kept; };
+        const kept = { latest: "test build of b", tag: "test-a", key: "test-a-aaaaaaa", url: null, ready: false };
+        for (const [state, tapped] of [["ready", false], ["ready", true], ["running", false], ["none", false]]) {
+          fresh(kept);
+          P.updateFile = async () => ({ state, uri: "file:///a.apk" });
+          P.openedToInstall = async () => tapped;
+          window.installed = []; window.runs = [];
+          await restoreUpdate();
+          out.push([upd.phase, window.installed.length, window.runs.length, !!updKept]);
+        }
+        return out;
+      });
+      assert.deepStrictEqual(got, [["ready", 0, 0, true], ["ready", 1, 0, true], ["downloading", 0, 1, true], ["idle", 0, 0, false]]);
+      // A release found after that is the release, not the test build's file.
+      const next = await q.evaluate(async () => {
+        Object.assign(upd, { phase: "ready", latest: "test build of b", tag: "test-a", key: "test-a-aaaaaaa", apk: "file:///a.apk" });
+        const P = window.Waypage.platform;
+        Object.defineProperty(P, "ready", { value: Promise.resolve(P.build) });
+        P.fetchText = async (u) => ({ status: 200, text: JSON.stringify(/latest/.test(u) ? { tag_name: "app-v99.0.0", body: "n" } : [{ tag_name: "app-v99.0.0", body: "n", assets: [] }]) });
+        await checkForNewerApp(true);
+        return [upd.phase, upd.latest, upd.tag, upd.key];
+      });
+      assert.deepStrictEqual(next, ["available", "99.0.0", null, null]);
+      await q.context().close();
+    });
+
+    await test("a test build's sheet: what to test as text, ticks kept for that commit, its own buttons", async () => {
+      const q = await page(browser, 320);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      // In Hebrew an English name keeps to the right, with the line under it.
+      const side = await q.evaluate(() => {
+        document.documentElement.dir = "rtl";
+        const l = document.querySelector(".test-row .row-label"), r = document.createRange();
+        r.selectNodeContents(l);
+        const gap = l.getBoundingClientRect().right - r.getBoundingClientRect().right;
+        document.documentElement.dir = "ltr";
+        return gap;
+      });
+      assert.ok(Math.abs(side) < 2, "off the right side by " + side);
+      await q.locator(".test-row").nth(0).locator(".row-x").click();
+      await q.locator(".test-check").nth(1).waitFor();
+      const seen = await q.evaluate(() => ({ evil: !!document.getElementById("evil"), text: document.querySelector(".test-do").textContent, bold: document.querySelector(".test-do strong").textContent,
+        wide: $("menuBody").scrollWidth - $("menuBody").clientWidth, asked: window.asked.filter((u) => /pulls/.test(u)) }));
+      assert.deepStrictEqual(seen, { evil: false, text: "Tap here <b id=evil>x</b>", bold: "here", wide: 0, asked: ["https://api.github.com/repos/o/r/pulls/11"] });
+      await q.locator(".test-check").nth(1).click();
+      await q.locator(".test-foot .btn-primary").click();
+      await q.locator(".test-foot .danger").waitFor();
+      assert.ok(await q.locator(".test-check input").nth(1).isChecked(), "the tick went as the buttons changed");
+      await q.locator(".test-foot .danger").click();
+      await q.locator(".test-foot .btn-primary").waitFor();
+      await q.goBack();
+      await until(q, () => !state.menu && state.section === "previews" && $("menuSheet").hidden);
+      const ticks = await q.evaluate(() => {
+        const [a, b] = pv.list;
+        const had = [testTicks(a), testTicks({ ...a, sha: "c".repeat(40) })];
+        pv.list = [b];
+        setTick(b, "y", true);
+        return { had, left: Object.keys(load("waypage.testTicks", null)) };
+      });
+      assert.deepStrictEqual(ticks, { had: [["Open it\nIt stays"], []], left: ["test-b@" + "b".repeat(40)] });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("the update toast's Downloads opens Downloads from Settings (1.28.0)", async () => {
       const q = await page(browser, 390);
       await q.click("#settingsBtn");
