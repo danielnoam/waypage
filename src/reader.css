@@ -131,6 +131,9 @@ html[dir="rtl"] .co-next.co-pulling::after { transform-origin: right center; }
 .co-next-over { font: 600 var(--fs-meta)/var(--lh-meta) var(--sans); color: var(--muted);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .co-next-title { font: 600 var(--fs-label)/var(--lh-label) var(--serif); color: var(--accent); }
+/* Past a missing chapter (2026-12): under its card, without one. */
+.co-next.co-skip { flex-direction: row; align-items: center; justify-content: center; min-height: 44px; margin-top: 0; padding: 0 var(--s-4);
+  border-color: transparent; background: none; color: var(--muted); font: 600 var(--fs-meta)/var(--lh-meta) var(--sans); }
 /* Pictures toned down in the dark themes (1.32.0), so a white diagram
    doesn't glare; comics and a PDF's pages are the page, so stay as they are. */
 html[data-co-dim] img { filter: brightness(0.8) contrast(1.05); }

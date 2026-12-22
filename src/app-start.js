@@ -344,7 +344,9 @@ Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
   if (share && share.addListener) share.addListener("shared", saveShared);
   saveShared();
   showWaiting();
+  showFailed();
   setTimeout(saveWaiting, 1000);
+  setTimeout(retryFailed, 2500);
   setTimeout(() => dailyCheck(false), 1500);
   setTimeout(() => checkFeeds(false), 3000);
   // Feeds followed before 0.28.4 are handed over once, with the ask.
@@ -387,11 +389,12 @@ Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
     takeFeedNews();
     takeWidget();
     syncSoon(1000);
+    setTimeout(retryFailed, 2500);
     watchSoon(800);
     setTimeout(driveDue, 3000);
   });
 }).catch(openStuck);
-addEventListener("online", () => { saveWaiting(); dailyCheck(false); checkFeeds(false); syncSoon(1000); fetchPictures(); });
+addEventListener("online", () => { saveWaiting(); retryFailed(); dailyCheck(false); checkFeeds(false); syncSoon(1000); fetchPictures(); });
 setInterval(() => { if (!document.hidden) syncNow(); }, 5 * 6e4);
 // Between those, a cheap look every minute (1.3.0): an unchanged library
 // is a 304 GitHub doesn't count, so a device reading alongside catches

@@ -1460,7 +1460,7 @@
           ? t("Couldn't reach this page. Check the link, or try again when you're online.")
           : t("This browser can't reach that site directly. Save it in Waypage on your phone, then bring it here with a backup."), C.platform.canReadPages);
       }
-      if (res.status === 429) throw new SaveError(t("The site asked to slow down. Try again in a few minutes."));
+      if (res.status === 429) throw slowDown();
       let out;
       try { out = Uint8Array.from(atob(String(res.text).replace(/\s/g, "")), (c) => c.charCodeAt(0)); } catch (e) { out = null; }
       if (res.status < 400 && out && out.length >= 5 && out[0] === 0) {
@@ -3297,6 +3297,10 @@
     constructor(message, again, gone) { super(message); this.again = !!again; this.gone = !!gone; }
   }
 
+  // `slow`: the site turned it away for asking too often (429), so a run
+  // waits and asks again (app-missing.js).
+  const slowDown = () => Object.assign(new SaveError(t("The site asked to slow down. Try again in a few minutes.")), { slow: true });
+
   // Thrown for a contents page instead of saving it: `contents` holds its
   // title and chapter links, for Save several.
   class ContentsPage extends SaveError {
@@ -3323,7 +3327,7 @@
         ? t("Couldn't reach this page. Check the link, or try again when you're online.")
         : t("This browser can't reach that site directly. Save it in Waypage on your phone, then bring it here with a backup."), C.platform.canReadPages);
     }
-    if (res.status === 429) throw new SaveError(t("The site asked to slow down. Try again in a few minutes."));
+    if (res.status === 429) throw slowDown();
     if (res.status === 404 || res.status === 410) {
       // A site that moves its pages (comix.to's new ids) says where to.
       const rule = !moved && siteRule(url);

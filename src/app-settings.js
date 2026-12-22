@@ -921,6 +921,7 @@ async function reportText() {
     load(START_KEY, []).map((t) => "Start: " + t.shown + " ms (scripts " + t.scripts + ", library " + t.library + ") with " + t.clips + " clips").join("\n") || "Start: not measured",
     recovered.at ? "Recover: checked " + logTime(recovered.at) + ", " + recovered.found.length + " found, " + recovered.fixed + " put back" + (recovered.found.length ? " (" + [...new Set(recovered.found.map((x) => x.kind))].join(", ") + ")" : "") : "Recover: not run",
     "",
+    failedSaves().length ? "Didn't save:\n" + failedSaves().slice(-20).map((r) => logTime(r.at) + " " + C.save.siteName(r.url) + (r.folderNo != null ? ", chapter " + r.folderNo : "") + ": " + r.error + " (tries: " + r.tries + ")").join("\n") + "\n" : "",
     lines.length ? "Log:\n" + lines.join("\n") : "Log: empty",
     timing.rows.length ? "\nTimings (ms since the app started):\n" + timing.rows.join("\n") : "",
   ].join("\n");

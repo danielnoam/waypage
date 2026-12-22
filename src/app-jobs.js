@@ -253,17 +253,18 @@ async function saveAll(all, folder, tags = [], mode, skipSaved, kind, source, ta
       if (name || job.tags.length) { await C.store.writeIndex(state.pages); renderLibrary(); if (state.folder) renderFolder(); }
       continue;
     }
-    if (saved + failed) await new Promise((done) => setTimeout(done, PACE_MS));
+    if (saved + failed) await new Promise((done) => setTimeout(done, paceOf(run)));
     if (run && !(await gate(run))) { stopped++; continue; }
     await wifiGate(job);
     if (!state.saving.includes(job)) { stopped++; continue; }
     job.waiting = false;
     if (run) run.current = job;
     renderLibraryLater();
-    if (await runJob(job)) { saved++; if (run) run.saved++; } else { failed++; if (run) run.failed++; }
+    if (await (run ? runPaced(job, run) : runJob(job))) { saved++; if (run) run.saved++; } else { failed++; if (run) run.failed++; }
     if (run) { run.current = null; updateRunCard(run); }
     renderLibraryLater();
   }
+  if (run && failed) { const late = await secondPass(jobs, run); saved += late; failed -= late; }
   endRun(run);
   // Saved as a series: every clip in it, the ones there before too.
   if (name && series && folderPages(name).length && !isSeriesFolder(name)) { markSeries(name, true); await C.store.writeIndex(state.pages); syncSoon(); renderLibrary(); }
@@ -388,7 +389,7 @@ async function runJob(job) {
       syncSoon();
     } else {
       meta.requested = job.url;
-      if (job.folder) { meta.folder = folderName(job.folder); meta.folderAt = job.folderAt || Date.now(); if (job.folderNo != null) meta.folderNo = job.folderNo; if (job.source) meta.source = job.source; }
+      if (job.folder) { meta.folder = folderName(job.folder); meta.folderAt = job.folderAt || Date.now(); const no = job.folderNo ?? (job.failedAt ? numberAt(meta.folder, meta.folderAt) : undefined); if (no != null) meta.folderNo = no; if (job.source) meta.source = job.source; }
       if (job.tags && job.tags.length) meta.tags = withTags([], job.tags);
       // A chapter's own page tags aren't the story's: a collection's clips
       // keep the story page's, picked from in Save with options.
@@ -409,6 +410,8 @@ async function runJob(job) {
       await indexSoon();
     }
     state.saving = state.saving.filter((s) => s !== job);
+    job.slow = false;
+    forgetFailed(job.url);
     if (!job.run && !job.quiet) finish({ key: "p:" + meta.id, page: meta.id });
     renderLibraryLater();
     return meta;
@@ -416,6 +419,9 @@ async function runJob(job) {
     job.error = e instanceof C.save.SaveError ? e.message : t("Couldn't save this clip. Try again.");
     job.gone = e instanceof C.save.SaveError && e.gone && !job.archived;
     if (e instanceof C.save.ContentsPage) job.contents = e.contents;
+    job.slow = !!(e && e.slow);
+    job.passing = job.slow || (e instanceof C.save.SaveError && e.again);
+    rememberFailed(job);
     if (!(e instanceof C.save.SaveError)) console.error(e);
     else C.platform.log.note("save", (job.site || "") + ": " + job.error);
     renderLibraryLater();

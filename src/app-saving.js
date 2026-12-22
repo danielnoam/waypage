@@ -353,14 +353,16 @@ async function follow(from, n, quiet, back) {
     }
     if (state.saving.some((s) => !s.error && sameUrl(s.url, url))) break;
     state.saving = state.saving.filter((s) => !(s.error && sameUrl(s.url, url)));
-    if (saved) await new Promise((done) => setTimeout(done, PACE_MS));
+    if (saved) await new Promise((done) => setTimeout(done, paceOf(run)));
     if (run && !(await gate(run))) { stopped = true; break; }
     const job = { ...newJob(url, name), folderAt: place(), run, ...(from.comic ? { kind: "comic", mode: from.mode } : {}) };
     state.saving.unshift(job);
     if (run) run.current = job;
     renderLibrary();
     if (state.folder) renderFolder();
-    const meta = await runJob(job);
+    let meta = await (run ? runPaced(job, run) : runJob(job));
+    // The rest hang on this one's link, so it goes once more now.
+    if (run && !meta && job.passing) { run.failed++; if (await secondPass([job], run)) { meta = savedAs(url); run.saved--; } else run.failed--; }
     if (run) run.current = null;
     if (!meta) { failed = true; if (run) run.failed++; break; }
     saved++;
@@ -490,9 +492,11 @@ function noteGone(list) {
     if (!series.has(key)) series.set(key, isSeries(folderPages(p.folder)));
     if (!series.get(key)) continue;
     const had = all[key] || [];
-    const u = urlKey(p.url);
-    if (had.includes(u)) continue;
-    all[key] = had.concat(u).slice(-GONE_MAX);
+    // Under both its addresses: a site can list a chapter at one and send
+    // on to another (novelbin.me to .com, 2026-12).
+    const fresh = [...new Set([p.url, p.requested].filter(Boolean).map(urlKey))].filter((u) => !had.includes(u));
+    if (!fresh.length) continue;
+    all[key] = had.concat(fresh).slice(-GONE_MAX);
     changed = true;
   }
   if (changed) store(GONE_KEY, all);
@@ -611,6 +615,7 @@ function setChaptersTranslate(name, v) {
 }
 // Moves these with a renamed collection, or drops them with a removed one.
 function moveChapterNotes(old, name) {
+  moveFailed(old, name);
   for (const k of [GONE_KEY, CHAPTERS_KEEP_KEY, CHAPTERS_TR_KEY]) {
     const all = load(k, {}) || {};
     const from = String(old).toLowerCase();
@@ -794,7 +799,7 @@ function checkRow(list) {
 // its chapters), first (Daniel 2026-11-23), then new chapters and how
 // many to keep, and saving earlier or later ones. Edit's second tab.
 function chaptersPanel(list) {
-  const top = [checkRow(list), keepRow(list), ...translateRows(list)].filter(Boolean);
+  const top = [checkRow(list), gapRow(list), keepRow(list), ...translateRows(list)].filter(Boolean);
   const more = [followControls(list[list.length - 1]), followControls(list[0], true)].filter(Boolean);
   return el("div", { class: "folder-actions chapters-panel" },
     sourceSection(list),
@@ -938,15 +943,16 @@ async function refreshFolder(name, mode, btn) {
   toast(t("Saving {countLine} again. They're in Downloads.", { countLine: countLine(list.length) }));
   let done = 0, failed = 0, stopped = 0;
   for (const job of jobs) {
-    if (done + failed) await new Promise((ok) => setTimeout(ok, PACE_MS));
+    if (done + failed) await new Promise((ok) => setTimeout(ok, paceOf(run)));
     if (!(await gate(run)) || !state.saving.includes(job)) { stopped++; continue; }
     job.waiting = false;
     run.current = job;
     renderLibrary();
-    if (await runJob(job)) { done++; run.saved++; } else { failed++; run.failed++; }
+    if (await runPaced(job, run)) { done++; run.saved++; } else { failed++; run.failed++; }
     run.current = null;
     updateRunCard(run);
   }
+  if (failed) { const late = await secondPass(jobs, run); done += late; failed -= late; }
   endRun(run);
   if (state.folder && sameTag(state.folder, name)) renderFolder();
   renderLibrary();
