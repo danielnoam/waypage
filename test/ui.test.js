@@ -7945,6 +7945,54 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("a comic's Hold at the end stays with its own page: scrolling on while the next volume loads is no error, and a hold begun on a page that's left opens nothing (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async (all) => {
+        askKeep = async () => false;
+        for (const [i, b] of all.entries()) await openFile(new File([new Uint8Array(b)], "v" + (i + 1) + ".cbz"), null, false);
+        setReading({ comicLayout: "scroll" });
+        store(PULL_KEY, true);
+      }, [1, 2, 3].map((n) => [...mangaBytes(n)]));
+      const ids = await q.evaluate(() => [1, 2, 3].map((n) => state.pages.find((x) => x.comic && x.title.includes("Volume " + n)).id));
+      const openFirst = async () => {
+        await q.evaluate((id) => openPage(id), ids[0]);
+        await until(q, (id) => state.open && state.open.id === id && !!C.reader.frameDoc && !!C.reader.frameDoc.querySelector(".co-after"), ids[0]);
+        await q.waitForTimeout(400);
+      };
+      await openFirst();
+      // The wheel on the old page, all the way until the next one is there.
+      const between = await q.evaluate(async (id) => {
+        const old = C.reader.frameDoc, end = performance.now() + 10000;
+        let n = 0;
+        openPage(id);
+        while ((C.reader.frameDoc === old || !C.reader.frameDoc) && performance.now() < end) {
+          if (!C.reader.frameDoc) n++;
+          old.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+          await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+        }
+        return n;
+      }, ids[1]);
+      assert.ok(between > 0, "the wheel ran while no page was open");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      // A finger held past the end, and another volume opened before the half second is up.
+      await openFirst();
+      const pulling = await q.evaluate(async (id) => {
+        const d = C.reader.frameDoc, w = d.defaultView;
+        w.scrollTo(0, d.documentElement.scrollHeight);
+        const touch = (type, y) => d.dispatchEvent(new w.TouchEvent(type, { bubbles: true, touches: [new w.Touch({ identifier: 1, target: d.body, clientX: 200, clientY: y })] }));
+        touch("touchstart", 600); touch("touchmove", 590); touch("touchmove", 500);
+        await new Promise((r) => setTimeout(r, 100));
+        const on = !!d.querySelector(".co-pulling");
+        openPage(id);
+        return on;
+      }, ids[1]);
+      assert.ok(pulling, "the hold had begun");
+      await q.waitForTimeout(1200);
+      assert.strictEqual(await q.evaluate(() => state.open.id), ids[1], "the volume opened stays open");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a comic in Pages: a page a screen, a manga turns right to left, a spread in halves, two up on a wide window (1.53.0)", async () => {
       for (const width of [390, 1280]) {
         const q = await page(browser, width);

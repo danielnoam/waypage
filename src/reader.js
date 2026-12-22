@@ -2719,9 +2719,11 @@
   const PULL_MS = 500, PULL_PX = 40, PULL_GAP = 250;
   function pullInput() {
     if (!comic) return;
-    const w = frame.contentWindow;
-    const atEnd = () => w.scrollY + w.innerHeight >= doc.documentElement.scrollHeight - 2;
-    const usable = () => !!(onPullNext && onPullNext() && onNext && nextLink && !paged && !pullDone && !pinch);
+    const w = frame.contentWindow, page = doc;
+    const atEnd = () => w.scrollY + w.innerHeight >= page.documentElement.scrollHeight - 2;
+    // Only while its own page is the open one: a page being left still gets
+    // the wheel and the finger while the next one loads (doc is null then).
+    const usable = () => !!(doc === page && onPullNext && onPullNext() && onNext && nextLink && !paged && !pullDone && !pinch);
     let from = 0, last = 0, edgeY = null;
     const paint = (v) => {
       if (!nextLink) return;
@@ -2732,6 +2734,7 @@
     const tick = (now) => {
       pullRaf = 0;
       if (!from) return;
+      if (doc !== page) { from = 0; return; }
       const v = Math.min(1, (now - from) / PULL_MS);
       paint(v);
       if (v >= 1) { pullDone = true; from = 0; onNext(); return; }
@@ -2761,7 +2764,7 @@
     // upward scroll cancels.
     doc.addEventListener("wheel", (e) => {
       if (e.ctrlKey) return;
-      if (e.deltaY <= 0 || !atEnd() || !usable()) { if (from && !touchHold) stop(); return; }
+      if (e.deltaY <= 0 || !usable() || !atEnd()) { if (from && !touchHold) stop(); return; }
       const now = performance.now();
       last = now;
       if (!from) { from = now; pullRaf = requestAnimationFrame(tick); }

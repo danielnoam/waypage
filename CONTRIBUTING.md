@@ -236,6 +236,7 @@ listed here adds its line in the same pull request.
 - **A login, token or cookie goes only to the origin it was given for** (or the same host moved up to https, never down), whatever link, cover, page or redirect the server's answer points to. (#347)
 - **Before writing a guard or helper, look for the one a sibling area already has.** WebDAV had the login guard Catalogs lacked. (#347)
 - **A clip changed here while a sync runs keeps its change unless the sync's copy is newer** (`ver`), not merely different. (fix/rename-during-sync: a rename in the reader came undone)
+- **A gesture or timer started on an open page checks that page is still the open one (`doc === page`) before it reads or acts;** a page being left still gets events while the next one loads. (fix/comic-hold-next-volume: a hold skipped a volume)
 - **Code that must run after every shell file waits for `DOMContentLoaded`;** a `<script>` added while the page is still parsing can run first. (#372: Audiobookshelf before `REMOTE_AUDIO`)
 - **`data-ids` goes only on what can be picked, with its button inside;** `paintPicks` and `longPress` take every one on the screen. (fix/series-in-collection: Narrate's button broke Select)
 
