@@ -166,7 +166,11 @@ function watchMore(node) {
 // Android's version, from the Files plugin (0.33.0): what the storage
 // places and the empty library's way back (1.1.0) offer.
 let androidSdk = 0;
-function renderLibrary() { return holdFolders(drawLibrary); }
+function renderLibrary() {
+  const done = holdFolders(drawLibrary);
+  freshReaderName();
+  return done;
+}
 function drawLibrary() {
   const before = flipping || firstRender || growing ? null : libSnap();
   const root = $("library");

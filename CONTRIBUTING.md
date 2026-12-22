@@ -245,6 +245,7 @@ listed here adds its line in the same pull request.
 - **A flex child that holds text or a control gets `min-width: 0`; a title that can hold one long word gets `hyphens: auto` or `overflow-wrap: anywhere`.** (#348)
 - **Every changed screen is checked at 320 px, 390 px and ~1280 px.** 390 px alone hid three breaks. (#348)
 - **A centred row or box that can outgrow its screen uses `safe center`,** and a check on its side (844 x 390) too. (#372: the Draw bar at 320 px, the app lock on a phone's side)
+- **What the open reader shows of a clip (its name in the bar) is drawn again when the clip changes elsewhere,** never only when it opens; `renderLibrary` runs `freshReaderName`. (fix/reader-name-refresh: a synced name showed only after leaving)
 - **A menu or bar placed by `innerHeight` takes off the phone's own bars (`safeInsets()`),** and is checked with them simulated (`barsOn` in `test/ui.test.js`). (fix/menus-under-nav-bar: "New series…" under Android's navigation buttons)
 - **A word written into `index.html` has `data-t` on it or a wrapper** (`<span data-t>` beside an icon). (#372: the picking bar stayed English in Hebrew)
 
