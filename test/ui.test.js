@@ -4693,7 +4693,9 @@ c("bk1", { at: 0.01 })]);
       const P = window.Waypage.platform, sha = (c) => c.repeat(40);
       P.native = P.android = true;
       Object.defineProperty(P, "build", { value: { repo: "o/r", sha: sha("f") } });
-      const rel = (tag, title, pr, c, size) => ({ tag_name: tag, name: "Test: " + title, prerelease: true, published_at: new Date().toISOString(),
+      const rel = (tag, title, pr, c, size) => ({ tag_name: tag, name: "Test: " + title, prerelease: true,
+        // A minute apart: the list is newest first, and the clock may tick between two "now"s.
+        published_at: new Date(Date.now() - pr * 60000).toISOString(),
         body: "version: " + APP_VERSION + "\nbranch: b\ncommit: " + sha(c) + "\npr: " + pr + "\n\nx", assets: [{ name: "Waypage.apk", size }] });
       const body = "## What to test\nInstall it first.\n\n1. **Open** it\n   - Tap **here** <b id=evil>x</b>\n   - [ ] It opens\n   - [ ] It stays\n";
       window.asked = [];
