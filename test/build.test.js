@@ -313,7 +313,22 @@ test("after a release, every open pull request's APK test build is built again",
   assert.deepStrictEqual(runs(withGh("rebuild-test-builds.sh", ["--dry-run"], {}, { pulls, sh })), []);
   assert.strictEqual(withGh("rebuild-test-builds.sh", [], {}, { pulls: [pulls[3]], sh }).code, 0);
   const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
-  assert.ok(/gh release create "app-v\$V"[^\n]*\n\s+echo released=true/.test(yml) && yml.includes("if: needs.apk.outputs.released == 'true'"));
+  assert.ok(yml.includes("rebuild: ${{ steps.release.outputs.rebuild }}") && yml.includes("if: needs.apk.outputs.rebuild == 'true'"));
+  // Only after a minor or major release, and only one published just now:
+  // the step itself, run with the stand-in.
+  const step = /id: release\n[\s\S]*?run: \|\n([\s\S]*?)\n\n/.exec(yml)[1].replace(/^ {10}/gm, "");
+  const says = (V, out) => {
+    const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "waypage-rel-"));
+    fs.writeFileSync(path.join(dir, "gh"), '#!/bin/bash\n[ "$2" != view ] || ' + (out ? "exit 0" : "exit 1") + "\n", { mode: 0o755 });
+    for (const f of ["CHANGELOG.md", "out"]) fs.writeFileSync(path.join(dir, f), "");
+    const r = require("child_process").spawnSync("bash", ["-e", "-c", step], { cwd: dir, encoding: "utf8", env: { ...process.env, V, PATH: dir + ":" + process.env.PATH, GITHUB_OUTPUT: path.join(dir, "out") } });
+    const got = [r.status, fs.readFileSync(path.join(dir, "out"), "utf8").trim()];
+    fs.rmSync(dir, { recursive: true });
+    return got;
+  };
+  for (const v of ["1.79.0", "2.0.0", "1.80.0"]) assert.deepStrictEqual(says(v), [0, "rebuild=true"], v);
+  for (const v of ["1.79.1", "1.79.10", "1.79.20"]) assert.deepStrictEqual(says(v), [0, ""], v);
+  assert.deepStrictEqual(says("1.79.0", true), [0, ""], "already released");
 });
 test("the IPA joins the pre-release of its own version, not the one about to be remade", () => {
   // The old pre-release is there for the first two looks.

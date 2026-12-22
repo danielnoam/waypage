@@ -370,9 +370,11 @@ secrets, so it can't sign or publish anything.
   `test-ios` (one, sooner). Adding the label builds it; taking it off
   removes it. A PR whose title says "manual testing" gets the APK (not
   the IPA) when it is opened or reopened, and on every push after, with no
-  label to add. After a release they're all built again at its version, so
+  label to add. After a minor or major release they're all built again at its version, so
   they still install on a phone that updated
   (`tools/rebuild-test-builds.sh`); nothing is committed to the branch.
+  After a patch release they aren't: push to the branch, or take the label
+  off and put it on again, to build one that installs over it.
 - On `main`, when `APP_VERSION` has no release yet and the signing secrets
   are set, the Android workflow publishes the release `app-v<version>`
   with `Waypage.apk`, and the iOS workflow attaches an unsigned
