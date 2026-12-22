@@ -70,6 +70,16 @@ jobs:
       - name: Fetch sherpa-onnx
         run: bash tools/sherpa-ios.sh
 
+      # A test build gets the latest release's version, so it installs over it
+      # (tools/match-release.js). On this checkout only.
+      - name: Match the release's version
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          node tools/match-release.js "$TAG"
+
       - name: Bundle the web app
         run: node tools/build-www.js
 
