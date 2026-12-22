@@ -1575,7 +1575,11 @@ area.
   first (`numbersMoved` sets `folderHeld = null`), or it reads the order
   from before the move. Sync calls `setPages` only when something came in, and compares clips
   with `alike` (field order differs between GitHub's copy and this one's).
-  ui.test.js and syncquiet.test.js count both.
+  A sync that changed nothing keeps a print of where it started
+  (`quietPrint`, `waypage.syncQuiet`); the next one from the same place
+  stops before the merge. Anything new the merge reads goes in the print,
+  and anything new that changes the base clears the key.
+  ui.test.js and syncquiet.test.js count all three.
 - The word filter (filter.js) never takes text out of the page: it wraps
   words in `.co-flt` and reader.css hides them (`font-size: 0`, a star run
   in `::after`), so highlight offsets and the reading place stay true. Code

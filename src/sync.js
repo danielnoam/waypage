@@ -18,6 +18,7 @@
   const BASE_KEY = "waypage.syncBase";   // the library.json last written or read
   const WAIT_KEY = "waypage.syncWaiting"; // ids whose text hasn't come down yet
   const SENT_KEY = "waypage.syncSent";   // pages sent before library.json was (1.13.0)
+  const QUIET_KEY = "waypage.syncQuiet"; // the print of where the last sync that changed nothing started (2026-12)
   const REPO = "waypage-data";
   const OLD_REPO = "carryon-data"; // Carry-on's name for it, before 1.0.0
   const COVERS_KEY = "waypage.syncCovers"; // picked covers this device knows are on GitHub
@@ -484,7 +485,11 @@
 
   // The requests themselves come from keel (src/keel/github.js), shared
   // with LifeLog; what's in the repo and how it merges stay here.
-  const gh = () => window.Keel.github.client(() => cfg);
+  // Every call that writes to GitHub is counted, so a sync can tell
+  // whether it changed anything there.
+  let sends = 0;
+  const counted = (url, opts) => { if (opts && opts.method && opts.method !== "GET") sends++; return globalThis.fetch(url, opts); };
+  const gh = () => window.Keel.github.client(() => cfg, { fetch: counted });
   const contents = (path) => API + "/repos/" + cfg.owner + "/" + cfg.repo + "/contents/" + path;
 
   class SyncError extends Error {}
@@ -575,6 +580,7 @@
     if (!b || !gone.size) return;
     b.pages = (b.pages || []).filter((p) => !gone.has(p.id));
     keep(BASE_KEY, b);
+    keep(QUIET_KEY, null);
   }
 
   function stamp(doc, raw, leaned) {
@@ -977,6 +983,7 @@
       cfg.scoped = true;
       keep(CFG_KEY, cfg);
       keep(BASE_KEY, null);
+      keep(QUIET_KEY, null);
       keep(WAIT_KEY, null);
       keep(SENT_KEY, null);
       return cfg.owner + "/" + cfg.repo;
@@ -990,6 +997,7 @@
     lib = peeked = null;
     keep(CFG_KEY, null);
     keep(BASE_KEY, null);
+    keep(QUIET_KEY, null);
     keep(WAIT_KEY, null);
     keep(SENT_KEY, null);
     keep(STATS_KEY, null);
@@ -1270,6 +1278,20 @@
   const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object"
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
   const fnv = (str, seed) => { let h = seed >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; };
+  // Where a sync starts from, in 16 hex: what GitHub has (library.json's
+  // sha, the progress files' shas) and everything here the merge reads.
+  function quietPrint(parts) {
+    let a = 2166136261, b = 40503;
+    for (const part of parts) {
+      const s = typeof part === "string" ? part : JSON.stringify(part === undefined ? null : part);
+      for (let i = 0; i <= s.length; i++) {
+        const c = i < s.length ? s.charCodeAt(i) : 31;
+        a = Math.imul(a ^ c, 16777619) >>> 0;
+        b = Math.imul(b ^ c, 16777619) >>> 0;
+      }
+    }
+    return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+  }
   function libraryPrint(doc) {
     const pages = (doc.pages || []).filter((p) => p && p.id).map((p) => {
       const o = {};
@@ -1568,7 +1590,7 @@
       }
       for (const [id, d] of some) if (d && !been.has(id)) { out.push(d); took.add(id); been.add(id); }
       out.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
-      if (!final) { await setPages(out); return took; }
+      if (!final) { settled++; await setPages(out); return took; }
       const kept = new Set(out.map((p) => p.id));
       const gone = [...some].filter(([id, d]) => d === null && !kept.has(id)).map(([id]) => id);
       return { out, gone, changed: mixed || took.size > 0 || gone.length > 0 };
@@ -1605,6 +1627,30 @@
     // that can't read them stops: the merge would take every clip here
     // for one GitHub has as unread.
     const places = placesDevice() ? await readPlaces() : null;
+    const stats = async () => {
+      if (what.stats) try { await syncStats(); } catch (e) { if (e instanceof Paused) throw e; }
+      if (what.anki) try { await syncAnki(); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
+      for (const x of extLists()) try { await syncList(x); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
+      try { await syncActivity(getPages()); } catch (e) { if (e instanceof Paused) throw e; }
+      if (what.transcripts) try { await syncTranscripts(getPages()); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
+      if (what.files && fileNative()) try { await syncFiles(); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
+    };
+    // A sync that changed nothing, started again from the same place (the
+    // same library.json and progress files on GitHub, the same clips,
+    // feeds and lists here), would change nothing again. With 2,500 clips
+    // it was still over a second of a phone's time, every five minutes
+    // (2026-12); now it stops here, before the copies and the merge. Once
+    // a day it runs whole anyway. The base isn't in the print: it moves
+    // only in a sync that then isn't quiet, or where QUIET_KEY goes too.
+    const quiet = !light && !noClips && first && first.sha ? quietPrint([FORMAT, anyway, Math.floor(Date.now() / 864e5), cfg.repo, cfg.branch, links, what, first.sha,
+      places && places.list, feedsBefore, getSeen ? getSeen() : 0, C.filter ? C.filter.global() : null, outsideHere, waiting, uploaded, ...snapshot.values()]) : "";
+    if (quiet && quiet === load(QUIET_KEY, "")) {
+      await stats();
+      return { up: 0, down: 0, removed: 0, downloads: [], fromLinks: [] };
+    }
+    keep(QUIET_KEY, null);
+    const sendsFrom = sends;
+    let settled = 0;
     for (let tries = 0; ; tries++) {
       remote = first !== undefined ? first : await readLibraryJson();
       first = undefined;
@@ -1785,14 +1831,6 @@
         if ((e.status !== 409 && e.status !== 422) || tries >= 3) throw e;
       }
     }
-    const stats = async () => {
-      if (what.stats) try { await syncStats(); } catch (e) { if (e instanceof Paused) throw e; }
-      if (what.anki) try { await syncAnki(); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
-      for (const x of extLists()) try { await syncList(x); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
-      try { await syncActivity(getPages()); } catch (e) { if (e instanceof Paused) throw e; }
-      if (what.transcripts) try { await syncTranscripts(getPages()); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
-      if (what.files && fileNative()) try { await syncFiles(); } catch (e) { if (e instanceof Paused) throw e; console.error(e); }
-    };
     // Feeds the same way as clips: one changed here while this ran keeps
     // this device's version, which goes up next time. Those not synced
     // here stay as they are.
@@ -1864,7 +1902,8 @@
     const mergedText = JSON.stringify({ ...merged, pages: merged.pages.filter(ours) });
     let baseText = null;
     try { baseText = localStorage.getItem(BASE_KEY); } catch (e) { baseText = null; }
-    if (mergedText !== baseText) { try { localStorage.setItem(BASE_KEY, mergedText); } catch (e) { /* not kept */ } }
+    const baseMoved = mergedText !== baseText;
+    if (baseMoved) { try { localStorage.setItem(BASE_KEY, mergedText); } catch (e) { /* not kept */ } }
 
     let down = 0;
     const downloads = [];
@@ -1956,6 +1995,10 @@
     if (changed || covers) await setPages(out);
     await takeOutside();
     for (const id of gone) await C.store.removePage(id);
+    // Nothing written anywhere and nothing still to come: the next sync
+    // from this same place can stop early.
+    const still = changed || covers || baseMoved || settled || up || down || sends !== sendsFrom || downloads.length || fromLinks.length || stillWaiting.length;
+    if (quiet && !still) keep(QUIET_KEY, quiet);
     // Reading stats last (1.39.0), and never the reason a sync failed.
     await stats();
     return { up, down, removed: gone.length, downloads, fromLinks };

@@ -6,9 +6,10 @@ const assert = require("assert");
 require("./lang.js");
 
 const mem = new Map();
+let merges = 0; // clips put through the merge (no Worker here, so it runs in this thread)
 global.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 global.window = { Waypage: { platform: {}, stats: { device: "aaaaaaaaaaaa" },
-  backup: { cleanMeta: (p) => ({ ...p }) },
+  backup: { cleanMeta: (p) => { merges++; return { ...p }; } },
   store: { readPage: async () => "text", writePage: async () => 10, removePage: async () => {}, toBase64: (b) => Buffer.from(b).toString("base64") } } };
 global.DOMParser = class { parseFromString(html) { return { querySelectorAll: () => [], documentElement: { outerHTML: html } }; } };
 global.btoa = (s) => Buffer.from(s, "binary").toString("base64");
@@ -60,6 +61,34 @@ const sync = () => S.run({ getPages: () => lib, setPages: async (list) => { sets
     await sync();
     assert.strictEqual(sets, 0);
     assert.strictEqual(lib, was);
+  });
+
+  await test("a sync from the same place as the last quiet one stops before the merge", async () => {
+    assert.ok(mem.get("waypage.syncQuiet"));
+    merges = 0;
+    sets = 0;
+    await sync();
+    assert.strictEqual(merges, 0);
+    assert.strictEqual(sets, 0);
+  });
+
+  await test("a change here after a quiet sync still goes up", async () => {
+    lib.find((p) => p.id === "aaaa").tags = ["a", "b"];
+    merges = 0;
+    await sync();
+    assert.ok(merges > 0);
+    assert.deepStrictEqual(JSON.parse(gh.get("library.json").text).pages.find((p) => p.id === "aaaa").tags, ["a", "b"]);
+    await sync();
+    merges = 0;
+    await sync();
+    assert.strictEqual(merges, 0);
+  });
+
+  await test("a place read on another device after a quiet sync still comes in", async () => {
+    const t = Date.now();
+    putFile("progress/bbbbbbbbbbbb.json", JSON.stringify({ places: { aaaa: { at: 0.8, readAt: t, placeAt: t } } }));
+    await sync();
+    assert.strictEqual(lib.find((p) => p.id === "aaaa").at, 0.8);
   });
 
   await test("a clip changed on GitHub still comes in", async () => {
