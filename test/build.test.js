@@ -264,6 +264,66 @@ test("a branch's build is published as a pre-release the updater never sees", ()
   assert.ok(keel.includes('/releases?per_page=') && keel.includes('r.prerelease && /^(test|preview)-/.test(r.tag_name)'));
 });
 
+// After a release (2026-12): Android refuses an APK of a lower version than
+// the app's, so test builds take the release's and are built again.
+test("a test build takes the latest release's version, and never a lower one", () => {
+  const { match } = require("../tools/match-release.js");
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "waypage-match-"));
+  fs.mkdirSync(path.join(dir, "src"));
+  const file = path.join(dir, "src", "app.js");
+  const as = (v, tag) => { fs.writeFileSync(file, 'x;\nconst APP_VERSION = "' + v + '";\ny;\n'); const got = match(tag, dir); return [got, /"([^"]+)"/.exec(fs.readFileSync(file, "utf8"))[1]]; };
+  assert.deepStrictEqual(as("1.78.1", "app-v1.79.0"), ["1.79.0", "1.79.0"]);
+  assert.deepStrictEqual(as("1.9.0", "app-v1.10.0"), ["1.10.0", "1.10.0"]);
+  assert.deepStrictEqual(as("1.79.0", "app-v1.79.0"), ["1.79.0", "1.79.0"]);
+  assert.deepStrictEqual(as("2.0.0", "app-v1.79.0"), ["2.0.0", "2.0.0"]);
+  for (const bad of ["", "test-x", "app-v1.79", 'app-v1.79.0"; x']) assert.throws(() => as("1.78.1", bad));
+  fs.rmSync(dir, { recursive: true });
+  for (const f of ["android.yml", "ios.yml"]) {
+    const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8");
+    assert.ok(/if: github\.ref != 'refs\/heads\/main'\n[\s\S]{0,200}match-release\.js[\s\S]*build-www\.js/.test(yml), f + " matches before it bundles");
+  }
+});
+
+// The two scripts run with a stand-in for gh, which logs what it's asked
+// and answers `pulls` through jq, as gh does.
+function withGh(script, args, env, answers) {
+  const { spawnSync } = require("child_process");
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "waypage-gh-"));
+  fs.writeFileSync(path.join(dir, "pulls.json"), JSON.stringify(answers.pulls || []));
+  fs.writeFileSync(path.join(dir, "gh"), '#!/bin/bash\necho "$*" | head -1 >> "$D/log"\n' + answers.sh, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
+  const r = spawnSync("bash", [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", cwd: dir, env: { ...process.env, D: dir, PATH: dir + ":" + process.env.PATH, GITHUB_REPOSITORY: "o/r", ...env } });
+  const log = fs.existsSync(path.join(dir, "log")) ? fs.readFileSync(path.join(dir, "log"), "utf8") : "";
+  fs.rmSync(dir, { recursive: true });
+  return { code: r.status, out: r.stdout + r.stderr, log };
+}
+test("after a release, every open pull request's APK test build is built again", () => {
+  const pr = (number, ref, labels, title = "x", from = "o/r") => ({ number, title, labels: labels.map((name) => ({ name })), head: { ref, repo: from && { full_name: from } }, base: { repo: { full_name: "o/r" } } });
+  const pulls = [pr(1, "a", ["test-android"]), pr(2, "b", ["test"]), pr(3, "c", ["test-ios"]), pr(4, "d", []), pr(5, "e", [], "Manual Testing: y"),
+    pr(6, "f", ["test"], "x", "z/r"), pr(7, "g", ["test"], "x", null), pr(8, "h", ["test-android", "test-ios"])];
+  const sh = 'if [ "$1" = api ]; then jq -r "${@: -1}" "$D/pulls.json"; exit; fi\n[ "$5" != "$BAD" ]\n';
+  const runs = (r) => r.log.split("\n").filter((l) => l.startsWith("workflow")).map((l) => l.split(" ")[2] + " " + l.split(" ")[4]);
+  const want = ["android.yml a", "android.yml b", "ios.yml b", "android.yml e", "android.yml h", "ios.yml h"];
+  const ok = withGh("rebuild-test-builds.sh", [], {}, { pulls, sh });
+  assert.deepStrictEqual([ok.code, runs(ok)], [0, want], ok.out);
+  // One that can't start doesn't stop the rest, and the job says so.
+  const bad = withGh("rebuild-test-builds.sh", [], { BAD: "a" }, { pulls, sh });
+  assert.deepStrictEqual([bad.code, runs(bad)], [1, want], bad.out);
+  assert.ok(/::warning::.*#1 /.test(bad.out));
+  assert.deepStrictEqual(runs(withGh("rebuild-test-builds.sh", ["--dry-run"], {}, { pulls, sh })), []);
+  assert.strictEqual(withGh("rebuild-test-builds.sh", [], {}, { pulls: [pulls[3]], sh }).code, 0);
+  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  assert.ok(/gh release create "app-v\$V"[^\n]*\n\s+echo released=true/.test(yml) && yml.includes("if: needs.apk.outputs.released == 'true'"));
+});
+test("the IPA joins the pre-release of its own version, not the one about to be remade", () => {
+  // The old pre-release is there for the first two looks.
+  const sh = 'case "$1 $2" in "pr list") printf "2\\ttest\\tx\\n" ;; "release view") n=$(grep -c "release view" "$D/log"); v=1.78.1; [ "$n" -gt 2 ] && v=1.79.0\n' +
+    'printf \'{"targetCommitish":"abc","body":"version: %s\\\\r\\\\nbranch: b"}\' "$v" | jq -r "${@: -1}" ;; esac\n';
+  const r = withGh("test-build.sh", ["attach", "Waypage.ipa"], { V: "1.79.0", GITHUB_SHA: "abc", GITHUB_REF_NAME: "b" }, { sh });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual([r.log.split("release view").length - 1, /release upload test-b Waypage\.ipa/.test(r.log)], [3, true], r.log);
+});
+
 // The iOS project (1.6.0): what tools/ios-project.js and ios-extensions.rb
 // edit, checked against the template Capacitor writes, and the names the
 // extensions and the App Group go by kept in step across their files.

@@ -75,14 +75,16 @@ case "$MODE" in
     if [ "$IPA" != true ]; then echo "#$NUMBER isn't labelled test or test-ios, so no IPA test build"; exit 0; fi
     if [ "$APK" != true ]; then publish; exit 0; fi
     for i in $(seq 1 40); do
-      if [ "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish 2>/dev/null || true)" = "$GITHUB_SHA" ]; then
+      # The version too: built again after a release (rebuild-test-builds.sh),
+      # the commit is the same and the old pre-release is about to go.
+      if [ "$(gh release view "$TAG" --json targetCommitish,body --jq '.targetCommitish + " " + (.body | split("\n")[0] | rtrimstr("\r"))' 2>/dev/null || true)" = "$GITHUB_SHA version: ${V:?}" ]; then
         gh release upload "$TAG" "$FILE" --clobber
         echo "attached $FILE to $TAG"
         exit 0
       fi
       sleep 30
     done
-    echo "No $TAG pre-release at $GITHUB_SHA after 20 minutes (did the Android build publish one?)"
+    echo "No $TAG pre-release of $V at $GITHUB_SHA after 20 minutes (did the Android build publish one?)"
     exit 1
     ;;
   *)

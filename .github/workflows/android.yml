@@ -49,6 +49,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.release.outputs.released }}
     steps:
       # The job's token isn't left in .git/config for every later step
       # (npm packages, Gradle plugins) to find; only the release step gets
@@ -77,6 +79,16 @@ jobs:
           ls "$ANDROID_HOME/build-tools" | sort -V | tail -3
 
       - run: npm ci
+
+      # A test build gets the latest release's version, so it installs over it
+      # (tools/match-release.js). On this checkout only.
+      - name: Match the release's version
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          node tools/match-release.js "$TAG"
 
       - name: Bundle the web app
         run: node tools/build-www.js
@@ -143,6 +155,7 @@ jobs:
       # Only from main, only with the real key, and only once per version:
       # each APK has to install over the last.
       - name: Publish the release
+        id: release
         if: github.ref == 'refs/heads/main' && steps.sign.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,6 +175,7 @@ jobs:
           # Waypage.apk for every phone, and the smaller one per CPU type
           # that the updater fetches (tools/sign-apk.sh).
           gh release create "app-v$V" Waypage.apk Waypage-*.apk --title "Waypage $V" --notes-file notes.md
+          echo released=true >> "$GITHUB_OUTPUT"
 
       # Any other branch with an open pull request: the APK goes on the
       # pre-release test-<branch>, remade on every push, which Settings
@@ -172,3 +186,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.v.outputs.version }}
         run: bash tools/test-build.sh create Waypage.apk
+
+  # A new release has a higher version than every test build, so Android
+  # would refuse them on a phone that updated: they're built again. Its own
+  # job, after the release is out, so nothing here can hold a release back;
+  # and here because a release made with GITHUB_TOKEN starts no workflow.
+  test-builds:
+    needs: apk
+    if: needs.apk.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/rebuild-test-builds.sh
