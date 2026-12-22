@@ -32,6 +32,9 @@ async function findWithProgress(url, { opts = {}, onStatus } = {}) {
   }
 }
 
+// What to add when some of a chapter list couldn't be read (`partial`).
+const partialNote = (found) => (found && found.partial ? t("Some of the chapter list couldn't be read, so chapters may be missing.") : "");
+
 // `host` is the collection it was opened from: a new series goes in it.
 function openBatch(text, fromHistory, folder, from, siteTags, host) {
   if (state.batch) return;
@@ -120,8 +123,9 @@ function renderBatch(text, preset, from, siteTags, host) {
           else if (host && sameTag(folder, host)) chooseSeries(name);
           sync();
         };
-        if (finder.isConnected) fill();
-        else toast(tn(found.links.length, "Found {n} chapter of {title}", "Found {n} chapters of {title}", { n: found.links.length, title: found.title || C.save.siteName(url) }), t("Open"),
+        const missing = partialNote(found);
+        if (finder.isConnected) { fill(); if (missing) toast(missing); }
+        else toast([tn(found.links.length, "Found {n} chapter of {title}", "Found {n} chapters of {title}", { n: found.links.length, title: found.title || C.save.siteName(url) }), missing].filter(Boolean).join(". "), t("Open"),
           () => openBatch(found.links.join("\n"), false, folderName(found.title || C.save.siteName(url)), found.page || url, found.siteTags || null, host));
       } else toast(t("Couldn't find a list of chapters on that page."));
     } catch (e) { toast(e instanceof C.save.SaveError ? e.message : t("Couldn't read that page. Try again.")); }
@@ -694,7 +698,7 @@ async function checkNew(name, quiet) {
   if (!last) return null;
   checking.add(key);
   if (state.folder && sameTag(state.folder, name)) renderFolder();
-  let count = 0;
+  let count = 0, missing = "";
   const source = folderSource(list);
   try {
     if (source) {
@@ -711,6 +715,7 @@ async function checkNew(name, quiet) {
         for (const p of list) if (p.source) p.source = found.page;
         await C.store.writeIndex(state.pages);
       }
+      missing = partialNote(found);
       const all = found.links.slice(0, 5000);
       setNewFor(name, { at: Date.now(), count: 0, all, page: found.page || source });
       count = laterChapters(name).length;
@@ -744,7 +749,7 @@ async function checkNew(name, quiet) {
   if (count != null && keepFor(name)) await keepUp(name);
   if (state.folder && sameTag(state.folder, name)) renderFolder();
   renderLibrary();
-  if (!quiet && count === 0) toast(t("No new chapters yet."));
+  if (!quiet && count === 0) toast(missing || t("No new chapters yet."));
   return count;
 }
 
@@ -868,7 +873,7 @@ function sourceSection(list) {
       setSource(name, found.page || u, found.cover || "");
       keepStoryTags(name, found.siteTags);
       keepStoryStatus(name, found.status);
-      toast(t("Linked to {replace} on {siteName}", { replace: countLine(found.links.length).replace("clip", "chapter"), siteName: C.save.siteName(u) }));
+      toast(partialNote(found) || t("Linked to {replace} on {siteName}", { replace: countLine(found.links.length).replace("clip", "chapter"), siteName: C.save.siteName(u) }));
     } catch (e) {
       toast(e instanceof C.save.SaveError ? e.message : t("Couldn't read that page. Try again."));
     } finally {

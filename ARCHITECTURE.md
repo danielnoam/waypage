@@ -226,9 +226,9 @@ block around it while what it adds is mostly numbered too (books or arcs
 marked up each their own way). The page buttons (`chaptersAcrossPages`):
 the list's pager (`pagerOf`, one sharing a block with the chapters short
 of the whole page, so a comments pager isn't taken) followed to its end,
-40 pages at most, each page read as the first was and the pages turned
-around when the list is newest first (`pageOrder`); by its Next link
-where the pager has links (`linkedPages`), else, when its Next or
+each page read as the first was and the pages turned
+around when the list is newest first (`pageOrder`); by its links
+where it has them (`linkedPages`, 200 pages at most), else, when its Next or
 numbers are buttons only a script answers (no href, `#`,
 `javascript:`), by drawing the page in the hidden browser and clicking
 through (`drawnPages`): `PAGER_WALK`, run by PageRender's `collect`
@@ -238,6 +238,17 @@ shows new links, clicks Next (else the number after the active one) by
 script, and is done when Next is gone or turned off, the list stays the
 same 8 s after a click, or 40 pages are kept; each walk has its own `run`
 id so a WebView's sessionStorage never carries one walk into the next.
+The next page's link (`nextListPage`) is a Next link in something marked
+as a pager; else, in any box (NovelNice's is a plain `div`), a Next link,
+a page number or a drop-down's choice that is this same list with the page
+number one higher. Links that only turn the list's page or order are left
+out of the chapters, and a last page of one or two chapters is read by the
+first page's markup (`chaptersOnNextPage`). A page that fails is tried
+again after 2, 5 and 15 s (5, 10 and 20 when the site asks to slow down);
+one that never comes, or a list past 200 pages, sets `partial` in the
+answer, which the app says (`partialNote`). A story's page that shows only
+its newest chapters leads on to its whole list, one of its own pages
+(`fullListLink`: `/chapters`, "Full index"), taken when it has more.
 Both say "Reading the list's page 3 of about 12" (the pager's highest
 number, no total) and Stop keeps the pages read. Without the hidden
 browser (iOS, the web copy) a pager of buttons isn't walked: the first
@@ -1333,6 +1344,9 @@ for back, forward, previous and next flip.
 What the app gives up on purpose, said plainly. A change that adds one
 adds a line here.
 
+- Website sync reads a linked list whole, up to 200 pages (40 until
+  2026-12), a page after the other: a very long list costs that many
+  requests a check, where stopping sooner lost its newest chapters.
 - Narrate's Mark: Sentence is reckoned, not heard: the speech engines
   say only which piece (up to 600 letters) they're on, so the sentence
   inside it comes from the time spent there at a pace learned per voice

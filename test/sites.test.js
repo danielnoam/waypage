@@ -88,6 +88,11 @@ async function inPage(browser, answers, fn, arg, setup) {
     const cors = { "access-control-allow-origin": "*", "access-control-expose-headers": "X-Final-Url", "x-final-url": u };
     const hit = answers.find(([t]) => (typeof t === "string" ? u.startsWith(t) : t.test(u)));
     if (!hit || !hit[1]) return route.fulfill({ status: 404, body: "", headers: cors });
+    // A function answers with the page itself, or a status to fail with.
+    if (typeof hit[1] === "function") {
+      const got = hit[1](u);
+      return route.fulfill({ status: typeof got === "number" ? got : 200, body: typeof got === "number" ? "" : got, headers: { "content-type": "text/html; charset=utf-8", ...cors } });
+    }
     route.fulfill({ status: 200, body: fixture(hit[1]), headers: { "content-type": (/\.json$/.test(hit[1]) ? "application/json" : "text/html") + "; charset=utf-8", ...cors } });
   });
   await p.goto(ROOT);
@@ -621,6 +626,95 @@ async function wwRoute(ctx, asked) {
       assert.strictEqual(got.n, 16);
       assert.deepStrictEqual(got.said.map((e) => e.text), ["Reading the list's page 2 of about 3, 6 chapters", "Reading the list's page 3 of about 3, 12 chapters"]);
       assert.ok(got.said.every((e) => e.share > 0 && e.share < 1));
+    });
+
+    // Lists over pages in other shapes, made here: ten chapters a page,
+    // `foot(n)` what page n has under its list.
+    const LIST = "https://lists.example/novel/a-tale/chapters";
+    const chapterUrls = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => "https://lists.example/novel/a-tale/chapter-" + (a + i));
+    const listPage = (urls, foot, head = "") => `<!doctype html><html><head><title>A Tale</title></head><body><main><div class="wrap"><h1>A Tale</h1><div>${head}</div>
+      <div class="grid">${urls.map((u) => `<a class="row" href="${u}"><p>Chapter ${u.split("-").pop()}</p></a>`).join("")}</div>${foot}</div></main></body></html>`;
+    const numberOf = (u) => Number((/[?&]page=(\d+)|\/page\/(\d+)/.exec(u) || []).slice(1).find(Boolean) || 1);
+    const paged = (last, foot, head) => (u) => { const n = numberOf(u); return listPage(chapterUrls(n * 10 - 9, Math.min(n * 10, last)), foot(n), head); };
+    const findIn = (answer, url = LIST) => inPage(browser, [["https://lists.example/", answer]], (u) => {
+      // The waits between tries (200 ms at a time) pass at once.
+      const real = window.setTimeout;
+      let now = Date.now();
+      Date.now = () => (now += 5000);
+      window.setTimeout = (fn, ms, ...a) => real(fn, ms === 200 ? 1 : ms, ...a);
+      const said = [];
+      return Waypage.save.findChapters(u, false, { onProgress: (e) => said.push(e.text) }).then((f) => ({ ...f, said }));
+    }, url);
+
+    await test("Find chapters: a Next link in a plain box is followed, and the list's order and Next links aren't chapters (NovelNice)", async () => {
+      const { got } = await findIn(paged(30, (n) => `<div class="mt-6"><span>Page ${n} / 3</span>${n < 3 ? `<a href="${LIST}?page=${n + 1}&sort=asc">Next <svg></svg></a>` : ""}</div>`,
+        `<a href="${LIST}?page=1&sort=desc">Order: Oldest First</a>`));
+      assert.deepStrictEqual(got.links, chapterUrls(1, 30));
+      assert.strictEqual(got.partial, false);
+    });
+
+    await test("Find chapters: a story's page with its newest chapters leads to its whole list, and keeps its own title", async () => {
+      const list = paged(30, (n) => (n < 3 ? `<div><a href="${LIST}?page=${n + 1}">Next</a></div>` : ""));
+      const story = listPage(chapterUrls(21, 30).reverse(), `<a href="${LIST}">Full index</a>`).replace("<title>A Tale", "<title>The Story").replace("<h1>A Tale", "<h1>The Story");
+      const { got } = await findIn((u) => (u.includes("/chapters") ? list(u) : story), "https://lists.example/novel/a-tale");
+      assert.deepStrictEqual(got.links, chapterUrls(1, 30));
+      assert.strictEqual(got.page, LIST);
+      assert.strictEqual(got.title, "The Story");
+      // The whole list can't be read: the page's own chapters, said to be partial.
+      const { got: less } = await findIn((u) => (u.includes("/chapters") ? 404 : story), "https://lists.example/novel/a-tale");
+      assert.deepStrictEqual([less.links, less.partial], [chapterUrls(21, 30), true]);
+    });
+
+    await test("Find chapters: page numbers, a drop-down, an icon, Load more and /page/2 all lead on", async () => {
+      const three = [1, 2, 3];
+      const next = (n, a) => (n < 3 ? a(n + 1) : "");
+      const feet = {
+        numbers: () => `<div>${three.map((i) => `<a href="${LIST}?page=${i}">${i}</a>`).join("")}</div>`,
+        "numbers in a pager": () => `<div class="pagination">${three.map((i) => `<a href="${LIST}?page=${i}">${i}</a>`).join("")}</div>`,
+        "a drop-down": () => `<select>${three.map((i) => `<option value="/novel/a-tale/chapters?page=${i}">${i * 10 - 9} - ${i * 10}</option>`).join("")}</select>`,
+        "an icon": (n) => next(n, (i) => `<div class="pagination"><a title="Next page" href="${LIST}?page=${i}"><svg></svg></a></div>`),
+        "Next chapters": (n) => next(n, (i) => `<div class="pagination"><a href="${LIST}?page=${i}">Next chapters</a></div>`),
+        "Load more": (n) => next(n, (i) => `<div><a href="${LIST}?page=${i}">Load more</a></div>`),
+        "/page/2": (n) => next(n, (i) => `<div><a href="${LIST}/page/${i}">Next</a></div>`),
+      };
+      await Promise.all(Object.entries(feet).map(async ([name, foot]) => {
+        const { got } = await findIn(paged(30, foot));
+        assert.deepStrictEqual(got.links, chapterUrls(1, 30), name);
+      }));
+    });
+
+    await test("Find chapters: a last page of two chapters counts, and a list made of ?page= links stays whole", async () => {
+      const { got } = await findIn(paged(22, (n) => (n < 3 ? `<div class="pagination"><a href="${LIST}?page=${n + 1}">Next</a></div>` : "")));
+      assert.deepStrictEqual(got.links, chapterUrls(1, 22));
+      const comic = Array.from({ length: 12 }, (_, i) => LIST + "?page=" + (i + 2));
+      const { got: own } = await findIn(() => listPage([], comic.map((u, i) => `<a href="${u}">Chapter ${i + 1}</a>`).join("")));
+      assert.deepStrictEqual(own.links, comic);
+    });
+
+    await test("Find chapters: a list page that fails is tried again; one that never comes is said, and past 40 pages is read", async () => {
+      const foot = (last) => (n) => (n < last ? `<div class="pagination"><a href="${LIST}?page=${n + 1}">Next</a></div>` : "");
+      let failed = 0;
+      const once = paged(30, foot(3));
+      const { got } = await findIn((u) => (numberOf(u) === 2 && !failed++ ? 500 : once(u)));
+      assert.deepStrictEqual([got.links, got.partial], [chapterUrls(1, 30), false]);
+      assert.ok(got.said.includes("Page 2 didn't load. Trying again in 2 s"), got.said.join(" | "));
+      const { got: cut, asked } = await findIn((u) => (numberOf(u) === 3 ? 429 : once(u)));
+      assert.deepStrictEqual([cut.links, cut.partial], [chapterUrls(1, 20), true]);
+      assert.ok(cut.said.includes("The site asked to slow down. Trying page 3 again in 5 s"), cut.said.join(" | "));
+      assert.strictEqual(asked.filter((u) => numberOf(u) === 3).length, 4);
+      const { got: long } = await findIn(paged(450, foot(45)));
+      assert.deepStrictEqual([long.links.length, long.partial], [450, false]);
+    });
+
+    await test("Find chapters: Stop ends the wait before another try, keeping what was read", async () => {
+      const { got } = await inPage(browser, [["https://lists.example/", (u) => (numberOf(u) === 2 ? 500 : listPage(chapterUrls(1, 10), `<a href="${LIST}?page=2">Next</a>`))]], async (u) => {
+        const signal = { stopped: false };
+        const at = Date.now();
+        const found = await Waypage.save.findChapters(u, false, { signal, onProgress: (e) => { if (/Trying again/.test(e.text)) signal.stopped = true; } });
+        return { n: found.links.length, partial: found.partial, ms: Date.now() - at };
+      }, LIST);
+      assert.deepStrictEqual([got.n, got.partial], [10, false]);
+      assert.ok(got.ms < 1900, got.ms + " ms");
     });
 
     // A list whose pager is buttons the page's script answers (no address

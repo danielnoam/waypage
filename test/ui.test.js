@@ -1987,6 +1987,26 @@ function zipOf(files) {
       await q.context().close();
     });
 
+    await test("Find chapters says when some of the list couldn't be read, in English and Hebrew", async () => {
+      for (const [lang, words] of [["en", "Some of the chapter list couldn't be read, so chapters may be missing."], ["he", "חלק מרשימת הפרקים לא נקרא, אז ייתכן שחסרים פרקים."]]) {
+        const q = await page(browser, 390);
+        await q.evaluate((lang) => localStorage.setItem("waypage.lang", lang), lang);
+        await q.reload();
+        await until(q, () => window.Waypage && !!Waypage.save);
+        await q.evaluate(() => {
+          const links = [1, 2, 3].map((n) => "https://lists.example/a-tale/chapter-" + n);
+          Waypage.save.findChapters = async (u) => ({ title: "A Tale", links, page: u, partial: true });
+          Object.defineProperty(navigator, "onLine", { get: () => true, configurable: true });
+          openBatch("https://lists.example/a-tale");
+        });
+        await q.locator(".batch-find").click();
+        await until(q, () => !$("toast").hidden && document.querySelector("#batchBody textarea").value.split("\n").length === 3);
+        assert.ok((await q.textContent("#toast")).includes(words), await q.textContent("#toast"));
+        assert.deepStrictEqual(q.errors.filter((e) => !/waypage-fetch/.test(e)), []);
+        await q.context().close();
+      }
+    });
+
     await test("a collection's quick starts under Continue: last read and newest, unless Continue opens them", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {

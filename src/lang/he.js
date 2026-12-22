@@ -1011,6 +1011,8 @@ Keel.i18n.strings("he", {
   "Reading the list's page {page}, {n} chapters": "קוראת את עמוד {page} ברשימה, {n} פרקים",
   "Reading the whole chapter list": "קוראת את רשימת הפרקים המלאה",
   "The site asked to slow down. Trying page {page} again in {s} s": "האתר ביקש להאט. מנסה שוב את עמוד {page} בעוד {s} שנ׳",
+  "Page {page} didn't load. Trying again in {s} s": "עמוד {page} לא נטען. מנסה שוב בעוד {s} שנ׳",
+  "Some of the chapter list couldn't be read, so chapters may be missing.": "חלק מרשימת הפרקים לא נקרא, אז ייתכן שחסרים פרקים.",
   "Filling in {n} missing chapters from other groups": { one: "משלימה פרק חסר אחד מקבוצות אחרות", other: "משלימה {n} פרקים חסרים מקבוצות אחרות" },
   "Found {n} chapters": { one: "נמצא פרק אחד", other: "נמצאו {n} פרקים" },
   "Found {n} chapters of {title}": { one: "נמצא פרק אחד של {title}", other: "נמצאו {n} פרקים של {title}" },
