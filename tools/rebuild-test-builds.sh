@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds every open pull request's test build again. android.yml runs it
-# after it publishes a release: the release's version is higher than theirs,
+# after it publishes a minor or major release (x.y.0): the release's version is higher than theirs,
 # so Android would refuse them on a phone that updated.
 #
 #   bash tools/rebuild-test-builds.sh            # start the builds

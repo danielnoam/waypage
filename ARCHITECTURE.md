@@ -144,7 +144,7 @@ tools/sign-apk.sh   signs the APK with the release key in CI, and one APK per CP
 tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into the Android build, pinned and checked
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
-tools/rebuild-test-builds.sh  builds the open pull requests' test builds again after a release
+tools/rebuild-test-builds.sh  builds the open pull requests' test builds again after a minor or major release
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -1085,7 +1085,8 @@ address (keel README, "Moving an app").
   only when the branch didn't bump `APP_VERSION`.
 - **Test builds after a release (2026-12):** the release's version is
   higher than theirs, so Android would refuse them on a phone that
-  updated. `android.yml`'s last job, only when it published a release,
+  updated. `android.yml`'s last job, only when it published a minor or major
+  release (`x.y.0`, not a patch, where a push or the label put on again does it),
   runs `tools/rebuild-test-builds.sh`, which starts the builds of every
   open pull request with an APK. Those take the release's version from
   `tools/match-release.js`, which edits `APP_VERSION` on the runner, not in
