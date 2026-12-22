@@ -160,12 +160,13 @@ function chaptersLine(nums) {
   const some = nums.slice(0, NUMBERS_SHOWN).map(showNo).join(", ");
   return nums.length > NUMBERS_SHOWN ? t("Chapters {list} and {n} more", { list: some, n: nums.length - NUMBERS_SHOWN }) : t("Chapters {list}", { list: some });
 }
-// "1 chapter didn't save", which and why, with Try again.
+// "1 chapter didn't save", which and why (the reason alone: what to do
+// is the button), with Try again.
 function failedRow(list) {
   const name = state.folder, failed = failedIn(name), n = failed.length;
   if (!n) return null;
   const nums = failed.map((r) => r.folderNo).filter((x) => x != null);
-  const note = [chaptersLine(nums), n === 1 ? failed[0].error : ""].filter(Boolean).join(" · ");
+  const note = [chaptersLine(nums), n === 1 ? failed[0].error.split(/\.\s/)[0] : ""].filter(Boolean).join(" · ");
   const b = el("button", { class: "btn-small", type: "button", onclick: () => {
     if (!navigator.onLine) { toast(t("You're offline. Try again when you're back online.")); return; }
     b.disabled = true;
