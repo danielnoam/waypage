@@ -29,8 +29,10 @@ not a release and the updater never offers it.
    files with sizes and whether they're at the PR's head commit. Each push
    to the branch rebuilds it.
 4. **Report** the link, the APK size and what to try on the phone, above all
-   anything native the browser couldn't check. A test APK with a lower
-   version than the installed app won't install (Android blocks downgrades).
+   anything native the browser couldn't check. A test APK takes the
+   latest release's version, and is built again after each release, so it
+   installs over an updated app. A branch from before December 2026 needs
+   `main` merged once for that.
 5. **When told to merge**: mark it ready for review (`gh pr ready <n>`, or
    `update_pull_request` with `draft: false`), turn on auto-merge, and
    check with `node tools/status.js`. Closing or merging removes the
