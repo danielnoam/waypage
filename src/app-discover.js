@@ -394,6 +394,7 @@ async function dzSaveStory(s, how = { as: "collection" }) {
   try {
     const found = s.serial ? await C.discover.serialChapters(s.url) : noteStatus(await findWithProgress(s.url));
     const title = found.title || s.title;
+    if (partialNote(found)) toast(partialNote(found));
     if (how.as === "file") { dzStoryFile(s, found.links.length ? found.links : [s.url], title, how); return; }
     if (!found.links.length) { savePage(s.url); return; }
     // The story page's own tags; Discover's list row, when it gave none.
