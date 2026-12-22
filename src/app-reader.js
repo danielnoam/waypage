@@ -469,6 +469,7 @@ function show(p, html) {
     brightOpen();
     paintDim();
     volumeWatch();
+    noteWordsSoon(p);
     paintMarks(p);
     loadTranslation(p).then(() => autoTranslate(p));
     inkSync(p);
@@ -2005,9 +2006,65 @@ async function jumpToMark(p, m, back) {
 }
 // Ids of the open clip's highlights that this copy of it has no place for.
 let lostMarks = new Set();
+// A note's highlights are kept by sheet number. A version from before them
+// (2026-12) can move the sheets and leave them behind, so once the note is up
+// each is looked for by its words: on its sheet, else on the sheet that has
+// them at the same place. One found nowhere isn't painted, and is kept.
+let strayMarks = new Set();
+async function settleNoteMarks(p) {
+  strayMarks = new Set();
+  const bare = (s) => s.replace(/[\s-]+/g, ""), here = () => state.open === p && C.files.hasWords();
+  const count = C.files.noteSheets();
+  const isOn = async (m, page) => {
+    let s = "";
+    for (let n = 0; n <= m.endPage - m.page; n++) s += (await C.files.pagePlain(page + n)).slice(n ? 0 : m.start, m.page + n === m.endPage ? m.end : undefined);
+    return !!s && bare(s).includes(bare(m.text));
+  };
+  let moved = false;
+  for (const m of [...(p.marks || [])]) {
+    if (!m.page || await isOn(m, m.page)) { if (!here()) return; continue; }
+    let to = 0;
+    for (let n = 1; n <= count && !to; n++) if (n !== m.page && await isOn(m, n)) to = n;
+    if (!here()) return;
+    if (to) { Object.assign(m, movedMark(m, to)); moved = true; } else strayMarks.add(m.id);
+  }
+  if (moved) { p.marks.sort(byPlace); await saveMarks(p); } else if (strayMarks.size) paintMarks(p);
+}
+// A highlight on another sheet, its words the same.
+const movedMark = (m, page) => ({ ...m, page, endPage: page + m.endPage - m.page, at: Date.now(),
+  ...(m.rects ? { rects: m.rects.map(([n, ...b]) => [n - m.page + page, ...b]) } : {}) });
+// Whether the open note has pages of a PDF, which can have words.
+const notePdfPages = () => { const h = C.files.noteHeld(); return !!h && h.data.sheets.some((s) => s.bg === "pdf"); };
+// The words of a note's PDF pages, kept as its text for the library's search
+// (2026-12). Read when the note is open, again only when its sheets changed:
+// `worded` (this device's own) says which sheets they are of.
+async function keepNoteWords(p) {
+  const h = C.files.noteHeld();
+  if (!h || h.id !== p.id || (!p.worded && !notePdfPages())) return;
+  let sum = 5381;
+  for (const s of h.data.sheets) sum = (sum * 33 + (s.bg === "pdf" ? s.n : 0)) >>> 0;
+  const sig = h.data.sheets.length + ":" + sum;
+  if (p.worded === sig + "-" || (p.worded === sig && await C.store.readText(p.id))) return;
+  const pages = notePdfPages() ? await C.files.allPlain() : [];
+  if (!pages || state.open !== p) return;
+  const text = pages.map((x) => C.reader.pageWords(x[1])).join("\n");
+  await C.store.writeText(p.id, text);
+  texts.set(p.id, { text, folded: fold(text) });
+  p.worded = sig + (text ? "" : "-");
+  await C.store.writeIndex(state.pages);
+}
+// Both once the note's first sheets are drawn, so opening doesn't wait.
+function noteWordsSoon(p) {
+  strayMarks = new Set();
+  if (!p.note) return;
+  setTimeout(async () => {
+    if (state.open !== p) return;
+    try { await settleNoteMarks(p); await keepNoteWords(p); } catch (e) { console.warn("note words", e); }
+  }, 1200);
+}
 function paintMarks(p) {
   if (state.open !== p) return;
-  const found = new Set(C.reader.paintMarks(p.marks || []));
+  const found = new Set(C.reader.paintMarks((p.marks || []).filter((m) => !(p.note && strayMarks.has(m.id)))));
   lostMarks = new Set((p.marks || []).map((m) => m.id).filter((id) => !found.has(id)));
   // One brought in by its words alone (Kindle, 2026-11) keeps the place it
   // was found at, so it sorts and jumps like the rest.
@@ -4261,8 +4318,17 @@ function paintFind() {
   $("findCount").textContent = !q ? "" : findCount ? t("{findAt} of {findCount}", { findAt: findAt + 1, findCount: findCount }) : t("None");
   $("findPrev").disabled = $("findNext").disabled = findCount < 2;
 }
-function runFind() {
-  findCount = C.reader.find($("findInput").value);
+// Printed pages and a note's (2026-12) are searched in every page's words,
+// which take a moment to read the first time.
+async function runFind() {
+  const query = $("findInput").value;
+  if (C.files.hasWords()) {
+    const p = state.open;
+    if (query.trim()) $("findCount").textContent = "…";
+    const pages = await C.files.allPlain();
+    if (!state.finding || state.open !== p || $("findInput").value !== query) return;
+    findCount = C.reader.findInPages(query, pages || []);
+  } else findCount = C.reader.find(query);
   findAt = findCount ? C.reader.findGo(0) : -1;
   paintFind();
 }

@@ -145,8 +145,10 @@ async function drawOne(doc, n, width) {
 }
 
 // One page's words where they sit on it (1.56.0), for the layer that
-// lets them be selected over its picture: [{ s, x, y, w, h, rtl, eol }],
-// each place a fraction of the page. Only text and numbers come out.
+// lets them be selected over its picture: [{ s, x, y, w, h, rtl, eol, f }],
+// each place a fraction of the page (y + h is the line the letters stand
+// on), f the kind of type when it isn't sans-serif. Only text and numbers
+// come out.
 async function textOf(doc, n) {
   const page = await doc.getPage(n);
   const view = page.getViewport({ scale: 1 });
@@ -163,6 +165,8 @@ async function textOf(doc, n) {
     const w = (it.width || 0) * Math.hypot(view.transform[0], view.transform[1]) || it.str.length * h * 0.5;
     out.push({ s: it.str.slice(0, 2000), x: m[4] / view.width, y: (m[5] - h) / view.height, w: w / view.width, h: h / view.height,
       rtl: it.dir === "rtl", eol: !!it.hasEOL });
+    const kind = (content.styles[it.fontName] || {}).fontFamily;
+    if (kind === "serif" || kind === "monospace") out[out.length - 1].f = kind;
     if (out.length >= 6000) break;
   }
   page.cleanup();

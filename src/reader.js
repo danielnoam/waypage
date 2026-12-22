@@ -379,22 +379,17 @@
   function clearFind() {
     finds = [];
     findAt = -1;
+    pageFinds = []; findWait = false;
     if (!doc) return;
+    for (const b of doc.querySelectorAll(".co-fp")) b.remove();
     const parents = new Set();
     for (const m of doc.querySelectorAll("mark.co-find")) { parents.add(m.parentNode); m.replaceWith(...m.childNodes); }
     for (const p of parents) p.normalize();
   }
-  function find(query) {
-    clearFind();
-    const q = String(query || "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (!doc || !q) return 0;
-    const nodes = [];
-    let text = "";
-    const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT,
-      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent, .co-flt:not(.co-flt-open), .co-flt-cut:not(.co-flt-open)") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
-    for (let t = walk.nextNode(); t; t = walk.nextNode()) { nodes.push([t, text.length]); text += t.data; }
-    // Lower case, any run of white space read as one space; map[i] is
-    // where the i-th letter of that sits in the text.
+  const findWords = (query) => String(query || "").replace(/\s+/g, " ").trim().toLowerCase();
+  // Where `q` is in a text, [[start, end]]: lower case, any run of white
+  // space read as one space; map[i] is where the i-th letter of that sits.
+  function matches(text, q, most) {
     let flat = "";
     const map = [];
     for (let i = 0; i < text.length; i++) {
@@ -403,10 +398,66 @@
       else { const lo = ch.toLowerCase(); flat += lo.length === 1 ? lo : ch; }
       map.push(i);
     }
-    const ranges = [];
-    for (let i = flat.indexOf(q); i >= 0 && ranges.length < 500; i = flat.indexOf(q, i + q.length)) {
-      ranges.push([map[i], map[i + q.length - 1] + 1]);
+    const out = [];
+    for (let i = flat.indexOf(q); i >= 0 && out.length < most; i = flat.indexOf(q, i + q.length)) out.push([map[i], map[i + q.length - 1] + 1]);
+    return out;
+  }
+  // Find on printed pages (2026-12): only the pages near the screen have
+  // their words laid out, so the matches are found in every page's words
+  // (`pages`, files.js allPlain) and each is painted, as a box over it,
+  // when its page is drawn.
+  let pageFinds = [], findWait = false;
+  function findInPages(query, pages) {
+    clearFind();
+    const q = findWords(query);
+    if (!doc || !q) return 0;
+    for (const [page, text] of pages) for (const [start, end] of matches(text, q, 500 - pageFinds.length)) pageFinds.push({ page, start, endPage: page, end });
+    paintFinds(null);
+    return pageFinds.length;
+  }
+  function paintFinds(n) {
+    if (!doc || !pageFinds.length) return;
+    for (const b of doc.querySelectorAll(n == null ? ".co-fp" : '.co-tl[data-page="' + n + '"] .co-fp')) b.remove();
+    for (const [i, f] of pageFinds.entries()) {
+      const l = (n == null || f.page === n) && layers.get(f.page);
+      if (!l) continue;
+      for (const [, x, y, w, h] of rectsOf([l], f)) {
+        const b = doc.createElement("mark");
+        b.className = "co-fp" + (i === findAt ? " co-here" : "");
+        b.dataset.find = String(i);
+        b.style.cssText = "left:" + x * 100 + "%;top:" + y * 100 + "%;width:" + w * 100 + "%;height:" + h * 100 + "%";
+        l.prepend(b);
+      }
     }
+    if (findWait) showPageFind();
+  }
+  // The match itself in view, once its page's words are there.
+  function showPageFind() {
+    const b = doc.querySelector(".co-fp.co-here");
+    if (!b) return;
+    findWait = false;
+    if (!isPaged()) b.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+  }
+  function pageFindGo(i) {
+    findAt = ((i % pageFinds.length) + pageFinds.length) % pageFinds.length;
+    for (const b of doc.querySelectorAll(".co-fp")) b.classList.toggle("co-here", Number(b.dataset.find) === findAt);
+    findWait = true;
+    const img = pageImg(pageFinds[findAt].page);
+    if (isPaged()) { if (img) goPage(pageOf(img), true); }
+    else if (img && !doc.querySelector(".co-fp.co-here")) img.scrollIntoView({ block: "start", behavior: "auto" });
+    showPageFind();
+    return findAt;
+  }
+  function find(query) {
+    clearFind();
+    const q = findWords(query);
+    if (!doc || !q) return 0;
+    const nodes = [];
+    let text = "";
+    const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT,
+      { acceptNode: (t) => (t.parentElement.closest("script, style, noscript, [hidden], .co-next, .co-placeholder, .co-full, .co-spent, .co-flt:not(.co-flt-open), .co-flt-cut:not(.co-flt-open)") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) { nodes.push([t, text.length]); text += t.data; }
+    const ranges = matches(text, q, 500);
     if (!ranges.length) return 0;
     const cuts = new Map();
     ranges.forEach(([s, e], k) => {
@@ -433,6 +484,7 @@
     return finds.length;
   }
   function findGo(i) {
+    if (pageFinds.length && doc) return pageFindGo(i);
     if (!finds.length || !doc) return -1;
     const n = ((i % finds.length) + finds.length) % finds.length;
     if (findAt >= 0 && finds[findAt]) finds[findAt].forEach((m) => m.classList.remove("co-here"));
@@ -1823,6 +1875,23 @@
   const pageImg = (n) => (doc ? doc.querySelector('.co-comic > img[data-page="' + n + '"]') : null);
   const layerAt = (node) => { const e = node && (node.nodeType === 1 ? node : node.parentElement); return (e && e.closest && e.closest(".co-tl")) || null; };
   const hasText = (n) => layers.has(Number(n));
+  // Whether the page shows two pieces apart, so the words a selection
+  // gives don't run together. A highlight's place counts these spaces.
+  const apart = (it, next, aspect) => !!next && !/\s$/.test(it.s) && !/^\s/.test(next.s) && (it.eol || Math.abs(next.y - it.y) > it.h * 0.5 || next.x - (it.x + it.w) > it.h * 0.18 / aspect);
+  // A page's words as its layer has them, for a page with no layer yet.
+  function pageText(items, size) {
+    const aspect = size ? size[0] / size[1] : 3 / 4;
+    return items.map((it, i) => it.s + (apart(it, items[i + 1], aspect) ? " " : "")).join("");
+  }
+  // How far under its box's top a kind of type stands, in its own size.
+  const stands = new Map();
+  function standOf(kind) {
+    if (!stands.has(kind)) {
+      const m = measure.measureText("x"), up = m.fontBoundingBoxAscent, down = m.fontBoundingBoxDescent;
+      stands.set(kind, up > 0 && down >= 0 ? (1 + (up - down) / 100) / 2 : 0.85);
+    }
+    return stands.get(kind);
+  }
   function textLayer(n, items) {
     n = Number(n);
     const root = doc && doc.querySelector(".co-printed");
@@ -1831,7 +1900,6 @@
     dropText(n);
     const aspect = (Number(img.getAttribute("width")) || 3) / (Number(img.getAttribute("height")) || 4);
     if (!measure) measure = document.createElement("canvas").getContext("2d");
-    measure.font = "100px sans-serif";
     const layer = doc.createElement("div");
     layer.className = "co-tl";
     layer.dataset.page = String(n);
@@ -1842,17 +1910,20 @@
       span.textContent = it.s;
       if (it.rtl) span.setAttribute("dir", "rtl");
       span.style.left = pct(it.x);
-      span.style.top = pct(it.y);
+      // The kind of type the page has, standing on the page's own line
+      // (2026-12): with another's widths and height a highlight sat too high
+      // and stopped short of its last letter.
+      const kind = it.f || "sans-serif";
+      measure.font = "100px " + kind;
+      if (it.f) span.style.fontFamily = kind;
+      span.style.top = pct(it.y + it.h * (1 - standOf(kind)));
       span.style.fontSize = "calc(" + (Math.round(it.h * 100000) / 1000) + "cqh)";
       // Stretched to the item's width on the page, the way pdf.js lays
       // its own text over a page; the ratio holds at any size.
       const natural = measure.measureText(it.s).width / 100;
       if (natural > 0 && it.h > 0) span.style.transform = "scaleX(" + (Math.round((it.w * aspect) / (natural * it.h) * 1000) / 1000) + ")";
       layer.append(span);
-      // A space between two pieces the page shows apart, so the words a
-      // selection gives don't run together.
-      const next = items[i + 1];
-      if (next && !/\s$/.test(it.s) && !/^\s/.test(next.s) && (it.eol || Math.abs(next.y - it.y) > it.h * 0.5 || next.x - (it.x + it.w) > it.h * 0.18 / aspect)) layer.append(" ");
+      if (apart(it, items[i + 1], aspect)) layer.append(" ");
     }
     // In page order, so a selection from one page to the next runs on.
     const after = [...root.querySelectorAll(":scope > .co-tl")].find((l) => Number(l.dataset.page) > n);
@@ -1860,8 +1931,11 @@
     layers.set(n, layer);
     placeText(layer);
     paintPage(n);
+    paintFinds(n);
   }
+  // One page's words, or every page's with no number.
   function dropText(n) {
+    if (n == null) { for (const k of [...layers.keys()]) dropText(k); return; }
     const l = layers.get(Number(n));
     if (l) l.remove();
     layers.delete(Number(n));
@@ -2049,11 +2123,29 @@
     }
     return null;
   }
+  // Where a highlight is on a page, from its words there: one kept before
+  // 2026-12 has boxes that sit too high. null when they aren't its words,
+  // and its own boxes are used.
+  const bare = (s) => s.replace(/[\s-]+/g, "");
+  function boxesOn(m, l) {
+    const n = Number(l.dataset.page), t = layerText(l);
+    const part = bare(t.slice(n === m.page ? m.start : 0, n === m.endPage ? m.end : t.length));
+    if (!part || !bare(m.text || "").includes(part)) return null;
+    const got = rectsOf([l], m);
+    return got.length ? got : null;
+  }
   // Paints the printed highlights that fall on page n (all when n is null).
   function paintPage(n) {
     for (const b of doc ? doc.querySelectorAll(n == null ? ".co-pm" : '.co-tl[data-page="' + n + '"] .co-pm') : []) b.remove();
     for (const m of printedMarks) {
-      const rects = m.rects || (m.page ? null : findRects(m.text));
+      let rects = m.rects || (m.page ? null : findRects(m.text));
+      if (m.page) {
+        for (const [pg, l] of layers) {
+          if (pg < m.page || pg > m.endPage || (n != null && pg !== n)) continue;
+          const now = boxesOn(m, l);
+          if (now) rects = [...(rects || []).filter((q) => q[0] !== pg), ...now];
+        }
+      }
       for (const [pg, x, y, w, h] of rects || []) {
         if (n != null && pg !== n) continue;
         const l = layers.get(pg);
@@ -3366,5 +3458,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { pageText, findInPages, pageWords: pdfWords, get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();
