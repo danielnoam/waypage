@@ -2349,6 +2349,7 @@ span.update-text { cursor: default; }
 .item-fav[aria-pressed="true"] svg { fill: currentColor; }
 .item-fav:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .folder-list .chapter { padding-inline-end: var(--s-2); }
+.selecting .folder-list .chapter { padding-inline-end: calc(24px + var(--s-4) + var(--s-2)); }
 .folder-covers li { position: relative; }
 .folder-covers .item-fav { position: absolute; top: 0; inset-inline-end: 0; margin: 0; background: none; }
 .folder-covers .item-fav::before {

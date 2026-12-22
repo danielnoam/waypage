@@ -4044,7 +4044,7 @@ c("bk1", { at: 0.01 })]);
         window.played = null;
         openFolder("Tale");
         renderFolder();
-        await wait(() => document.querySelector("#folderView .folder-narrate[data-ids='s1']"));
+        await wait(() => document.querySelector("#folderView .folder-narrate[data-clip='s1']"));
         document.querySelector("#folderView .folder-narrate").click();
         await wait(() => window.played);
         out.again = window.played.key + ":" + window.played.start;
@@ -6352,6 +6352,89 @@ c("bk1", { at: 0.01 })]);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
       fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    await test("Select in a collection or a series ticks what's tapped, with Narrate beside Continue (2026-12-21)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = (id, folder, extra) => ({ id, url: "https://example.com/" + id, title: id, site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder, folderAt: Number(id.slice(1)), ...extra });
+        const list = [c("m1", "Saga", { folderSeries: true, folderIn: "Shelf" }), c("m2", "Saga", { folderSeries: true, folderIn: "Shelf" }), c("s1", "Shelf"), c("s2", "Shelf")];
+        await S.writeIndex(list);
+        for (const x of list) await S.writePage(x.id, "<!doctype html><html><body><p>" + x.id + "</p></body></html>", x);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      for (const [name, id] of [["Shelf", "s2"], ["Saga", "m2"]]) {
+        await q.evaluate((n) => openFolder(n), name);
+        await q.locator("#folderBody .folder-narrate").waitFor();
+        await q.click("#folderSelect");
+        await q.locator('#folderBody li[data-id="' + id + '"] button').first().click();
+        assert.strictEqual(await q.locator('#folderBody li[data-id="' + id + '"].picked').count(), 1, name);
+        assert.strictEqual(await q.textContent("#selectCount"), "1 clip picked");
+        // A title ends before the tick (it sat on it, seen in Hebrew with an English title).
+        if (name === "Saga") assert.ok(await q.evaluate(() => { const r = (s) => document.querySelector('#folderBody li[data-id="m2"] ' + s).getBoundingClientRect(); return r(".choice-text").right + 7 <= r(".pick").left; }), "the tick is clear of the title");
+        await q.click("#selectCancel");
+        await until(q, () => !state.select);
+      }
+      const errors = q.errors.filter((e) => !/waypage-fetch|example\.com|ERR_/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Find chapters from a collection's + saves the story as a series inside it (2026-12-21)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const c = (id, folder, extra) => ({ id, url: "https://example.com/" + id, title: id, site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder, folderAt: 1, ...extra });
+        // Bare holds only a series; Shelf has a clip of its own.
+        const list = [c("s1", "Shelf"), c("m1", "Saga", { folderSeries: true, folderIn: "Bare" })];
+        await C.store.writeIndex(list);
+        for (const x of list) await C.store.writePage(x.id, "<!doctype html><html><body><p>x</p></body></html>", x);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      const add = async (into, title, n) => {
+        await q.evaluate(([into, title, n, url]) => {
+          C.save.findChapters = async () => ({ links: [1, 2].map((i) => url + "?" + n + "=" + i), title, page: url + "?story=" + n });
+          openFolder(into);
+        }, [into, title, n, ARTICLE]);
+        await until(q, (f) => state.folder === f, into);
+        await q.click("#folderAdd");
+        await q.fill("#batchView .batch-links", ARTICLE + "?story=" + n);
+        await q.click("#batchView .batch-find");
+        await until(q, () => linksFrom(document.querySelector("#batchView .batch-links").value).length === 2);
+      };
+      const save = async (name, count) => {
+        await q.click("#batchView .batch-go");
+        await until(q, ([name, count]) => folderPages(name).length === count && !state.saving.length && !runs.size, [name, count], 30000);
+      };
+      const where = (name) => q.evaluate((n) => [isSeriesFolder(n), seriesHost(n), folderPages(n).every((p) => p.folderSeries)], name);
+      await add("Shelf", "Novel One", "a");
+      assert.strictEqual(await q.textContent("#batchView .batch-go"), "Save 2 clips into Novel One");
+      assert.ok(/It goes in Shelf/.test(await q.textContent("#batchView")));
+      await save("Novel One", 2);
+      assert.deepStrictEqual(await where("Novel One"), [true, "Shelf", true]);
+      assert.strictEqual(await q.evaluate(() => folderPages("Shelf").length), 1);
+      await add("Bare", "Novel Two", "b");
+      await save("Novel Two", 2);
+      assert.deepStrictEqual(await where("Novel Two"), [true, "Bare", true]);
+      // In a series, the chapters join it.
+      await add("Novel One", "Another Name", "c");
+      await save("Novel One", 4);
+      assert.deepStrictEqual(await where("Novel One"), [true, "Shelf", true]);
+      // The collection itself can still be picked, for loose chapters.
+      await add("Bare", "Novel Three", "d");
+      await q.click("#batchView .batch-folder .dropdown-btn");
+      await q.locator("#batchView .batch-folder [role=option]").getByText("Bare", { exact: true }).click();
+      await save("Bare", 2);
+      assert.strictEqual(await q.evaluate(() => isSeriesFolder("Bare") || folderPages("Novel Three").length > 0), false);
+      // A pasted link that turns out to be a story's page does the same.
+      await q.evaluate((url) => contentsFound({ url, site: "x", folder: "Shelf", contents: { links: [url + "?e=1", url + "?e=2"], title: "Novel Five" } }), ARTICLE);
+      await save("Novel Five", 2);
+      assert.deepStrictEqual(await where("Novel Five"), [true, "Shelf", true]);
+      const errors = q.errors.filter((e) => !/waypage-fetch|example\.com|ERR_/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
     });
 
     await test("a collection's Add offers files, folders and notes like the library's, and what they bring joins it; a new audiobook series goes in it whole (2026-11-26)", async () => {

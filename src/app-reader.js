@@ -2537,7 +2537,7 @@ function setAloud(st, index) {
     setTimeout(() => { if (aloud.state === "ended" && aloud.key === wentOnFrom) readNext(); }, 800);
   }
   if (!on && !ended) aloud.key = "";
-  for (const n of document.querySelectorAll(".card-narrate")) n.hidden = on && (n.dataset.ids || n.closest(".card").dataset.ids) === aloud.key;
+  for (const n of document.querySelectorAll(".card-narrate")) n.hidden = on && (n.dataset.clip || n.closest(".card").dataset.ids) === aloud.key;
   if (st !== "playing" && st !== "paused" && sleep.pick) setSleep("");
   else if (sleep.at && Date.now() >= sleep.at - 1000) { sleep.pick = ""; sleep.at = 0; paintSleep(); }
   keepAwake();
@@ -2748,9 +2748,10 @@ async function narrateFrom(p) {
   voicedSound(state.open) ? voicedPlay() : startAloud(again ? 0 : undefined);
 }
 // The speaker beside a collection's Continue (2026-11, Daniel's pick):
-// one blue button in two, like Save and its list.
+// one blue button in two, like Save and its list. Its clip is in
+// data-clip: data-ids is for what can be picked (paintPicks, longPress).
 function narrateHalf(p) {
-  const b = el("button", { class: "card-narrate folder-narrate", type: "button", "data-ids": p.id, "aria-label": t("Narrate"), title: t("Narrate"), hidden: narratingNow(p) ? "" : null,
+  const b = el("button", { class: "card-narrate folder-narrate", type: "button", "data-clip": p.id, "aria-label": t("Narrate"), title: t("Narrate"), hidden: narratingNow(p) ? "" : null,
     onclick: () => narrateFrom(p) });
   b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
   return b;
