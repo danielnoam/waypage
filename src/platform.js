@@ -1501,6 +1501,12 @@
       },
       hideRecents(on) { const L = plugin("AppLock"); if (L) L.hideRecents({ on: !!on }).catch(() => {}); },
     },
+    // The phone's own Copy and Share bar over a selection (2026-12),
+    // native/share's SelectionMenu: kept away while the reader's own
+    // selection bar has those, back for typing.
+    selectionMenu: {
+      hide(on) { const S = plugin("SelectionMenu"); if (S) S.set({ hide: !!on }).catch(() => {}); },
+    },
     // Volume buttons turn pages (1.32.0), native/share's VolumeKeys
     // plugin on Android; `f` hears "up" or "down".
     volumeKeys: {

@@ -80,6 +80,7 @@ src/store.js        one directory per clip and library.json; IndexedDB in a brow
 src/platform.js     browser vs app: native fetch, plugins, downloads, speech, opening links
 src/files.js        EPUB, Kindle (MOBI/AZW3), FB2, CBZ, Markdown, text and HTML files
 src/listen.js       audiobooks' pure parts: chapters from M4B and MP3 tags, transcripts as paragraphs, fixes, heard words matched to a book's, how a minute fits a found book (`fit`), how long the narration has been away from the book (`lostFor`), transcripts merged across devices, EPUB Media Overlays
+src/narrate.js      Narrate's Mark: Sentence: where sentences start (abbreviations and initials kept inside one), which sentence of a piece the voice is on from the time it has spent there, and the pace that's learned per voice
 src/zim.js          Kiwix packs (.zim): the header, entries by path, the title index, clusters stored, xz (its own LZMA2 decoder) or Zstandard (src/vendor/fzstd.mjs); loaded by files.js the first time a pack is opened
 src/pdf.js          PDFs through pdf.js in a locked-down frame
 src/ink.js          drawing over a clip's blocks or a PDF's pages: strokes, layers, undo, what a copy of the PDF is given
@@ -1106,7 +1107,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -1296,6 +1297,15 @@ for back, forward, previous and next flip.
 
 What the app gives up on purpose, said plainly. A change that adds one
 adds a line here.
+
+- Narrate's Mark: Sentence is reckoned, not heard: the speech engines
+  say only which piece (up to 600 letters) they're on, so the sentence
+  inside it comes from the time spent there at a pace learned per voice
+  (src/narrate.js, kept on this device in `waypage.aloudPace`). Made-up
+  voices put it about a third of a second off at each change of
+  sentence (`test/narrate.test.js`); reading each sentence as its own
+  piece would be exact but pause more between sentences on the phone's
+  own voices, and Daniel picked the reckoning (2026-12).
 
 - Native libraries are compressed in the APK (`tools/android-size.js`):
   the download is about half, but Android unpacks them on install, so
@@ -1501,6 +1511,14 @@ adds a line here.
 
 Things that broke once and would again. Check here before touching the
 area.
+- The phone's own selection menu (2026-12): in the reader it's kept away
+  by native/share's SelectionMenu (app-reader.js `sysMenuWatch`), so the
+  selection bar is the only one. Android hands the web view a stand-in
+  floating ActionMode that shows nothing (returning none would make the
+  web view drop the selection); iOS makes WKContentView answer no to every
+  menu action. It's back whenever a text field has focus, for Paste, so a
+  new typing place in the reader needs nothing, but a new place outside
+  the reader that wants the bar must call it itself.
 - localStorage keys (1.78.1): every setting has a key of its own. The
   word filter (filter.js) took `waypage.filter`, which already held the
   library's Show choice, so its object crashed the library on launch and
@@ -1562,20 +1580,40 @@ area.
   added to a card needs `pointer-events: auto` beside `.card-retry`'s, and a
   test that taps it for real (Playwright click, not `el.click()`): Narrate on
   Continue reading only opened the clip for a week.
-- A background on an inline element (Narrate's lit `.co-run`) is drawn line by
-  line over the line above wherever the font is taller than the line height.
-  Light inline blocks with a `::highlight` (`co-lit`), not a background.
+- A background on an inline element (Narrate's lit `.co-run`) and a
+  `::highlight` are both drawn line by line, each over the bottom of the line
+  above wherever the font is taller than the line height (Merriweather's
+  descenders cut off). Narrate lights inline blocks and sentences with boxes
+  in a layer under all the words (`reader.js glow`, `.co-glow` in `<html>`
+  beside `<body>`, z-index -1); `co-lit`/`co-sent` stay registered, unpainted,
+  only to find the ranges.
 - Narrate's reading place with the page off screen (clip closed, phone locked)
   comes from `aloud.places`, each block's spot taken when the reading starts
   (`C.reader.places()`, or `readableAt` for a queued next clip). The page's
   scroll can't keep it there: a hidden page doesn't scroll.
-- While Narrate plays in the open clip, a tap on its text (or a highlight)
-  waits 280 ms for a second one (`reader.js twice`, `onTwice`): a double tap
-  reads from the start of the sentence under it (`pointSpot`, then
-  `startAloud`'s `spot.sentence`). Any new gesture on the reader's text
+- While Narrate plays or is paused in the open clip, a tap on its text (or
+  a highlight) waits 280 ms for a second one (`reader.js twice`, `onTwice`):
+  a double tap reads from the start of the sentence under it (`pointSpot`,
+  then `startAloud`'s `spot.sentence`). Paused (2026-12), it only moves
+  there: `startAloud(…, paused)` makes the new reading's pieces and keeps
+  them in `pendingPlay` without handing them to the phone, which still
+  holds its old, paused reading for the lock screen. Play (the app's, or
+  the lock screen's as an old "playing" report in `heardProgress`) starts
+  the new one, and previous and next move it without `speech.seek`, whose
+  numbers are the old reading's. Any new gesture on the reader's text
   (a pinch, a swipe, a press) must clear `tapTimer`, or the waiting tap
   still shows or hides the bar after it. `html[data-co-aloud]` (set in
   `light`) turns off the double-tap zoom meanwhile.
+- Narrate's Mark: Sentence (2026-12) lights the sentence being said with
+  `glow` boxes (range kept as `co-sent`, `reader.markSentence`) and keeps the block lit
+  for everything else (`co-speaking.co-by-sentence`, no background). The
+  app sets `reader.bySentence` *before* `light()`: in that mode `light()`
+  neither paints the paragraph nor scrolls to its top, or a paragraph
+  taller than the screen jumps back to its top at each piece while the
+  sentence is further down. The sentence comes from the time the voice
+  has spent on its piece (`pipClock`, src/narrate.js), so every new
+  timing hook (a pause, a seek, thinking) goes through `pipTick`, or the
+  mark runs on during it. Paragraph mode runs none of this; keep it so.
 - Chrome and Android's WebView ignore `touch-action` on SVG shapes. A drag that
   starts on one (a comment bubble in `ink.js`) is cancelled by the browser's
   own pan (`pointercancel`), and the item snaps back. Give the shape a real
@@ -1644,6 +1682,11 @@ area.
   in slice 1 after them. One that leans on an earlier test some other
   way (a variable it set) passes alone in order and fails in CI's
   slices; run `TEST_SHARD=i/4` for each slice to check.
+- A `ui.test.js` tap inside the reader's frame just after a clip opens
+  waits for `screensStill` first. While the reader screen slides in,
+  Playwright aims at where the frame was, and the tap lands beside its
+  target, with no click in the frame at all (the Filter ⋯ sign test
+  failed about one run in three that way).
 - The reader's sideways swipe to the next or previous clip (`swipeInput`
   in reader.js, `clipSwipe` in app-reader.js) shares the page with the
   brightness edge, the pinch, the Pages turn, selection and Draw. It
@@ -1742,6 +1785,10 @@ area.
 - **`position: fixed` inside a sheet** counts from the sheet, not the
   screen, because `.sheet` has `will-change: transform`; `dropdown()`'s
   `fit` measures and corrects for it.
+- **`innerHeight` includes the phone's own bars:** on Android the app draws
+  behind the status and navigation bars, so a menu placed by it can end
+  under them, where a tap never lands. Take `safeInsets()` (app.js) off
+  first.
 - **Kokoro's model is freed only on its own thread** (`Kokoro.freeLater`):
   freeing it while a piece was being made crashed the app.
 - **Narrate's "thinking"** comes from `onAudioAvailable`, not `onStart`:

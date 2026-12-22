@@ -1245,36 +1245,153 @@
     // afresh, so the one being read lights up and comes into view.
     if (!blocks.length && doc && i >= 0) readable();
     const was = lit;
-    if (lit) lit.classList.remove("co-speaking", "co-inline", "co-painted");
+    if (lit) lit.classList.remove("co-speaking", "co-inline", "co-painted", "co-by-sentence");
     litLines(null);
     lit = blocks[i] ? blocks[i].el : null;
+    if (was !== lit || !lit) markSentence(-1);
     if (was !== lit) { if (was) streak(was, false); if (lit && loadingOn) streak(lit, true); }
     // Narrate is on in the page: no double-tap zoom (reader.css), so a
     // double tap can read from its sentence.
     if (doc) doc.documentElement.toggleAttribute("data-co-aloud", i >= 0);
     if (!lit || !frame) return;
     lit.classList.add("co-speaking");
+    // Mark: Sentence: the block keeps its light for everything else, but
+    // shows none; markSentence lights the sentence and follows it.
+    if (bySentence && highlights()) { lit.classList.add("co-by-sentence"); return; }
     if (frame.contentWindow.getComputedStyle(lit).display === "inline") {
       lit.classList.add("co-inline");
       if (litLines(lit)) lit.classList.add("co-painted");
     }
     if (!stillHeld) follow();
   }
+  const highlights = () => {
+    const w = frame && frame.contentWindow;
+    return w && w.CSS && w.CSS.highlights && w.Highlight ? w.CSS.highlights : null;
+  };
+  // Narrate's Mark: Sentence (2026-12): only the sentence being said is
+  // lit, by ::highlight(co-sent) (reader.css), `start` and `end` counted
+  // on the block's text as read, as say() counts them. The page follows
+  // the sentence, not the top of its block, so a paragraph taller than
+  // the screen is read down it. markSentence(-1) clears it. Without the
+  // Highlight API (an old WebView) the paragraph is lit as before.
+  let bySentence = false, sentAt = "";
+  function setBySentence(on) {
+    if (bySentence === !!on) return;
+    bySentence = !!on;
+    markSentence(-1);
+    if (lit) light(blocks.findIndex((b) => b.el === lit));
+  }
+  function markSentence(i, start, end) {
+    const hl = highlights();
+    if (i == null || i < 0 || !hl || !bySentence || !blocks[i] || blocks[i].el !== lit) {
+      if (hl) hl.delete("co-sent");
+      glow("sent", null);
+      sentAt = "";
+      return false;
+    }
+    const key = i + ":" + start + ":" + end;
+    if (key === sentAt && hl.has("co-sent")) return true;
+    const r = rangeIn(blocks[i].el, start, end);
+    if (!r) { hl.delete("co-sent"); glow("sent", null); sentAt = ""; return false; }
+    hl.set("co-sent", new frame.contentWindow.Highlight(r));
+    glow("sent", r);
+    sentAt = key;
+    if (!stillHeld) followSentence(r);
+    return true;
+  }
+  function followSentence(r) {
+    const first = [...r.getClientRects()].find((q) => q.width > 1) || r.getBoundingClientRect();
+    if (isPaged()) {
+      const n = pageOf({ getBoundingClientRect: () => first });
+      if (n !== page()) { followUntil = Date.now() + 1000; goPage(n); }
+      return;
+    }
+    const w = frame.contentWindow, box = r.getBoundingClientRect();
+    const edge = (topSpace ? topSpace() : 0) + 8, bottom = w.innerHeight - 48;
+    if (first.top >= edge && box.bottom <= bottom) return;
+    // From its first line, unless the paragraph's top fits above it too.
+    const top = lit.getBoundingClientRect().top;
+    const to = box.bottom - top <= bottom - edge - 16 ? top : first.top;
+    followUntil = Date.now() + 1000;
+    w.scrollTo({ top: to + w.scrollY - edge - 16, behavior: C.motion.reduced() ? "auto" : "smooth" });
+  }
   // A block that's only words between line breaks (wrapLoose's .co-run,
-  // most of some books) is inline: its background, drawn line by line,
-  // covered the bottom of the line above wherever the font is taller than
-  // the line. A ::highlight is drawn under all the words instead.
+  // most of some books) is inline, and so is a sentence: a background or a
+  // ::highlight is drawn line by line, each line's over the bottom of the
+  // line above wherever the font is taller than the line (Merriweather's
+  // descenders, cut off on a phone). The light is drawn instead as boxes
+  // in a layer under all the words (glow). The ranges stay registered as
+  // highlights (co-lit, co-sent), unpainted, so they can still be found.
   function litLines(el) {
     const w = frame && frame.contentWindow;
     const hl = w && w.CSS && w.CSS.highlights && w.Highlight ? w.CSS.highlights : null;
-    if (!hl) return false;
-    if (!el) { hl.delete("co-lit"); return false; }
+    if (!el) { if (hl) hl.delete("co-lit"); glow("lit", null); return false; }
     const r = el.ownerDocument.createRange();
     r.selectNodeContents(el);
-    const h = new w.Highlight(r);
-    h.priority = -1;
-    hl.set("co-lit", h);
+    if (hl) hl.set("co-lit", new w.Highlight(r));
+    glow("lit", r);
     return true;
+  }
+  // The lines a range covers on screen, one box each, merged across the
+  // pieces of a line (words in a link, a bold word) but not across Pages'
+  // columns, whose lines share their tops.
+  function lineBoxes(r) {
+    const lines = [];
+    for (const q of r.getClientRects()) {
+      if (q.width < 2 || q.height < 2) continue;
+      const near = q.height / 2;
+      const same = lines.find((l) => Math.abs(l.top - q.top) < near && q.left <= l.left + l.width + near && q.right >= l.left - near);
+      if (same) { const right = Math.max(same.left + same.width, q.right); same.left = Math.min(same.left, q.left); same.width = right - same.left; same.height = Math.max(same.height, q.height); }
+      else lines.push({ top: q.top, left: q.left, width: q.width, height: q.height });
+    }
+    return lines.sort((a, b) => a.top - b.top);
+  }
+  // The layer sits in <html>, beside <body> and under it (z-index -1), so
+  // it's out of Pages' columns and out of the clip's words: highlights,
+  // finding and Narrate's blocks look only in <body>. Boxes are placed in
+  // page coordinates and drawn again when the block they light is laid
+  // out again (a new text size, the phone turned).
+  const glowing = { lit: null, sent: null };
+  let glowEl = null, glowSeen = null, glowWatch = null;
+  function glow(slot, r) {
+    glowing[slot] = r;
+    drawGlow();
+  }
+  function drawGlow() {
+    const ranges = [glowing.lit, glowing.sent].filter((r) => r && doc && r.startContainer.ownerDocument === doc);
+    if (!ranges.length) {
+      if (glowEl) glowEl.remove();
+      glowEl = null;
+      watchGlow(null);
+      return;
+    }
+    if (!glowEl || glowEl.ownerDocument !== doc || !glowEl.isConnected) {
+      glowEl = doc.createElement("div");
+      glowEl.className = "co-glow";
+      glowEl.setAttribute("aria-hidden", "true");
+      doc.documentElement.append(glowEl);
+    }
+    const w = doc.defaultView, x = w.scrollX, y = w.scrollY;
+    const boxes = [];
+    for (const r of ranges) for (const l of lineBoxes(r)) {
+      const b = doc.createElement("span");
+      b.style.cssText = `left:${l.left + x}px;top:${l.top + y}px;width:${l.width}px;height:${l.height}px`;
+      boxes.push(b);
+    }
+    glowEl.replaceChildren(...boxes);
+    watchGlow(lit);
+  }
+  function watchGlow(el) {
+    const block = el ? (el.closest(BLOCKS) || el.parentElement) : null;
+    if (block === glowSeen) return;
+    if (glowWatch) glowWatch.disconnect();
+    glowWatch = null;
+    glowSeen = block;
+    const RO = block && block.ownerDocument.defaultView.ResizeObserver;
+    if (!RO) return;
+    let first = true;
+    glowWatch = new RO(() => { if (first) { first = false; return; } drawGlow(); });
+    glowWatch.observe(block);
   }
   // In the small window outside the app the page is laid out at the
   // window's width, many times longer: following the voice there left
@@ -1318,15 +1435,8 @@
     const d = el.ownerDocument;
     const r = d.createRange();
     r.selectNodeContents(el);
-    const lines = [];
-    for (const q of r.getClientRects()) {
-      if (q.width < 2 || q.height < 2) continue;
-      const same = lines.find((l) => Math.abs(l.top - q.top) < q.height / 2);
-      if (same) { const right = Math.max(same.left + same.width, q.right); same.left = Math.min(same.left, q.left); same.width = right - same.left; same.height = Math.max(same.height, q.height); }
-      else lines.push({ top: q.top, left: q.left, width: q.width, height: q.height });
-    }
+    const lines = lineBoxes(r);
     if (!lines.length) return;
-    lines.sort((a, b) => a.top - b.top);
     const rtl = d.defaultView.getComputedStyle(el).direction === "rtl";
     const band = 72, speed = 0.8, rest = 300;
     const spans = lines.map((l) => (l.width + band) / speed);
@@ -2214,6 +2324,7 @@
     const n = pages();
     end.style[rtl() ? "right" : "left"] = (n * w - 1) + "px";
     goPage(Math.round(keep * (n - 1)), true);
+    drawGlow();
   }
 
   // A comic in Pages: its pages in a row, each as wide as a screen and
@@ -3252,5 +3363,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

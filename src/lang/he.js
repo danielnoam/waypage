@@ -1994,6 +1994,7 @@ Keel.i18n.strings("he", {
   "Sending to Drive, {x}": "שולח ל-Drive, {x}",
   "Sending to Drive…": "שולח ל-Drive…",
   "Sentence": "משפט",
+  "Paragraph": "פסקה",
   "Sepia": "ספיה",
   "Serials": "סדרות",
   "Series": "סדרה",

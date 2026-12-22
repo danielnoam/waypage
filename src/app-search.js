@@ -425,9 +425,10 @@ function dropdown(o) {
     }
     if (!box) { m.scrollIntoView({ block: "nearest" }); return false; }
     const b = btn.getBoundingClientRect(), gap = 8, need = m.scrollHeight;
-    const roomIn = Math.max(Math.min(box.bottom, innerHeight) - b.bottom, b.top - Math.max(box.top, 0)) - gap;
+    const safe = safeInsets(), foot = innerHeight - safe.bottom;
+    const roomIn = Math.max(Math.min(box.bottom, foot) - b.bottom, b.top - Math.max(box.top, safe.top)) - gap;
     if (need > roomIn && sc.closest(".sheet")) {
-      const w = m.getBoundingClientRect(), upRoom = b.top - gap * 2, downRoom = innerHeight - b.bottom - gap * 2;
+      const w = m.getBoundingClientRect(), upRoom = b.top - safe.top - gap * 2, downRoom = foot - b.bottom - gap * 2;
       const up = need > downRoom && upRoom > downRoom;
       Object.assign(m.style, { position: "fixed", left: w.left + "px", width: w.width + "px", right: "auto",
         top: up ? "auto" : b.bottom + gap + "px", bottom: up ? innerHeight - b.top + gap + "px" : "auto" });
@@ -441,8 +442,8 @@ function dropdown(o) {
       m.classList.toggle("up", up);
       return up;
     }
-    const below = Math.min(box.bottom, innerHeight) - b.bottom - gap;
-    const above = b.top - Math.max(box.top, 0) - gap;
+    const below = Math.min(box.bottom, foot) - b.bottom - gap;
+    const above = b.top - Math.max(box.top, safe.top) - gap;
     const up = need > below && above > below;
     m.classList.toggle("up", up);
     if (need > (up ? above : below)) m.style.maxHeight = Math.max(up ? above : below, 132) + "px";
