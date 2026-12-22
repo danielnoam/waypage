@@ -431,7 +431,7 @@ function setUpd(change) {
     renderDownloads();
   } else {
     if (state.section === "updates" && $("updatesSection")) $("updatesSection").replaceWith(updatesGroup());
-    paintPreviews();
+    paintTestProgress();
     paintNews();
     paintUpdateCard();
   }
@@ -440,6 +440,7 @@ function setUpd(change) {
 async function checkForNewerApp(byHand) {
   const build = await C.platform.ready;
   if (!C.platform.native || !build || !build.repo) return;
+  await restored;
   if (["checking", "downloading", "paused"].includes(upd.phase)) return;
   C.platform.clearOldUpdates(APP_VERSION, isNewerVersion);
   // A test build checks for a release only when its version is tapped
@@ -454,14 +455,17 @@ async function checkForNewerApp(byHand) {
     // commit, and its tag "unreleased" sends View to About, not What's new.
     const build = C.platform.build || {};
     const got = await appReleases.check({ version: APP_VERSION, sha: build.sha, at: build.builtAt }, C.platform.android ? "android" : null);
+    // A download started meanwhile (a test build's Install) keeps the state.
+    if (upd.phase !== "checking") return;
     if (got && got.channel === "unreleased") {
       const short = got.sha.slice(0, 7);
       const latest = t("build {sha}", { sha: short });
       setUpd({ phase: upd.latest === latest && upd.apk ? "ready" : "available", latest, notes: "", tag: "unreleased", key: "unreleased-" + short, url: got.url });
     } else if (got) {
-      setUpd({ phase: upd.latest === got.version && upd.apk ? "ready" : "available", latest: got.version, notes: got.notes, ...(upd.tag === "unreleased" ? { tag: null, key: null, url: null } : {}) });
+      setUpd({ phase: upd.latest === got.version && upd.apk ? "ready" : "available", latest: got.version, notes: got.notes, tag: null, key: null, url: null });
     } else setUpd({ phase: "current" });
   } catch (e) {
+    if (upd.phase !== "checking") return;
     setUpd({ phase: "failed", error: t("Couldn't check. Try again when you're online.") });
   }
 }
@@ -474,26 +478,61 @@ async function checkForNewerApp(byHand) {
 // and goes on with the app put away; a paused one picks up where it
 // stopped, even after the app was closed.
 let installWhenBack = false;
+// Each download's number: one cancelled still ends later, and by then
+// must not touch the next one's state.
+let updRun = 0;
+// The download last started, on this device: { latest, tag, key, url,
+// ready }. So one that finished is still known as ready after Android
+// closed the app, and one still going is joined (restoreUpdate).
+const UPD_KEY = "waypage.update";
+let updKept = load(UPD_KEY, null);
+function keepUpd(ready) {
+  updKept = ready == null ? null : { latest: upd.latest, tag: upd.tag, key: upd.key, url: upd.url, ready };
+  store(UPD_KEY, updKept);
+}
+async function restoreUpdate() {
+  await C.platform.ready;
+  if (!C.platform.android || !updKept || typeof updKept.latest !== "string") return;
+  await C.platform.clearOldUpdates(APP_VERSION);
+  const { latest, tag, key, url } = updKept;
+  const got = await C.platform.updateFile(key || latest);
+  if (upd.phase !== "idle") return;
+  const put = { latest, tag: tag || null, key: key || null, url: url || null };
+  if (got && got.state === "running") { setUpd({ ...put, phase: "paused" }); startUpdate(); }
+  else if (got && got.state === "ready") {
+    setUpd({ ...put, phase: "ready", apk: got.uri, pct: 100 });
+    keepUpd(true);
+    if (await C.platform.openedToInstall()) install();
+  } else if (!got || got.state !== "part") keepUpd(null);
+}
+const restored = restoreUpdate().catch(() => {});
 async function startUpdate() {
   if (C.platform.ios) { C.platform.openOutside(upd.tag ? C.platform.releaseUrl(upd.tag) : C.platform.releasesUrl()); return; }
   if (upd.phase === "ready") return install();
   if (upd.phase === "downloading") { openDownloads(); return; }
   const resuming = upd.phase === "paused";
+  const run = ++updRun;
+  keepUpd(false);
   setUpd({ phase: "downloading", error: "" });
   if (!resuming && !state.downloads) toast(t("Downloading Waypage {latest}.", { latest: upd.latest }), t("Downloads"), () => openDownloads());
   let apk;
   try {
-    apk = await C.platform.downloadUpdate(upd.key || upd.latest, (f, bytes, total) => setUpd({ pct: Math.round(f * 100), bytes: bytes || 0, total: total || 0 }), "Waypage.apk", upd.url ? undefined : upd.tag || undefined, upd.url || null);
+    apk = await C.platform.downloadUpdate(upd.key || upd.latest, (f, bytes, total) => { if (run === updRun) setUpd({ pct: Math.round(f * 100), bytes: bytes || 0, total: total || 0 }); }, "Waypage.apk", upd.url ? undefined : upd.tag || undefined, upd.url || null,
+      { ready: t("Downloaded, tap to install"), failed: t("The download stopped"), text: t("Waypage {latest}", { latest: upd.latest }) });
   } catch (e) {
+    if (run !== updRun) return;
     if (e && e.code === "PAUSED") { setUpd({ phase: "paused" }); return; }
     setUpd({ phase: "paused", error: t("The download stopped. Resume picks up where it was.") });
     return;
   }
+  if (run !== updRun) return;
   if (!apk) {
+    keepUpd(null);
     setUpd({ phase: "available" });
     C.platform.openOutside(upd.url || (upd.tag ? C.platform.releaseUrl(upd.tag) : C.platform.apkUrl()));
     return;
   }
+  keepUpd(true);
   setUpd({ phase: "ready", apk, error: "", pct: 100 });
   // Android won't open the installer over another app: it opens when
   // Waypage is back.
@@ -502,6 +541,31 @@ async function startUpdate() {
 }
 function pauseUpdate() {
   if (upd.phase === "downloading") C.platform.pauseUpdate();
+}
+// Stops it at once, even one that is getting nothing, and deletes what
+// came. An update is on offer again; after a test build or Back to the
+// release, the update check has the state it had before.
+function cancelUpdate() {
+  if (!["downloading", "paused"].includes(upd.phase)) return;
+  updRun++;
+  C.platform.cancelUpdate(upd.key || upd.latest);
+  keepUpd(null);
+  const cleared = { pct: 0, bytes: 0, total: 0, apk: null, error: "" };
+  if (!borrowed()) { setUpd({ ...cleared, phase: "available" }); return; }
+  setUpd({ ...cleared, ...(updBefore || { phase: "idle", latest: null, notes: "", tag: null, key: null, url: null }) });
+  updBefore = null;
+  if (upd.phase === "idle") checkForNewerApp();
+}
+// Whether `upd` is lent to something picked on Test builds: a test build,
+// or a release that isn't newer than this (Back to the release).
+let updBefore = null;
+const borrowed = () => !!upd.latest && upd.tag !== "unreleased" && (!!upd.tag || !isNewerVersion(upd.latest, APP_VERSION));
+function borrowUpd(change) {
+  if (upd.phase === "downloading") { toast(t("Another build is already downloading."), t("Downloads"), () => openDownloads()); return false; }
+  if (!borrowed()) updBefore = { ...upd, phase: upd.phase === "checking" ? "idle" : upd.phase };
+  Object.assign(upd, { phase: "available", url: null, notes: "", apk: null, error: "", pct: 0, bytes: 0, total: 0 }, change);
+  startUpdate();
+  return true;
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || !installWhenBack) return;
@@ -650,7 +714,19 @@ const pv = { phase: "idle", list: [], stable: null, error: "", web: null };
 // In the browser (1.49.0) a preview is opened, not installed: sw.js
 // serves the picked commit's files while the cache "waypage-preview"
 // holds it. The release lookups are keel's (src/keel/releases.js).
-const appReleases = window.Keel.releases.create({ name: "Waypage", fetchText: C.platform.fetchText,
+// keel's list leaves the APK's size out, so it's read here as the same
+// answer goes by.
+const apkSizes = new Map();
+async function releasesText(url, opts) {
+  const res = await C.platform.fetchText(url, opts);
+  if (res.status === 200 && url.includes("/releases?")) {
+    try {
+      for (const r of JSON.parse(res.text)) for (const a of r.assets || []) if (a.name === "Waypage.apk") apkSizes.set(r.tag_name, a.size);
+    } catch (e) { /* the list says so itself */ }
+  }
+  return res;
+}
+const appReleases = window.Keel.releases.create({ name: "Waypage", fetchText: releasesText,
   repo: () => (C.platform.native ? (C.platform.build && C.platform.build.repo) || null : null) });
 const webPreviews = () => !C.platform.native && appReleases.webReady;
 const previewName = (p) => p.title || (p.pr ? "#" + p.pr : p.branch || "preview");
@@ -680,14 +756,19 @@ async function loadPreviews() {
   paintPreviews();
 }
 function paintPreviews() {
+  paintTestFoot();
   if (state.section === "previews" && $("previewsSection")) $("previewsSection").replaceWith(previewsSection());
 }
 // A preview (or the release, from Back to the release) being downloaded
 // shows it on its row as About's version row does (1.50.0, Daniel's ask):
 // the percent, Paused, Install, and a tap goes on with it.
 const fetching = (tag) => ["downloading", "paused", "ready"].includes(upd.phase) && (upd.tag || null) === tag;
-const fetchNote = () => upd.error || { downloading: t("Downloading · {pct}%", { pct: upd.pct }), paused: t("Paused at {pct}%", { pct: upd.pct }), ready: t("Downloaded, ready to install") }[upd.phase];
-const fetchBtn = () => (upd.phase === "downloading" ? upd.pct + "%" : upd.phase === "ready" ? t("Install") : t("Resume"));
+// "21 of 49 MB": the unit once, when both have the same.
+function fetchedOf() {
+  const done = formatSize(upd.bytes), total = formatSize(upd.total), unit = total.split(" ")[1];
+  return t("{done} of {total}", { done: done.split(" ")[1] === unit ? done.split(" ")[0] : done, total });
+}
+const fetchNote = () => upd.error || { downloading: t("Downloading · {pct}%", { pct: upd.pct }) + (upd.total > 0 ? " · " + fetchedOf() : ""), paused: t("Paused at {pct}%", { pct: upd.pct }), ready: t("Downloaded, ready to install") }[upd.phase];
 // The same download and installer as an update, under the preview's own
 // name; on iPhone the pre-release's page opens, as the updater's does.
 async function openWebPreview(p) {
@@ -696,20 +777,138 @@ async function openWebPreview(p) {
 function installPreview(p) {
   if (!C.platform.native) { if (p.sha) openWebPreview(p); return; }
   if (!p.apk && !C.platform.ios) { C.platform.openOutside(C.platform.releaseUrl(p.tag)); return; }
-  Object.assign(upd, { phase: "available", latest: t("test build of {branch}", { branch: p.branch }), tag: p.tag, key: p.tag + "-" + p.sha.slice(0, 7), url: null, notes: "", apk: null, error: "" });
-  startUpdate();
+  borrowUpd({ latest: t("test build of {branch}", { branch: p.branch }), tag: p.tag, key: testKey(p) });
 }
 function backToRelease() {
   if (!C.platform.native) { appReleases.back(); return; }
   if (!pv.stable) return;
-  Object.assign(upd, { phase: "available", latest: pv.stable, tag: null, key: null, notes: "", apk: null, error: "" });
-  startUpdate();
+  borrowUpd({ latest: pv.stable, tag: null, key: null });
+}
+const testKey = (p) => p.tag + "-" + p.sha.slice(0, 7);
+// Where test build `p` is: installed (or open in this browser), being
+// fetched, or fetched earlier and ready.
+function testState(p) {
+  const sha = C.platform.native ? C.platform.build && C.platform.build.sha : pv.web && pv.web.sha;
+  if (sha && p.sha.slice(0, 7) === String(sha).slice(0, 7)) return "installed";
+  if (C.platform.native && fetching(p.tag) && upd.key === testKey(p)) return upd.phase;
+  return updKept && updKept.ready && updKept.key === testKey(p) ? "ready" : "";
+}
+const testStart = (p) => (fetching(p.tag) && upd.key === testKey(p) ? startUpdate() : installPreview(p));
+const testVerb = (st) => (st === "paused" ? t("Resume") : !C.platform.native ? t("Open") : C.platform.ios ? t("Get it") : t("Install"));
+// The build's name and the arrow open its sheet; the button installs it.
+// While it downloads the button is an X.
+function testRow(p) {
+  const st = testState(p);
+  const higher = C.platform.native && !!pv.stable && !!p.version && isNewerVersion(p.version, pv.stable);
+  const size = C.platform.android && apkSizes.get(p.tag);
+  const note = st === "installed" ? [C.platform.native ? t("Installed") : t("Open now"), "ok"]
+    : st === "ready" ? [t("Downloaded, ready to install"), "ok"]
+      : st ? [fetchNote(), upd.error ? "warn" : "accent"]
+        : [[p.at ? whenText(p.at) : p.branch, p.pr ? "#" + p.pr : "", size ? formatSize(size) : ""].filter(Boolean).join(" · "), ""];
+  const open = () => openMenu("testBuild", p);
+  const icon = (label, svg, onclick) => { const b = el("button", { class: "row-x", type: "button", "aria-label": label, onclick }); b.innerHTML = svg; return b; };
+  return el("div", { class: "row update-row test-row" },
+    el("button", { class: "update-text", type: "button", onclick: open },
+      st === "downloading" ? el("span", { class: "spinner", "aria-hidden": "true" }) : null,
+      el("span", { class: "choice-text" },
+        el("span", { class: "row-label", dir: "auto" }, p.title),
+        el("span", { class: "choice-note " + note[1], ...(st === "downloading" ? { "data-test-progress": "" } : {}) }, note[0]),
+        higher ? el("span", { class: "choice-note warn" }, t("Needs an uninstall to go back")) : null)),
+    st === "installed" ? null
+      : st === "downloading" ? icon(t("Cancel the download"), TEST_X, cancelUpdate)
+        : el("button", { class: "btn-small", type: "button", onclick: () => testStart(p) }, testVerb(st)),
+    icon(t("About {x}", { x: p.title }), TEST_GO, open));
+}
+const TEST_X = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const TEST_GO = '<svg class="test-go" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+// The percent alone: the rows aren't drawn again many times a second,
+// which would take the X away from under a finger.
+function paintTestProgress() {
+  for (const n of document.querySelectorAll("[data-test-progress]")) n.textContent = fetchNote();
+}
+
+// A test build's sheet: its version, what to test, with a box to tick for
+// each expected result, and its download at the bottom. What to test is
+// read from the pull request's description when the sheet opens
+// (testnotes.js), so editing that is enough, with no new build.
+const testBodies = new Map();
+async function testNotesFor(p) {
+  const had = testBodies.get(p.pr);
+  if (had && Date.now() - had.at < 6e4) return had.notes;
+  if (!/^\d+$/.test(p.pr)) return C.testNotes.parse("");
+  try {
+    const res = await C.platform.fetchText("https://api.github.com/repos/" + appReleases.repo() + "/pulls/" + p.pr, { headers: { Accept: "application/vnd.github+json" } });
+    if (res.status !== 200) throw new Error("HTTP " + res.status);
+    const notes = C.testNotes.parse(JSON.parse(res.text).body);
+    testBodies.set(p.pr, { at: Date.now(), notes });
+    return notes;
+  } catch (e) {
+    if (had) return had.notes;
+    throw e;
+  }
+}
+// The boxes ticked, on this device only, by build and commit: testing
+// leaves the app and installs the build halfway, and a push makes a build
+// to check anew. Ticks of builds no longer listed go.
+const TICKS_KEY = "waypage.testTicks";
+const tickAt = (p) => p.tag + "@" + p.sha;
+const testTicks = (p) => { const l = (load(TICKS_KEY, null) || {})[tickAt(p)]; return Array.isArray(l) ? l : []; };
+function setTick(p, id, on) {
+  const all = load(TICKS_KEY, null) || {}, listed = new Set([p, ...pv.list].map(tickAt));
+  const mine = testTicks(p).filter((x) => x !== id);
+  if (on) mine.push(id);
+  store(TICKS_KEY, { ...Object.fromEntries(Object.entries(all).filter(([k]) => listed.has(k))), [tickAt(p)]: mine });
+}
+const boldText = (s) => s.split("**").map((x, i, all) => (i % 2 && i + 1 < all.length ? el("strong", null, x) : x)).filter(Boolean);
+function testSteps(p, notes) {
+  const ticked = testTicks(p);
+  return el("ol", { class: "test-steps", dir: "auto" }, ...notes.steps.map((s, i) => el("li", { class: "test-step" },
+    el("span", { class: "test-num", "aria-hidden": "true" }, String(i + 1)),
+    el("div", null,
+      el("h3", null, s.title),
+      s.actions.length ? el("ul", { class: "test-do" }, ...s.actions.map((a) => el("li", null, ...boldText(a)))) : null,
+      ...s.expected.map((x) => {
+        const id = s.title + "\n" + x;
+        const input = el("input", { type: "checkbox", onchange: () => setTick(p, id, input.checked) });
+        input.checked = ticked.includes(id);
+        return el("label", { class: "test-check" }, input, el("span", { class: "test-box", "aria-hidden": "true" }, svgIcon("check", 16)), el("span", null, ...boldText(x)));
+      })))));
+}
+function testSheet(p) {
+  const what = el("div", { class: "test-what" });
+  const say = (s, ...more) => fill(what, el("p", { class: "footnote", role: "status" }, s), ...more);
+  const read = () => {
+    say(t("Looking for what to test…"));
+    testNotesFor(p).then((n) => {
+      if (!n.text) return say(t("The pull request doesn't say what to test."));
+      fill(what, el("h3", { class: "overline" }, n.listed ? t("What to test") : t("What it changes")),
+        n.listed ? null : el("p", { class: "footnote" }, t("The pull request doesn't say what to test.")),
+        n.intro ? el("p", { class: "test-intro", dir: "auto" }, n.intro) : null,
+        n.steps.length ? testSteps(p, n) : el("p", { class: "test-text", dir: "auto" }, n.text));
+    }, () => say(t("Couldn't load what to test. Try again when you're online."), el("button", { class: "btn-quiet", type: "button", onclick: read }, t("Try again"))));
+  };
+  read();
+  return el("div", { class: "page-controls test-sheet" },
+    el("div", { class: "menu-head" }, el("h2", { class: "menu-title", dir: "auto" }, p.title),
+      el("p", { class: "meta" }, [p.version ? t("Version {version}", { version: p.version }) : "", p.at ? whenText(p.at) : "", p.pr ? "#" + p.pr : ""].filter(Boolean).join(" · "))),
+    what, testFoot(p));
+}
+function testFoot(p) {
+  const st = testState(p);
+  const go = (label, act, cls = "btn-quiet") => el("button", { class: cls, type: "button", onclick: act }, label);
+  return el("div", { class: "test-foot" }, ...(st === "installed" ? [el("p", { class: "test-here" }, C.platform.native ? t("Installed") : t("Open now"))]
+    : st === "downloading" || st === "paused" ? [
+      el("p", { class: "choice-note " + (upd.error ? "warn" : "accent"), ...(st === "downloading" ? { "data-test-progress": "" } : {}) }, fetchNote()),
+      st === "paused" ? go(testVerb(st), startUpdate, "btn-primary") : go(t("Pause"), pauseUpdate), go(t("Cancel"), cancelUpdate, "btn-quiet danger")]
+      : [go(testVerb(st), () => testStart(p), "btn-primary")]));
+}
+function paintTestFoot() {
+  const foot = state.menu && state.menu.kind === "testBuild" && $("menuBody").querySelector(".test-foot");
+  if (foot) foot.replaceWith(testFoot(state.menu.page));
 }
 function previewsSection() {
   const web = !C.platform.native;
   const here = web ? pv.web : C.platform.previewBranch;
-  const sha = web ? pv.web && pv.web.sha : C.platform.build && C.platform.build.sha;
-  const mine = sha ? String(sha).slice(0, 7) : null;
   const rows = [];
   if (!pv.checkedAt && (pv.phase === "idle" || pv.phase === "loading")) {
     rows.push(el("div", { class: "row update-row" }, el("span", { class: "spinner", "aria-hidden": "true" }), el("span", { class: "row-label" }, t("Looking for builds…"))));
@@ -719,22 +918,7 @@ function previewsSection() {
   } else if (!pv.list.length) {
     rows.push(el("div", { class: "row" }, el("span", { class: "row-label" }, t("No branch has a build right now"))));
   } else {
-    for (const p of pv.list) {
-      const installed = !!mine && p.sha.slice(0, 7) === mine;
-      const higher = !web && !!pv.stable && !!p.version && isNewerVersion(p.version, pv.stable);
-      const note = p.branch + (p.at ? " · " + whenText(p.at) : "") + (p.pr ? " · #" + p.pr : "");
-      const going = !web && fetching(p.tag);
-      const row = el("button", { class: "row update-row" + (going ? " out" : ""), type: "button", onclick: () => (going ? startUpdate() : installPreview(p)) },
-        going && upd.phase === "downloading" ? el("span", { class: "spinner", "aria-hidden": "true" }) : null,
-        el("span", { class: "choice-text" },
-          el("span", { class: "row-label" }, p.title),
-          going ? el("span", { class: "choice-note " + (upd.error ? "warn" : "accent"), role: "status" }, fetchNote()) : el("span", { class: "choice-note" }, note),
-          higher ? el("span", { class: "choice-note warn" }, t("Needs an uninstall to go back")) : null),
-        installed ? el("span", { class: "row-value" }, web ? t("Open now") : t("Installed"))
-          : el("span", { class: "btn-small", "aria-hidden": "true" }, going ? fetchBtn() : web ? t("Open") : C.platform.ios ? t("Get it") : t("Install")));
-      row.disabled = installed;
-      rows.push(row);
-    }
+    for (const p of pv.list) rows.push(testRow(p));
   }
   if (here && web) {
     rows.push(el("button", { class: "row", type: "button", onclick: backToRelease },
@@ -747,10 +931,10 @@ function previewsSection() {
       going && upd.phase === "downloading" ? el("span", { class: "spinner", "aria-hidden": "true" }) : null,
       el("span", { class: "choice-text" },
         el("span", { class: "row-label accent" }, t("Back to the release")),
-        going ? el("span", { class: "choice-note " + (upd.error ? "warn" : "accent"), role: "status" }, fetchNote())
+        going ? el("span", { class: "choice-note " + (upd.error ? "warn" : "accent"), ...(upd.phase === "downloading" ? { "data-test-progress": "" } : {}) }, fetchNote())
           : el("span", { class: "choice-note" + (stuck ? " warn" : "") }, stuck ? t("Uninstall Waypage first: this test build's {APP_VERSION} is above {stable}", { APP_VERSION: APP_VERSION, stable: pv.stable })
           : pv.stable ? t("Waypage {stable} installs over this test build", { stable: pv.stable }) : t("No release found"))),
-      going ? el("span", { class: "btn-small", "aria-hidden": "true" }, fetchBtn()) : null);
+      going && upd.phase !== "downloading" ? el("span", { class: "btn-small", "aria-hidden": "true" }, upd.phase === "ready" ? t("Install") : t("Resume")) : null);
     back.disabled = stuck || !pv.stable;
     rows.push(back);
   }

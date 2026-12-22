@@ -216,6 +216,12 @@ picture viewer's fallback only, never for a menu, bar or dialog.
 
 ## 5. Components
 
+- **Test build row and sheet (2026-12):** the name and an arrow open the
+  sheet, one button acts (Install, Resume, or an X while it downloads).
+  The line under the name says the state: `--accent` downloading, `--ok`
+  ready or installed, `--warn` stopped. The sheet has numbered steps, what
+  to do in `--muted`, a 44 px box line per expected result (`--ok` once
+  ticked) and its buttons in a foot that stays in view.
 - **Library (Now, 0.27.7):** a bar that stays while the list scrolls
   under it: the title, then Search (a magnifier, which opens the field
   under the bar and focuses it; `--line` behind it while open, 0.27.10),

@@ -214,6 +214,23 @@ a test build (Settings › About › Test builds, with the label
 the same version code. The release PR is the one that bumps
 `APP_VERSION`, with `node tools/release.js`.
 
+**Say what to test.** A pull request with a test build has a section
+"What to test" in its description. The app shows it on the build's
+sheet, with a checkbox for each expected result:
+
+```markdown
+## What to test
+Install this build first.
+
+1. **Cancel a download**
+   - Tap a build to download it, then its X
+   - [ ] It stops, and Install starts it again
+```
+
+Steps are numbered, what to do is a bullet, what should happen is a
+`- [ ]`. Nothing else goes between or after the steps, or the section
+shows as plain text.
+
 **"Add to TODO" means plan it, not build it.** It goes on the to-do list
 with enough detail for someone else to pick it up.
 

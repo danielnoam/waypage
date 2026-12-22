@@ -1653,6 +1653,33 @@ html { -webkit-tap-highlight-color: transparent; }
 /* A newer version out: the version (What's new) and Update are two buttons. */
 .update-text { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 span.update-text { cursor: default; }
+/* A test build: its name opens its sheet, then Install or X, then an arrow. */
+.test-row { gap: var(--s-2); padding-inline-end: var(--s-1); cursor: default; }
+.test-row .row-x { flex-shrink: 0; margin: 0; cursor: pointer; }
+/* An English name in a Hebrew list keeps to the list's side. */
+[dir="rtl"] :is(.test-row .row-label, .test-sheet .menu-title) { text-align: right; }
+.choice-note.ok { color: var(--ok); }
+[dir="rtl"] .test-go { transform: scaleX(-1); }
+.test-what { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-3); }
+.test-what > * { margin: 0; }
+.test-intro { padding: var(--s-3) var(--s-4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-steps { display: flex; flex-direction: column; gap: var(--s-4); padding: 0; list-style: none; }
+.test-step { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
+.test-num { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-full); background: var(--preview); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; }
+.test-step h3 { margin: 0; font: 600 var(--fs-label)/28px var(--sans); }
+.test-do { margin: 0; padding-inline-start: var(--s-4); list-style: disc; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.test-check { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); cursor: pointer; }
+.test-check input { position: absolute; opacity: 0; }
+.test-box { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 6px; color: var(--surface); }
+.test-box .svg-icon { display: flex; transform: scale(0); transition: transform var(--spring-control-ms, 300ms) var(--spring-control, ease-out); }
+.test-check input:checked + .test-box { background: var(--ok); border-color: var(--ok); }
+.test-check input:checked + .test-box .svg-icon { transform: none; }
+.test-check input:focus-visible + .test-box { outline: 2px solid var(--accent); outline-offset: 2px; }
+.test-foot { position: sticky; bottom: calc(-1 * var(--s-1)); display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) 0 var(--s-1); background: var(--surface); border-top: 1px solid var(--line); }
+.test-foot > * { flex: 1; min-width: 0; margin: 0; }
+.test-foot > p { flex: 1 0 100%; text-align: center; }
+.test-here { color: var(--ok); font-weight: 500; }
 .row:disabled { cursor: default; }
 .row:disabled .row-label, .row:disabled .choice-label { color: var(--muted); }
 .warn { color: var(--warn); }

@@ -19,6 +19,9 @@ not a release and the updater never offers it.
    - With `gh`: `gh pr create --draft --fill --label test-android`.
    - In a Claude cloud session: `create_pull_request` with `draft: true`,
      then `issue_write` to add the label (a PR is an issue for labels).
+   The description has a "## What to test" section in CONTRIBUTING.md's
+   format ("Say what to test"): the build's sheet in the app shows it
+   with checkboxes. Editing it later needs no new build.
    Already open and not a draft: make it a draft first, or it may merge
    before anyone tries it.
 3. **Wait for it** (about 10 to 15 minutes for the APK): `node tools/status.js`
