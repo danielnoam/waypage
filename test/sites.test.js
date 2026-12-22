@@ -19,7 +19,8 @@ if (!pw) {
   process.exit(0);
 }
 
-const PORT = 5800 + Math.floor(Math.random() * 500);
+// fetch and Chromium refuse some ports (5060, 6000, 6566, 6665 to 6669...): keep them out of the range.
+const PORT = 7600 + Math.floor(Math.random() * 500);
 const ROOT = "http://localhost:" + PORT + "/";
 const FIX = path.join(__dirname, "fixtures", "sites");
 const fixture = (name) => fs.readFileSync(path.join(FIX, name), "utf8");

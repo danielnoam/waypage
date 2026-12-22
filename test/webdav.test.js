@@ -17,7 +17,8 @@ function playwright() {
   return null;
 }
 
-const PORT = 5700 + Math.floor(Math.random() * 400);
+// fetch and Chromium refuse some ports (5060, 6000, 6566, 6665 to 6669...): keep them out of the range.
+const PORT = 8100 + Math.floor(Math.random() * 400);
 const ROOT = "http://localhost:" + PORT + "/";
 const BASE = "https://cloud.example.test/remote.php/dav/files/daniel/Books/";
 
