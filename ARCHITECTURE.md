@@ -1785,6 +1785,10 @@ area.
 - **`position: fixed` inside a sheet** counts from the sheet, not the
   screen, because `.sheet` has `will-change: transform`; `dropdown()`'s
   `fit` measures and corrects for it.
+- **`innerHeight` includes the phone's own bars:** on Android the app draws
+  behind the status and navigation bars, so a menu placed by it can end
+  under them, where a tap never lands. Take `safeInsets()` (app.js) off
+  first.
 - **Kokoro's model is freed only on its own thread** (`Kokoro.freeLater`):
   freeing it while a piece was being made crashed the app.
 - **Narrate's "thinking"** comes from `onAudioAvailable`, not `onStart`:
