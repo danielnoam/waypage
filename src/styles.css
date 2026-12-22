@@ -1859,7 +1859,46 @@ span.update-text { cursor: default; }
 .folder-n { min-width: 1.5em; color: var(--muted); font: 500 var(--fs-meta)/var(--lh-meta) var(--sans); font-variant-numeric: tabular-nums; text-align: end; }
 .folder-row[aria-current] .folder-n { color: var(--accent); }
 .folder-row .choice-note { font-weight: 400; }
-.contents-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.contents-row:focus-visible, .outline-go:focus-visible, .outline-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* A PDF's outline (Unreleased): chapters that fold, with their pages. */
+.outline ol { margin: 0; padding: 0; list-style: none; }
+.outline ol[hidden] { display: none; }
+.outline-list li + li, .outline-list li > ol { border-top: 1px solid var(--line); }
+.outline-row { display: flex; align-items: stretch; }
+.outline-go {
+  flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: var(--s-3);
+  padding: var(--s-2) 0; padding-inline: calc(var(--s-4) * (var(--level, 0) + 1)) var(--tap);
+  border: 0; background: transparent; color: var(--ink); text-align: start; cursor: pointer;
+  font: 500 var(--fs-label)/var(--lh-label) var(--sans);
+}
+.outline-go:not(:last-child) { padding-inline-end: 0; }
+.outline-go:active { background: var(--press); }
+.outline-row.sub .outline-go { font-weight: 400; }
+.outline-title { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+:root[dir="rtl"] .outline-title { text-align: right; }
+.outline-title b { font-weight: 700; color: var(--accent); }
+.outline-name, .outline-in { display: block; text-align: inherit; }
+.outline-in { color: var(--muted); font: 400 var(--fs-meta)/var(--lh-meta) var(--sans); }
+.outline-page { flex-shrink: 0; color: var(--muted); font: 400 var(--fs-meta)/var(--lh-meta) var(--sans); font-variant-numeric: tabular-nums; }
+.outline-fold { border-radius: 0; }
+.outline-row:has(> [aria-current]) { box-shadow: inset 3px 0 0 var(--accent); }
+:root[dir="rtl"] .outline-row:has(> [aria-current]) { box-shadow: inset -3px 0 0 var(--accent); }
+.outline .outline-go[aria-current] { color: var(--accent); font-weight: 600; }
+.outline-go[aria-current] .outline-page { color: inherit; }
+.outline-list.found .outline-go { padding-inline-end: var(--s-4); }
+.outline > .outline-find { position: sticky; top: 0; z-index: 1; margin: 0; padding-bottom: var(--s-3); background: var(--surface); }
+/* A PDF with no outline: its pages, small. */
+.page-grid { list-style: none; margin: 0; padding: 2px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: var(--s-3); }
+.page-pick {
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-1); width: 100%; padding: 0;
+  border: 0; background: transparent; color: var(--muted); font: 400 var(--fs-meta)/var(--lh-meta) var(--sans); cursor: pointer;
+}
+.page-thumb { display: block; width: 100%; aspect-ratio: 1 / 1.414; border-radius: var(--r-sm); background: var(--preview); box-shadow: 0 0 0 1px var(--line); }
+.page-thumb.in { aspect-ratio: auto; }
+.page-pick[aria-current] { color: var(--accent); font-weight: 600; }
+.page-pick[aria-current] .page-thumb { box-shadow: 0 0 0 2px var(--accent); }
+.page-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-pdf-dark] .page-thumb[src] { filter: url(#pdf-dark); }
 
 /* Highlights (1.7.0): the clip's list, and one with its note. */
 .marks-rows { list-style: none; margin: 0; padding: 0; }
@@ -3148,6 +3187,19 @@ kbd {
   .rail-row.sub { padding-inline-start: var(--s-6); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 400; }
   .rail-row:hover { background: var(--press); }
   .rail-row[aria-current] { background: var(--bar); font-weight: 600; color: var(--ink); }
+  /* A PDF's outline in the rail: no box or lines, less room to a level. */
+  #railFind:empty { display: none; }
+  #railFind .search { margin: 0 0 var(--s-2); }
+  .rail-list .outline-list { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .rail-list .outline-list li, .rail-list .outline-list li > ol { border: 0; }
+  .rail-list .outline-row { border-radius: var(--r-md); margin-bottom: 2px; }
+  .rail-list .outline-go { min-height: 40px; gap: var(--s-2); padding-inline: calc(var(--s-3) * (var(--level, 0) + 1)) var(--s-6); border-radius: var(--r-md); }
+  .rail-list .outline-go:not(:last-child) { padding-inline-end: 0; }
+  .rail-list .outline-list.found .outline-go { padding-inline-end: var(--s-2); }
+  .rail-list .outline-fold { width: var(--s-6); border-radius: var(--r-md); }
+  .rail-list .outline-row:hover { background: var(--press); }
+  .rail-list .outline-row:has(> [aria-current]) { background: var(--bar); box-shadow: none; }
+  .rail-list .outline-go[aria-current] { color: var(--ink); }
   .paged .rail-list { padding-top: var(--s-1); }
   .rail-page {
     display: flex; flex-direction: column; align-items: center; gap: var(--s-1); width: 100%; padding: var(--s-2) 0;

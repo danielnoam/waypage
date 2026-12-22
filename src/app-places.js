@@ -1576,12 +1576,9 @@ function moveFocus(d) {
   return true;
 }
 function jumpSection(d) {
-  const list = C.reader.headings();
+  const list = C.reader.contents();
   if (!list.length) return;
-  const now = C.reader.section();
-  let at = -1;
-  list.forEach((h, i) => { if (h.text === now) at = i; });
-  C.reader.jumpTo(Math.max(0, Math.min(list.length - 1, at + d)));
+  C.reader.toContents(Math.max(0, Math.min(list.length - 1, C.reader.contentsNow() + d)));
 }
 
 let gAt = 0;

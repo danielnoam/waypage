@@ -118,6 +118,7 @@ Each section below shows the computer (left) and the phone (right).
 
 - Scroll or Pages, with two pages side by side on wide screens.
 - Your place is kept as the paragraph on the middle line, and synced.
+- A PDF's Contents is its whole outline: chapters that fold, page numbers, a search in long ones, and a tap lands on the heading. A PDF with no outline shows its pages, small.
 - The section being read in the top bar opens Contents; minutes left and percent along the bottom. Tap the text to hide the bars.
 - Minutes left by your own reading pace, for the chapter or the whole clip.
 - Picture viewer with zoom and swipe; footnotes in a sheet; Find in this clip.

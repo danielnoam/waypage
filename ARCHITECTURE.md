@@ -497,6 +497,22 @@ numbered 0001… and a ComicInfo.xml (title, series, number, manga
 direction) that `fromCbz` reads back. CBR isn't offered: RAR can't be
 written freely.
 
+A PDF's outline (its bookmarks) is kept in two places. When the PDF is
+added, `files.js` marks blocks or page slots with `data-toc` (one an
+element, three levels): the progress line's ticks and "min left in
+chapter" read those (`reader.headings`, `parts`), and so does Contents for
+a PDF kept as text. When its printed pages open, the whole outline is
+asked of the file again (`files.outline` → `pdf.js outlineOf`: 5,000
+entries, six levels, each with how far down its page it points) and handed
+to `reader.setOutline`; it isn't stored, so PDFs added earlier have it too.
+It waits for the first page to be drawn, as reading 3,000 entries beside it
+held it up by 1.1 s at 6x. Contents, the rail and J / K go through
+`reader.contents`, `contentsNow` and `toContents`, which use the outline when
+there is one and the headings when not. `contentsNow` goes by place, never by
+name: a book has many entries called "Exercises". `app-reader.js
+outlineView` draws the folding list for both the sheet and the rail. A PDF
+with no outline lists its pages instead (`pagesList`).
+
 A linked PDF's printed pages can be highlighted (1.56.0). As a page is
 drawn, `files.js` asks the sandbox for its words where they sit
 (`pdf.text(n)`, plain strings and fractions of the page) and

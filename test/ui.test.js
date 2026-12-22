@@ -132,6 +132,60 @@ function pdfBytes() {
   return Buffer.from(out, "latin1");
 }
 
+// A PDF of `pages` pages with a nested outline: [title, page, y from the
+// page's top (0 to 1, null for none), entries under it].
+function outlinePdf(pages, outline) {
+  const objs = [];
+  const add = (s) => { objs.push(s); return objs.length; };
+  add("<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>");
+  add(""); add("");
+  const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const at = [], all = [];
+  const walk = (list) => list.forEach((e) => { all.push(e); walk(e[3] || []); });
+  walk(outline);
+  for (let n = 1; n <= pages; n++) {
+    // Each entry's own heading, with a line under it.
+    const text = "BT /F1 11 Tf 40 20 Td (Words of page " + n + " to read by the lamp.) Tj ET"
+      + all.filter((e) => e[1] === n).map((e) => " BT /F1 20 Tf 40 " + (400 * (1 - (e[2] || 0.1)) - 18) + " Td (" + e[0] + ") Tj /F1 11 Tf 0 -30 Td (A line of words under this heading, to read by the lamp.) Tj ET").join("");
+    const body = add("<< /Length " + text.length + " >>\nstream\n" + text + "\nendstream");
+    at.push(add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents " + body + " 0 R /Resources << /Font << /F1 " + font + " 0 R >> >> >>"));
+  }
+  objs[1] = "<< /Type /Pages /Kids [" + at.map((n) => n + " 0 R").join(" ") + "] /Count " + pages + " >>";
+  const level = (list, up) => {
+    const ids = list.map(() => add(""));
+    list.forEach(([title, page, y, kids], i) => {
+      const under = kids && kids.length ? level(kids, ids[i]) : null;
+      objs[ids[i] - 1] = "<< /Title (" + title + ") /Parent " + up + " 0 R /Dest [" + (at[page - 1] || 9999) + " 0 R /XYZ 0 " + (y == null ? "null" : 400 * (1 - y)) + " 0]"
+        + (i ? " /Prev " + ids[i - 1] + " 0 R" : "") + (i < ids.length - 1 ? " /Next " + ids[i + 1] + " 0 R" : "")
+        + (under ? " /First " + under[0] + " 0 R /Last " + under[under.length - 1] + " 0 R /Count " + under.length : "") + " >>";
+    });
+    return ids;
+  };
+  const top = outline.length ? level(outline, 3) : null;
+  objs[2] = "<< /Type /Outlines" + (top ? " /First " + top[0] + " 0 R /Last " + top[top.length - 1] + " 0 R /Count " + top.length : "") + " >>";
+  let out = "%PDF-1.4\n";
+  const starts = objs.map((o, i) => { const s = out.length; out += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; return s; });
+  const xref = out.length;
+  out += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + starts.map((s) => String(s).padStart(10, "0") + " 00000 n \n").join("");
+  out += "trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n";
+  return Buffer.from(out, "latin1");
+}
+// Opens a PDF read from where it is, on its printed pages.
+async function openLinkedPdf(q, bytes, name) {
+  await q.evaluate(async ([b64, name]) => {
+    const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name + ".pdf", { type: "application/pdf" });
+    window.Waypage.platform.files.blob = async () => file;
+    const meta = await window.Waypage.files.bring(file, "pdf", { has: () => false, link: "content://docs/" + name + ".pdf" });
+    state.pages.unshift(meta);
+    await window.Waypage.store.writeIndex(state.pages);
+    openPage(meta.id);
+  }, [bytes.toString("base64"), name]);
+  await q.frameLocator("#readerFrame").locator(".co-comic img[data-page]").first().waitFor();
+  await screensStill(q);
+}
+const SEA = [["Preface", 1, 0.1], ["Water", 2, 0.1, [["Tides", 2, 0.4], ["Neaps", 2, 0.7], ["Exercises", 3, 0.5]]],
+  ["Charts", 4, 0.1, [["Bearings", 4, 0.5, [["True north", 5, 0.1, [["Drift", 5, 0.6]]]]], ["Exercises", 6, 0.5]]], ["Nowhere", 99, 0], ["Knots", 7, null]];
+
 // A one-page PDF whose only picture is JPEG 2000 (JPXDecode), red all over:
 // pdf.js decodes it with WebAssembly, which both policies have to allow.
 const JP2_RED = "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAEAAAABAAAwcHAAAAAAAPY29scgEAAAAAABAAAACtanAyY/9P/1EALwAAAAAAEAAAABAAAAAAAAAAAAAAABAAAAAQAAAAAAAAAAAAAwcBAQcBAQcBAf9SAAwAAAABAAQEBAAB/1wAEEBASEhQSEhQSEhQSEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAAAKQAB/5PPtAgDM8+0CAifz7QICJ+AgICAgICAgICAgID/2Q==";
@@ -4910,10 +4964,109 @@ c("bk1", { at: 0.01 })]);
         return { outline, marks };
       }, bytes);
       assert.deepStrictEqual(got, {
-        outline: [{ title: "Part One", page: 1, depth: 1 }, { title: "Part Two", page: 3, depth: 1 }],
+        outline: [{ title: "Part One", page: 1, depth: 1, y: 0 }, { title: "Part Two", page: 3, depth: 1, y: 0 }],
         marks: ["Part One@1", "Part Two@3"],
       }, JSON.stringify(got));
       // pdf.js's sandboxed frame asks for a service worker it can't have.
+      const errors = q.errors.filter((e) => !/serviceWorker/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a PDF's Contents has its whole outline: every entry on a page, each level, folded but for the one read, and a tap lands on the heading (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await openLinkedPdf(q, outlinePdf(12, SEA), "sea");
+      await until(q, () => !!C.reader.outline());
+      const got = await q.evaluate(() => C.reader.outline().map((o) => [o.text, o.page, o.depth, Math.round(o.y * 10) / 10]));
+      // The one whose page isn't there is left out; the rest are all kept.
+      assert.deepStrictEqual(got, [["Preface", 1, 1, 0.1], ["Water", 2, 1, 0.1], ["Tides", 2, 2, 0.4], ["Neaps", 2, 2, 0.7], ["Exercises", 3, 2, 0.5],
+        ["Charts", 4, 1, 0.1], ["Bearings", 4, 2, 0.5], ["True north", 5, 3, 0.1], ["Drift", 5, 4, 0.6], ["Exercises", 6, 2, 0.5], ["Knots", 7, 1, 0]]);
+      const shown = () => q.evaluate(() => [...document.querySelectorAll("#readingBody .outline-go")].filter((b) => b.offsetParent).map((b) => b.querySelector(".outline-title").textContent));
+      await q.evaluate(() => openSheet("contents"));
+      assert.deepStrictEqual(await shown(), ["Preface", "Water", "Charts", "Knots"]);
+      assert.strictEqual(await q.locator("#readingBody .outline-find").count(), 0, "a short outline has no search");
+      await q.locator("#readingBody").getByRole("button", { name: "Sections of Water" }).click();
+      assert.deepStrictEqual(await shown(), ["Preface", "Water", "Tides", "Neaps", "Exercises", "Charts", "Knots"]);
+      // The second of two on one page, landing on it and not the page's top.
+      await q.locator("#readingBody .outline-go", { hasText: "Neaps" }).click();
+      await until(q, () => document.getElementById("readingSheet").hidden);
+      const land = await q.evaluate(() => { const d = C.reader.frameDoc, r = d.querySelector("img[data-page='2']").getBoundingClientRect(); return { y: r.top + r.height * 0.7, now: C.reader.section(), bar: document.querySelector(".reader-bar").offsetHeight }; });
+      assert.ok(Math.abs(land.y - land.bar - 8) < 12, "lands under the bar: " + JSON.stringify(land));
+      assert.strictEqual(land.now, "Neaps");
+      assert.ok(await q.evaluate(() => !document.getElementById("jumpBack").hidden), "Back to where you were is offered");
+      // Of two called Exercises, the one read is marked, in its open chapter.
+      await q.evaluate(() => C.reader.toContents(4));
+      await q.evaluate(() => openSheet("contents"));
+      assert.strictEqual(await q.evaluate(() => [...document.querySelectorAll("#readingBody .outline-go")].filter((b) => b.offsetParent).findIndex((b) => b.hasAttribute("aria-current"))), 4);
+      // Its chapter folded, the chapter is marked instead.
+      await q.locator("#readingBody").getByRole("button", { name: "Sections of Water" }).click();
+      assert.strictEqual(await q.locator("#readingBody .outline-go[aria-current] .outline-title").innerText(), "Water");
+      await q.evaluate(() => history.back());
+      await until(q, () => document.getElementById("readingSheet").hidden);
+      // One screen a page, and near the end, where it can't come to the top.
+      await q.evaluate(() => setReading({ layout: "pages" }));
+      await until(q, () => C.reader.paged && !!C.reader.outline());
+      for (const [i, name] of [[2, "Tides"], [3, "Neaps"], [10, "Knots"]]) {
+        assert.strictEqual(await q.evaluate((i) => { C.reader.toContents(i); return C.reader.section(); }, i), name);
+      }
+      const errors = q.errors.filter((e) => !/serviceWorker/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a long outline has a search that names each one's chapter, in Hebrew too, and the rail beside the text has the same list (Unreleased)", async () => {
+      const long = Array.from({ length: 8 }, (_, i) => ["Chapter " + (i + 1), i + 1, 0.1, [["Section " + (i + 1), i + 1, 0.4], ["Exercises", i + 1, 0.7]]]);
+      for (const [width, lang] of [[320, "he"], [1280, "en"]]) {
+        const q = await page(browser, width);
+        if (lang === "he") { await q.evaluate(() => localStorage.setItem("waypage.lang", "he")); await q.reload(); await q.waitForSelector("#saveUrl"); }
+        await openLinkedPdf(q, outlinePdf(10, long), "long");
+        await until(q, () => !!C.reader.outline());
+        if (width === 320) await q.evaluate(() => openSheet("contents"));
+        const root = q.locator(width === 320 ? "#readingBody" : "#readerRail");
+        await root.locator("input[type=search]").fill("exer");
+        const hits = await root.locator(".found li").allInnerTexts();
+        assert.strictEqual(hits.length, 8);
+        assert.ok(/Exercises/.test(hits[4]) && /Chapter 5/.test(hits[4]), hits[4]);
+        await root.locator("input[type=search]").fill("zzz");
+        assert.strictEqual(await root.locator(".found").count(), 0);
+        await root.locator("input[type=search]").fill("SECTION 6");
+        await root.locator("input[type=search]").press("Enter");
+        await until(q, () => C.reader.section() === "Section 6");
+        assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing runs off the side");
+        if (width === 1280) {
+          await root.locator(".search-clear").click();
+          assert.strictEqual(await root.locator(".outline-go[aria-current] .outline-title").innerText(), "Section 6");
+          // The chapter read is the one open, and folds once it's left.
+          const open = () => q.evaluate(() => [...document.querySelectorAll("#railList .outline-fold[aria-expanded=true]")].map((b) => b.getAttribute("aria-label")));
+          assert.deepStrictEqual(await open(), ["Sections of Chapter 6"]);
+          await root.getByRole("button", { name: "Sections of Chapter 1" }).click();
+          await q.evaluate(() => C.reader.toContents(7));
+          await until(q, () => document.querySelector("#railList .outline-go[aria-current] .outline-title").textContent === "Section 3");
+          assert.deepStrictEqual(await open(), ["Sections of Chapter 1", "Sections of Chapter 3"], "one opened by hand stays");
+        }
+        const errors = q.errors.filter((e) => !/serviceWorker/.test(e));
+        assert.deepStrictEqual(errors, [], errors.join(" | "));
+        await q.context().close();
+      }
+    });
+
+    await test("a PDF with no outline has its pages under Contents on a phone; kept as text, one page's headings each keep a place (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await openLinkedPdf(q, outlinePdf(9, []), "plain");
+      await until(q, () => !document.getElementById("readerContents").hidden);
+      assert.strictEqual(await q.locator("#readerContents").getAttribute("aria-label"), "Pages");
+      await q.evaluate(() => openSheet("contents"));
+      await until(q, () => document.querySelectorAll("#readingBody .page-thumb.in").length > 2);
+      assert.strictEqual(await q.locator("#readingBody .page-pick").count(), 9);
+      await q.locator("#readingBody .page-pick").nth(4).click();
+      await until(q, () => C.reader.printedNow() === 5);
+      const text = await q.evaluate(async (b64) => {
+        const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "copy.pdf", { type: "application/pdf" });
+        const meta = await C.files.bring(file, "pdf", { has: () => false });
+        const d = new DOMParser().parseFromString(await C.store.readPage(meta.id), "text/html");
+        return [...d.querySelectorAll("[data-toc]")].map((n) => n.getAttribute("data-toc-t") + "@" + n.getAttribute("data-toc"));
+      }, outlinePdf(12, SEA).toString("base64"));
+      assert.deepStrictEqual(text, ["Preface@1", "Water@1", "Tides@2", "Neaps@2", "Exercises@2", "Charts@1", "Bearings@2", "True north@3", "Drift@3", "Exercises@2", "Knots@1"]);
       const errors = q.errors.filter((e) => !/serviceWorker/.test(e));
       assert.deepStrictEqual(errors, [], errors.join(" | "));
       await q.context().close();

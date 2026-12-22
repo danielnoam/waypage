@@ -811,7 +811,7 @@
     const root = out.createElement("div");
     root.className = "co-body";
     // Each page's first element, for the PDF's bookmarks (1.27.2).
-    const at = new Map();
+    const at = new Map(), on = new Map();
     if (got.images && got.sizes) {
       // A scan kept in its file: a slot the size of each page, drawn when
       // it's reached; only the first is drawn now, for the card.
@@ -850,21 +850,29 @@
         if (both) el.setAttribute("dir", b.rtl ? "rtl" : "ltr");
         root.append(el);
         if (!at.has(page)) at.set(page, el);
+        if (!on.has(page)) on.set(page, []);
+        on.get(page).push(el);
       }
       if (!root.textContent.trim()) throw new FileError(t("There's nothing to read in this PDF."));
       // The first page as the card's picture (1.2.1).
       if (got.cover) await pics.cover(got.cover, "image/jpeg");
     }
     const marks = [];
+    const plain = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
     for (const o of got.outline || []) {
       let n = o.page;
       while (n > 1 && !at.has(n)) n--;
-      const el = at.get(n);
+      // As text, its own heading when the page has it, so several on one
+      // page each keep a place; else the block about as far down.
+      const free = n === o.page ? (on.get(n) || []).filter((x) => !marks.some(([m]) => m === x)) : [];
+      const want = plain(o.title);
+      const el = free.find((x) => plain(x.textContent).startsWith(want))
+        || (o.y ? free.find((x) => on.get(n).indexOf(x) >= Math.floor(o.y * on.get(n).length)) : null) || at.get(n);
       if (el && !marks.some(([m]) => m === el)) marks.push([el, o]);
     }
     if (marks.length > 1) {
       for (const [el, o] of marks) {
-        el.setAttribute("data-toc", String(o.depth));
+        el.setAttribute("data-toc", String(Math.min(3, o.depth)));
         el.setAttribute("data-toc-t", o.title);
         el.setAttribute("data-toc-p", String(o.page));
       }
@@ -1127,12 +1135,12 @@
     if (!doc.querySelector("[data-toc]") && !unmarkable.has(meta.id)) {
       const pages = into ? slots : [...doc.querySelectorAll(".co-body > img")];
       const marks = [];
-      for (const o of await pdf.outline().catch(() => [])) {
+      for (const o of await outline(true)) {
         const at = pages[Math.min(o.page, pages.length) - 1];
         if (at && !marks.some(([m]) => m === at)) marks.push([at, o]);
       }
       if (marks.length > 1) {
-        for (const [at, o] of marks) { at.setAttribute("data-toc", String(o.depth)); at.setAttribute("data-toc-t", o.title); }
+        for (const [at, o] of marks) { at.setAttribute("data-toc", String(Math.min(3, o.depth))); at.setAttribute("data-toc-t", o.title); }
       } else unmarkable.add(meta.id);
     }
     pdf.onSizes = () => { if (held === h && h.frame) fixSizes(h); };
@@ -1166,6 +1174,19 @@
       if (flat(items).includes(want)) return n;
     }
     return 0;
+  }
+  // The open PDF's whole outline, read from the file once: [] when it has
+  // none, or when another clip opened meanwhile. `soon` doesn't wait for
+  // the first pages: 3,000 entries read beside them held them up by 1.1 s
+  // at 6x.
+  async function outline(soon) {
+    const h = held;
+    if (!h || !h.pdf) return [];
+    for (let i = 0; !soon && i < 60 && held === h && (h.busy || !h.urls.size); i++) await new Promise((r) => setTimeout(r, 100));
+    if (held !== h) return [];
+    h.outline = h.outline || h.pdf.outline().catch(() => []);
+    const list = await h.outline;
+    return held === h ? list : [];
   }
   // Slots that were given a guessed size take their page's real one.
   function fixSizes(h) {
@@ -1786,5 +1807,5 @@
     return native ? { uri: await file.uri(), name } : { blob: new Blob(parts, { type: CBZ_MIME }), name };
   }
 
-  C.files = { bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
+  C.files = { bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, outline, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
 })();

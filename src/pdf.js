@@ -69,7 +69,8 @@ addEventListener("message", async (e) => {
           })().catch(() => {});
         } else if (job.kind === "outline") {
           if (!held) throw new Error("No PDF open");
-          post({ id: job.id, outline: await outlineOf(held).catch(() => []) });
+          // Not waited for: a long one mustn't hold up the pages' drawing.
+          outlineOf(held).catch(() => []).then((outline) => post({ id: job.id, outline }));
         } else if (job.kind === "text") {
           if (!held) throw new Error("No PDF open");
           post({ id: job.id, n: job.n, items: await textOf(held, job.n) });
@@ -233,25 +234,41 @@ async function inkOf(doc, pages) {
   }
 }
 
-// The PDF's bookmarks (1.27.2): [{ title, page, depth }], page from 1,
-// three levels at most, the first 300.
+// The PDF's bookmarks (1.27.2), all of them (Unreleased): [{ title, page,
+// depth, y }], page from 1, y how far down the page it points (0 to 1),
+// 0 when the file doesn't say. The file is anyone's, so at most 5,000
+// entries are looked at, six levels deep.
 async function outlineOf(doc) {
-  const items = await doc.getOutline();
-  const out = [];
-  const walk = async (list, depth) => {
+  const flat = [];
+  const walk = (list, depth) => {
     for (const it of list || []) {
-      if (out.length >= 300) return;
-      try {
-        const dest = typeof it.dest === "string" ? await doc.getDestination(it.dest) : it.dest;
-        const ref = Array.isArray(dest) ? dest[0] : null;
-        const page = ref == null ? -1 : typeof ref === "number" ? ref : await doc.getPageIndex(ref);
-        const title = String(it.title || "").replace(/\s+/g, " ").trim();
-        if (page >= 0 && title) out.push({ title: title.slice(0, 200), page: page + 1, depth: Math.min(3, depth) });
-      } catch (e) { /* one that leads nowhere */ }
-      await walk(it.items, depth + 1);
+      if (flat.length >= 5000) return;
+      flat.push({ it, depth: Math.min(6, depth) });
+      if (depth < 50) walk(it.items, depth + 1);
     }
   };
-  await walk(items, 1);
+  walk(await doc.getOutline(), 1);
+  const one = async ({ it, depth }) => {
+    const title = String(it.title || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (!title) return null;
+    try {
+      const dest = typeof it.dest === "string" ? await doc.getDestination(it.dest) : it.dest;
+      const ref = Array.isArray(dest) ? dest[0] : null;
+      const page = ref == null ? -1 : typeof ref === "number" ? ref : await doc.getPageIndex(ref);
+      if (!(page >= 0 && page < doc.numPages)) return null;
+      const how = String((dest[1] && dest[1].name) || "");
+      const top = how === "XYZ" ? dest[3] : how === "FitH" || how === "FitBH" ? dest[2] : how === "FitR" ? dest[5] : null;
+      let y = 0;
+      if (typeof top === "number") {
+        const v = (await doc.getPage(page + 1)).getViewport({ scale: 1 });
+        const at = v.convertToViewportPoint(how === "XYZ" && typeof dest[2] === "number" ? dest[2] : 0, top);
+        y = Math.min(1, Math.max(0, at[1] / v.height)) || 0;
+      }
+      return { title, page: page + 1, depth, y };
+    } catch (e) { return null; /* one that leads nowhere */ }
+  };
+  const out = [];
+  for (let i = 0; i < flat.length; i += 50) out.push(...(await Promise.all(flat.slice(i, i + 50).map(one))).filter(Boolean));
   return out;
 }
 

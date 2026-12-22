@@ -31,6 +31,10 @@
   let onLink = null, onNote = null, onJump = null;
   // The page's h2 and h3 headings, found once it's shown.
   let heads = [];
+  // A PDF's whole outline (Unreleased), from the file once it's open:
+  // [{ text, page, depth, y }], and the order its entries come in on the
+  // pages. A page's picture can carry one heading; this has them all.
+  let toc = null, tocOrder = [], tocPics = [], tocAt = null;
   // A page saved with full images already has them: nothing to swap in.
   let savedFull = false;
   // Each missing image's placeholder, which sits before the image's link
@@ -595,7 +599,7 @@
     }
     return el.getBoundingClientRect()[side] <= edge;
   }
-  function section() {
+  function sectionIndex() {
     const edge = (topSpace ? topSpace() : 0) + 24;
     const p = isPaged() ? page() : 0;
     let lo = 0, hi = heads.length;
@@ -603,7 +607,60 @@
       const mid = (lo + hi) >> 1;
       if (isPaged() ? pageOf(heads[mid]) <= p : above(heads[mid], edge)) lo = mid + 1; else hi = mid;
     }
-    return lo ? clean(heads[lo - 1]) : "";
+    return lo - 1;
+  }
+  function section() {
+    const i = contentsNow();
+    return i < 0 ? "" : toc ? toc[i].text : clean(heads[i]);
+  }
+
+  function setOutline(list) {
+    const pics = printed(), out = [];
+    for (const o of list || []) {
+      const text = String((o && o.title) || "").slice(0, 200), page = Math.floor(Number(o && o.page));
+      if (!text || !(page >= 1 && page <= pics.length)) continue;
+      out.push({ text, page, depth: Math.max(1, Math.floor(Number(o.depth)) || 1), y: Math.min(1, Math.max(0, Number(o.y) || 0)) });
+    }
+    toc = out.length > 1 ? out : null;
+    tocPics = toc ? pics : [];
+    tocAt = null;
+    tocOrder = toc ? toc.map((o, i) => i).sort((a, b) => toc[a].page - toc[b].page || toc[a].y - toc[b].y || a - b) : [];
+  }
+  const outline = () => toc;
+  // What Contents lists: the outline, else the headings.
+  const contents = () => toc || headings();
+  // The one being read, as an index in contents(); -1 above the first.
+  // Told by place, not by name: a book has many called "Exercises".
+  function contentsNow() {
+    if (!toc) return sectionIndex();
+    if (!frame) return -1;
+    const paged = picsPaged(), p = paged ? page() : 0, w = frame.contentWindow;
+    // The one just gone to, until the page moves: near the end it can't
+    // come up to the top, and in Pages others may share its page.
+    if (tocAt && (paged ? tocAt.page === p : tocAt.page < 0 && Math.abs(w.scrollY - tocAt.y) < 3)) return tocAt.i;
+    const edge = (topSpace ? topSpace() : 0) + 24;
+    const before = (o) => {
+      const img = tocPics[o.page - 1];
+      if (paged) return pageOf(img) < p;
+      const r = img.getBoundingClientRect();
+      return r.top + r.height * o.y <= edge;
+    };
+    let lo = 0, hi = tocOrder.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (before(toc[tocOrder[mid]])) lo = mid + 1; else hi = mid; }
+    // In Pages, the first that starts on this page.
+    if (paged && lo < tocOrder.length && pageOf(tocPics[toc[tocOrder[lo]].page - 1]) === p) return tocOrder[lo];
+    return lo ? tocOrder[lo - 1] : -1;
+  }
+  function toContents(i) {
+    if (!toc) { jumpTo(i); return; }
+    const o = toc[i];
+    if (!o || !frame) return;
+    if (onJump) onJump(spot());
+    const img = tocPics[o.page - 1], w = frame.contentWindow;
+    if (picsPaged()) { goPage(pageOf(img), true); tocAt = { i, page: pageOf(img) }; return; }
+    const r = img.getBoundingClientRect();
+    w.scrollTo(w.scrollX, r.top + r.height * o.y + w.scrollY - (topSpace ? topSpace() : 0) - 8);
+    tocAt = { i, page: -1, y: w.scrollY };
   }
 
   // Where each heading sits along the progress line (1.45.0), in
@@ -3069,6 +3126,7 @@
     finds = [];
     findAt = -1;
     heads = [];
+    setOutline(null);
     partsKey = "";
     partsAt = [];
     shares = null;
@@ -3324,6 +3382,7 @@
     finds = [];
     findAt = -1;
     heads = [];
+    setOutline(null);
     partsKey = "";
     partsAt = [];
     shares = null;
@@ -3366,5 +3425,5 @@
       return line;
     }));
   }
-  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
+  C.reader = { get filling() { return !!rest; }, whole: () => wholeP, shown: () => shownP, say, markSentence, set bySentence(v) { setBySentence(v); }, spotOfId, blockCount, pdfDarkFilter, setEnd, set tapPictures(v) { onTapOnly = !!v; }, set hideFar(v) { hideFar = !!v; }, set note(f) { noteHook = f; }, geometry, open, placed: () => placed, touched: () => touched, settle, close, find, findGo, clearFind, position, spot, jump, setPaged, setPicsDir, setWide, turn, get paged() { return isPaged(); }, pageInfo, screenShare, headings, section, outline, setOutline, contents, contentsNow, toContents, parts, partBlocks, skimTo, jumpTo, readable, readableIn, readableAt, places, readableRanks, locateIn, wordless, firstShown, spotIn, light, hold: holdStill, loading, streak, following, selectionSpot, pointSpot, clearSelection, selectionText, selectionContext, selectionMark, selectionMarks, paintMarks, locate, toMark, textLayer, dropText, hasText, placeText, pageBox, pageImg, pageShown, pageGone, inkRoot, inkBlock, inkBlocks, inkBlockBox, inkBlockAt, inkBlocksNear, inkBlockWords, set inkHook(h) { inkHook = h; }, get frameDoc() { return doc; }, get frameWin() { return frame && frame.contentWindow; }, translatable, paintTranslation, setFilter, links, spotWords, applyTheme, applyConnection, srcdoc, CSP, setSpread, refit: applyTop, images, imageInfo, printedPages, printedNow, toPrinted, glide, turnSide, lockedPages, repage() { if (doc && picsPaged()) picsLayout(); }, pageZoom: () => pz.s, unzoomPage() { if (pz.s > 1) { resetPz(); placeText(); } } };
 })();

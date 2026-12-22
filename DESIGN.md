@@ -851,7 +851,9 @@ picture viewer's fallback only, never for a menu, bar or dialog.
   at the sidebar's foot, the reader puts its contents in a rail
   (`--rail-w`, 272 px: Back, the headings with the one being read on
   `--bar`, the licence and Read the original at its foot; Reader
-  settings has a switch for it), Pages go two side by side (Reader
+  settings has a switch for it; a PDF's outline folds there, each entry
+  with its page in `--muted`, the chapter being read open, and a search
+  above it from 20 entries), Pages go two side by side (Reader
   settings: One, Two, Auto from 1000 px), and so do a PDF's printed
   pages; a book of pictures (a scan, a PDF read from its file, a comic)
   has its pages in the rail instead, 112 px wide with the number under

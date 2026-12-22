@@ -473,11 +473,12 @@ function show(p, html) {
     loadTranslation(p).then(() => autoTranslate(p));
     inkSync(p);
     paintNote();
-    $("readerContents").hidden = C.reader.headings().length < 2;
+    fitContents();
     wordless = C.reader.wordless();
     narrateOrScroll(p);
     showSection();
     fitRail();
+    loadOutline(p);
     // Reading aloud carries on across clips (1.4.0): its light and
     // player show again when its clip is the one open.
     setAloud(aloud.state, aloud.index);
@@ -899,17 +900,17 @@ function readerFoot(at) {
 // above the first heading.
 function showSection() {
   const section = C.reader.section();
-  if ($("readerNow").textContent === (section || t("Contents"))) return;
-  $("readerNow").textContent = section || t("Contents");
+  if ($("readerNow").textContent === (section || contentsName())) return;
+  $("readerNow").textContent = section || contentsName();
   timingNote("chapter shown: " + (section || "Contents"));
-  $("readerContents").setAttribute("aria-label", section ? t("Contents, now {section}", { section: section }) : t("Contents"));
+  $("readerContents").setAttribute("aria-label", section ? t("Contents, now {section}", { section: section }) : contentsName());
   paintPart();
 }
 // On a phone the name hangs under the bar in a bubble, with the chapter
 // being read under it.
 function paintPart() {
   const now = $("readerNow").textContent, part = $("readerName").querySelector(".reader-part");
-  const text = now && now !== t("Contents") ? now : "";
+  const text = now && now !== contentsName() ? now : "";
   if (part) { part.textContent = text; part.hidden = !text; }
 }
 
@@ -947,11 +948,27 @@ function readerScrolled(at, y) {
 // Reader settings has a switch to keep it away.
 // A book of pictures (a scan, a PDF read from its file, a comic) has its
 // pages there instead, drawn small (1.5.1).
-const railPages = () => C.reader.headings().length >= 2 ? [] : C.reader.printedPages();
+const railPages = () => C.reader.contents().length >= 2 ? [] : C.reader.printedPages();
 const railOn = () => pinned.matches && readingPrefs().rail && !!state.open && !$("readerView").dataset.pane
-  && (C.reader.headings().length >= 2 || C.reader.printedPages().length >= 2);
+  && (C.reader.contents().length >= 2 || C.reader.printedPages().length >= 2);
 const RAIL_THUMB = 112;
-let railSeen = null;
+let railSeen = null, railOutline = null;
+// Each small page is drawn as it scrolls into `root`.
+function thumbDrawer(root, pages) {
+  const seen = new IntersectionObserver((all) => {
+    for (const x of all) {
+      if (!x.isIntersecting) continue;
+      seen.unobserve(x.target);
+      const img = x.target, at = pages[Number(img.dataset.n) - 1];
+      const put = (url) => { if (url && img.isConnected) { img.src = url; img.classList.add("in"); } };
+      if (at.page) C.files.pageThumb(at.page, Math.round(RAIL_THUMB * (devicePixelRatio || 1))).then(put);
+      else put(C.reader.printedPages()[at.n - 1].src);
+    }
+  }, { root, rootMargin: "200px 0px" });
+  const draw = (img) => { seen.observe(img); return img; };
+  draw.stop = () => seen.disconnect();
+  return draw;
+}
 function fitRail() {
   const on = railOn(), view = $("readerView");
   const was = view.classList.contains("railed");
@@ -967,29 +984,23 @@ function paintRail() {
   $("readerRail").classList.toggle("paged", pages.length > 0);
   $("readerRail").setAttribute("aria-label", pages.length ? t("Pages") : t("Contents"));
   $("railOver").textContent = pages.length ? t("Pages") : t("Contents");
-  if (railSeen) railSeen.disconnect();
+  if (railSeen) railSeen.stop();
+  railSeen = railOutline = null;
   if (pages.length) {
-    // Each page is drawn as it scrolls into the rail.
-    railSeen = new IntersectionObserver((seen) => {
-      for (const x of seen) {
-        if (!x.isIntersecting) continue;
-        railSeen.unobserve(x.target);
-        const img = x.target, at = pages[Number(img.dataset.n) - 1];
-        const put = (url) => { if (url && img.isConnected) { img.src = url; img.classList.add("in"); } };
-        if (at.page) C.files.pageThumb(at.page, Math.round(RAIL_THUMB * (devicePixelRatio || 1))).then(put);
-        else put(C.reader.printedPages()[at.n - 1].src);
-      }
-    }, { root: $("railList"), rootMargin: "200px 0px" });
+    railSeen = thumbDrawer($("railList"), pages);
     fill($("railList"), ...pages.map((x) => {
-      const img = el("img", { class: "rail-thumb", alt: "", "data-n": x.n });
-      railSeen.observe(img);
+      const img = railSeen(el("img", { class: "rail-thumb", alt: "", "data-n": x.n }));
       return el("li", null, el("button", { class: "rail-page", type: "button", "aria-label": t("Page {n}", { n: x.n }), onclick: () => C.reader.toPrinted(x.n) },
         img, el("span", { class: "rail-num" }, String(x.n))));
     }));
+  } else if (C.reader.outline()) {
+    railOutline = outlineView((i) => C.reader.toContents(i), $("railList"));
+    fill($("railList"), el("li", { class: "outline" }, railOutline.body));
   } else {
     fill($("railList"), ...C.reader.headings().map((h, i) => el("li", null,
-      el("button", { class: "rail-row" + (h.level === 3 ? " sub" : ""), type: "button", dir: "auto", onclick: () => C.reader.jumpTo(i) }, h.text))));
+      el("button", { class: "rail-row" + (h.level === 3 ? " sub" : ""), type: "button", dir: "auto", onclick: () => C.reader.toContents(i) }, h.text))));
   }
+  fill($("railFind"), railOutline ? railOutline.find : null);
   const link = /^https?:/.test(p.url || "") ? el("button", { class: "rail-original", type: "button", onclick: () => C.platform.openOutside(p.url) }) : null;
   if (link) link.innerHTML = "<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"/></svg>" + t("Read the original");
   fill($("railFoot"),
@@ -1000,19 +1011,22 @@ function paintRail() {
 function railNow() {
   const rail = $("readerRail");
   if (rail.hidden) return;
-  let current = -1;
-  if (rail.classList.contains("paged")) current = C.reader.printedNow() - 1;
-  else {
-    const now = C.reader.section();
-    C.reader.headings().forEach((h, i) => { if (h.text === now) current = i; });
+  const current = rail.classList.contains("paged") ? C.reader.printedNow() - 1 : C.reader.contentsNow();
+  if (railOutline) {
+    const row = railOutline.mark(current);
+    if (row) keepInRail(row);
+    return;
   }
   rail.querySelectorAll(".rail-row, .rail-page").forEach((b, i) => {
     if (i !== current) { b.removeAttribute("aria-current"); return; }
     if (b.hasAttribute("aria-current")) return;
     b.setAttribute("aria-current", "location");
-    const list = $("railList"), r = b.getBoundingClientRect(), box = list.getBoundingClientRect();
-    if (r.top < box.top || r.bottom > box.bottom) b.scrollIntoView({ block: "center" });
+    keepInRail(b);
   });
+}
+function keepInRail(b) {
+  const r = b.getBoundingClientRect(), box = $("railList").getBoundingClientRect();
+  if (r.top < box.top || r.bottom > box.bottom) b.scrollIntoView({ block: "center" });
 }
 $("railBack").addEventListener("click", () => $("readerBack").click());
 
@@ -1047,49 +1061,228 @@ function centreIn(row) {
   box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
 }
 
-// The page's h2 and h3 headings; a tap goes there.
-function contentsList() {
-  const now = C.reader.section();
-  let current = -1;
-  const list = C.reader.headings();
-  list.forEach((h, i) => { if (h.text === now) current = i; });
-  const row = (h, i) => {
-    const b = el("button", { class: "row contents-row" + (h.level === 3 ? " sub" : ""), type: "button",
-      onclick: () => { history.back(); C.reader.jumpTo(i); } }, el("span", { class: "row-label", dir: "auto" }, h.text));
-    if (i === current) b.setAttribute("aria-current", "location");
-    return el("li", null, b);
-  };
-  // A book of 900 chapters took 0.5 s at 6x to show its list. The rows
-  // around the one being read come first, those after it follow a few
-  // hundred a frame, and those before it only once the list is scrolled
-  // up near them: a row put in above the others restyles every row after
-  // it (the stylesheet's li + li rules), so they go in once, together.
-  let lo = Math.max(0, current - 40), hi = Math.min(list.length, Math.max(current, 0) + 60);
-  const ol = el("ol", { class: "group contents-list" }, ...list.slice(lo, hi).map((h, i) => row(h, lo + i)));
-  const nav = el("nav", { class: "contents", "aria-label": t("Contents") }, ol);
+// What the Contents button opens (Unreleased): "list" (headings, or a
+// PDF's outline), "pages" (a PDF with no outline: its pages, drawn small),
+// or "" for nothing, and no button.
+let contentsKind = "";
+const contentsName = () => (contentsKind === "pages" ? t("Pages") : t("Contents"));
+function fitContents() {
+  const p = state.open;
+  contentsKind = !p ? "" : C.reader.contents().length >= 2 ? "list"
+    : !p.note && C.reader.printedPages().filter((x) => x.page).length >= 2 ? "pages" : "";
+  $("readerContents").hidden = !contentsKind;
+}
+// A PDF's whole outline is read from its file once the page is up, so
+// opening never waits for it; until then its marked pages are the list.
+function loadOutline(p) {
+  if (!p.link || p.note || !C.files.heldPdf()) return;
+  C.files.outline().then((list) => {
+    if (state.open !== p || list.length < 2) return;
+    C.reader.setOutline(list);
+    fitContents();
+    showSection();
+    fitRail();
+    if (state.sheet === "contents") $("readingBody").replaceChildren(contentsSheet());
+  });
+}
+const contentsSheet = () => (contentsKind === "pages" ? pagesList() : C.reader.outline() ? outlineSheet() : contentsList());
+
+// Fills `ol` with n rows. A book of 900 chapters took 0.5 s at 6x to show
+// its list. The rows around `at` come first, those after it follow a few
+// hundred a frame, and those before it only once the list is scrolled up
+// near them: a row put in above the others restyles every row after it
+// (the stylesheet's li + li rules), so they go in once, together. `box`
+// is what scrolls.
+function growRows(ol, n, row, at, box) {
+  const some = (from, to) => Array.from({ length: to - from }, (_, i) => row(from + i));
+  const lo = Math.max(0, at - 40);
+  let hi = Math.min(n, Math.max(at, 0) + 60);
+  ol.append(...some(lo, hi));
+  if (!lo && hi >= n) return;
   requestAnimationFrame(() => {
-    if (current > 0) centreIn(nav.querySelector("[aria-current]"));
     const more = () => {
-      if (!ol.isConnected || hi >= list.length) return;
-      const to = Math.min(list.length, hi + 200);
-      ol.append(...list.slice(hi, to).map((h, i) => row(h, hi + i)));
+      if (!ol.isConnected || hi >= n) return;
+      const to = Math.min(n, hi + 200);
+      ol.append(...some(hi, to));
       hi = to;
       requestAnimationFrame(more);
     };
     requestAnimationFrame(more);
     if (!lo) return;
-    const box = $("readingBody");
     const near = new IntersectionObserver((seen) => {
       if (!seen.some((x) => x.isIntersecting)) return;
       near.disconnect();
       if (!ol.isConnected) return;
       const tall = box.scrollHeight;
-      ol.prepend(...list.slice(0, lo).map((h, i) => row(h, i)));
+      ol.prepend(...some(0, lo));
       box.scrollTop += box.scrollHeight - tall;
-      lo = 0;
     }, { root: box, rootMargin: "1200px 0px 0px 0px" });
     near.observe(ol.firstElementChild);
   });
+}
+
+// The page's h2 and h3 headings; a tap goes there.
+function contentsList() {
+  const list = C.reader.contents(), current = C.reader.contentsNow();
+  const row = (i) => {
+    const h = list[i];
+    const b = el("button", { class: "row contents-row" + (h.level === 3 ? " sub" : ""), type: "button",
+      onclick: () => { history.back(); C.reader.toContents(i); } }, el("span", { class: "row-label", dir: "auto" }, h.text));
+    if (i === current) b.setAttribute("aria-current", "location");
+    return el("li", null, b);
+  };
+  const ol = el("ol", { class: "group contents-list" });
+  const nav = el("nav", { class: "contents", "aria-label": t("Contents") }, ol);
+  requestAnimationFrame(() => { if (current > 0) centreIn(nav.querySelector("[aria-current]")); });
+  growRows(ol, list.length, row, current, $("readingBody"));
+  return nav;
+}
+
+// A PDF's outline (Unreleased): chapters that fold, each entry's page, and
+// a search from OUTLINE_FIND entries on. A chapter's own rows are made the
+// first time it opens, so a book of thousands shows at once. The chapter
+// being read is open and folds again once it's left (`auto`); one opened or
+// folded by hand (`shut`) stays so while the clip is open.
+const OUTLINE_FIND = 20;
+let outlineOpen = { of: null };
+function outlineView(go, box) {
+  const list = C.reader.outline(), up = [], under = new Map([[-1, []]]), rows = new Map();
+  const trail = [];
+  list.forEach((o, i) => {
+    while (trail.length && list[trail[trail.length - 1]].depth >= o.depth) trail.pop();
+    const p = trail.length ? trail[trail.length - 1] : -1;
+    up.push(p);
+    if (!under.has(p)) under.set(p, []);
+    under.get(p).push(i);
+    trail.push(i);
+  });
+  // A title over everything starts open.
+  if (outlineOpen.of !== list) outlineOpen = { of: list, open: new Set(under.get(-1).length === 1 ? under.get(-1) : []), auto: new Set(), shut: new Set() };
+  const { open, auto, shut } = outlineOpen, folds = new Map();
+  let now = -1, marked = null;
+  const turn = (i, out) => {
+    if (out) open.add(i); else open.delete(i);
+    if (folds.has(i)) folds.get(i)(out);
+  };
+  const follow = (i) => {
+    const path = [];
+    for (let p = i; p >= 0; p = up[p]) if (under.has(p)) path.unshift(p);
+    for (const p of [...auto]) if (!path.includes(p)) { auto.delete(p); turn(p, false); }
+    for (const p of path) if (!open.has(p) && !shut.has(p)) { auto.add(p); turn(p, true); }
+  };
+  // On the entry being read, or the closed chapter it is in.
+  const mark = (i) => {
+    if (i !== now) follow(i);
+    now = i;
+    const shown = (k) => { if (!rows.has(k)) return false; for (let p = up[k]; p >= 0; p = up[p]) if (!open.has(p)) return false; return true; };
+    while (i >= 0 && !shown(i)) i = up[i];
+    const row = i < 0 ? null : rows.get(i);
+    if (row === marked) return null;
+    if (marked) marked.removeAttribute("aria-current");
+    marked = row;
+    if (row) row.setAttribute("aria-current", "location");
+    return row;
+  };
+  const line = (i, title) => {
+    const b = el("button", { class: "outline-go", type: "button", onclick: () => go(i) },
+      title || el("span", { class: "outline-title", dir: "auto" }, list[i].text),
+      el("span", { class: "outline-page", "aria-label": t("Page {n}", { n: list[i].page }) }, String(list[i].page)));
+    return b;
+  };
+  const branch = (ol, p, level) => {
+    const kids = under.get(p), at = kids.findIndex((i, k) => i <= now && (k + 1 === kids.length || kids[k + 1] > now));
+    growRows(ol, kids.length, (k) => {
+      const i = kids[k], b = line(i), li = el("li", { style: "--level:" + Math.min(5, level) });
+      rows.set(i, b);
+      const head = el("div", { class: "outline-row" + (level ? " sub" : "") }, b);
+      li.append(head);
+      if (!under.has(i)) return li;
+      let sub = null;
+      const show = () => { if (!sub) { sub = el("ol"); branch(sub, i, level + 1); li.append(sub); } sub.hidden = false; };
+      const chev = el("button", { class: "side-fold outline-fold", type: "button", "aria-expanded": String(open.has(i)), "aria-label": t("Sections of {title}", { title: list[i].text }),
+        onclick: () => {
+          const out = !open.has(i);
+          auto.delete(i);
+          if (out) shut.delete(i); else shut.add(i);
+          turn(i, out);
+          mark(now);
+        } });
+      folds.set(i, (out) => { if (out) show(); else if (sub) sub.hidden = true; chev.setAttribute("aria-expanded", String(out)); });
+      chev.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+      head.append(chev);
+      if (open.has(i)) show();
+      return li;
+    }, at, box);
+  };
+  const tree = el("ol", { class: "group outline-list" });
+  const at = C.reader.contentsNow();
+  follow(at);
+  now = at;
+  branch(tree, -1, 0);
+  mark(at);
+  const body = el("div", { class: "outline-body" }, tree);
+  if (list.length < OUTLINE_FIND) return { find: null, body, mark };
+
+  // Each one found says which chapter it is in.
+  const found = (q) => {
+    const hits = [];
+    list.forEach((o, i) => { if (fold(o.text).includes(q)) hits.push(i); });
+    if (!hits.length) return el("p", { class: "footnote", role: "status" }, t("Nothing matches “{query}”.", { query: input.value.trim() }));
+    const ol = el("ol", { class: "group outline-list found" });
+    growRows(ol, hits.length, (k) => {
+      const i = hits[k], text = list[i].text, low = text.toLocaleLowerCase(), raw = input.value.trim().toLocaleLowerCase();
+      const at = low.length === text.length ? low.indexOf(raw) : -1, path = [];
+      for (let p = up[i]; p >= 0; p = up[p]) path.unshift(list[p].text);
+      const name = el("span", { class: "outline-name", dir: "auto" }, ...(at < 0 ? [text] : [text.slice(0, at), el("b", null, text.slice(at, at + raw.length)), text.slice(at + raw.length)]));
+      return el("li", null, el("div", { class: "outline-row" }, line(i, el("span", { class: "outline-title" }, name,
+        path.length ? el("span", { class: "outline-in", dir: "auto" }, path.join(" › ")) : null))));
+    }, -1, box);
+    return ol;
+  };
+  const input = el("input", { type: "search", placeholder: t("Search contents"), "aria-label": t("Search contents"), autocomplete: "off", autocapitalize: "off",
+    spellcheck: "false", enterkeyhint: "search", dir: "auto" });
+  const clear = el("button", { class: "icon-btn search-clear", type: "button", "aria-label": t("Clear search"), hidden: "" });
+  clear.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+  const look = () => {
+    const q = fold(input.value).trim();
+    clear.hidden = !input.value;
+    body.replaceChildren(q ? found(q) : tree);
+    box.scrollTop = 0;
+    if (!q) { mark(now); centreIn(marked); }
+  };
+  input.addEventListener("input", look);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const first = body.querySelector(".found .outline-go"); if (first) { e.preventDefault(); first.click(); } return; }
+    if (e.key !== "Escape" || !input.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+    input.value = "";
+    look();
+  });
+  clear.addEventListener("click", () => { input.value = ""; look(); input.focus(); });
+  const find = el("div", { class: "search outline-find", role: "search" }, input, clear);
+  find.insertAdjacentHTML("afterbegin", '<svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>');
+  return { find, body, mark };
+}
+function outlineSheet() {
+  const view = outlineView((i) => { history.back(); C.reader.toContents(i); }, $("readingBody"));
+  requestAnimationFrame(() => centreIn(view.body.querySelector("[aria-current]")));
+  return el("nav", { class: "contents outline", "aria-label": t("Contents") }, view.find, view.body);
+}
+
+// A PDF with no outline: its pages, three across (Unreleased). On a big
+// screen the rail beside the text has them.
+function pagesList() {
+  const pages = C.reader.printedPages(), now = C.reader.printedNow();
+  const draw = thumbDrawer($("readingBody"), pages);
+  const nav = el("nav", { class: "contents", "aria-label": t("Pages") }, el("ol", { class: "page-grid" }, ...pages.map((x) => {
+    const b = el("button", { class: "page-pick", type: "button", "aria-label": t("Page {n}", { n: x.n }),
+      onclick: () => { history.back(); jumped(C.reader.spot()); C.reader.toPrinted(x.n); } },
+      draw(el("img", { class: "page-thumb", alt: "", "data-n": x.n })), el("span", { class: "rail-num" }, String(x.n)));
+    if (x.n === now) b.setAttribute("aria-current", "location");
+    return el("li", null, b);
+  })));
+  requestAnimationFrame(() => centreIn(nav.querySelector("[aria-current]")));
   return nav;
 }
 
@@ -3511,7 +3704,7 @@ function readerSettings() {
 const SHEETS = {
   reading: { button: "readerAa", label: t("Reader settings"), build: readerSettings },
   page: { button: "readerMore", label: t("This clip"), build: () => state.open.preview ? previewSheet(state.open) : pageSheet(state.open, "reader") },
-  contents: { button: "readerContents", label: t("Contents"), build: contentsList },
+  contents: { button: "readerContents", get label() { return contentsName(); }, build: () => contentsSheet() },
   folder: { button: "readerFolder", label: t("Clips in this collection"), build: folderList },
   marks: { button: "readerMarks", label: t("Highlights"), build: () => marksView(state.open) },
   // From the text itself (1.14.0), with no button of their own.
@@ -3561,7 +3754,7 @@ function openSheet(kind, fromHistory) {
     sheet.style.top = sheet.style.left = sheet.style.right = "";
     M.rise(sheet);
   }
-  const first = kind === "contents" || kind === "folder" ? $("readingSheet").querySelector("[aria-current]") || $("readingSheet").querySelector("button")
+  const first = kind === "contents" || kind === "folder" ? $("readingSheet").querySelector("[aria-current]") || $("readingSheet").querySelector("button:not([hidden])")
     : $("readingSheet").querySelector("button:not(:disabled), input:checked");
   if (first && kind !== "page") afterStart(() => { if (state.sheet === kind) first.focus({ preventScroll: true }); });
 }
