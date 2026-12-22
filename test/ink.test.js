@@ -318,5 +318,58 @@ atest("a note's sheet list keeps the shape older versions read", async () => {
   assert.deepStrictEqual(kept.sheets, [{ bg: "paper" }], "a note always has a sheet");
 });
 
+test("the pen button pressed twice while hovering swaps the colour with the one used before, and back (Android)", () => {
+  const C = window.Waypage;
+  const reader = C.reader;
+  C.reader = { frameDoc: null };
+  let saves = 0;
+  I.onSwap = () => saves++;
+  I.setOn(true);
+  I.setting({ tool: "pen", color: "ink" });
+  I.setting({ color: "blue" });
+  assert.strictEqual(I.state().prevColors.pen, "ink", "a colour change keeps the one before");
+  I.setting({ color: "blue" });
+  assert.strictEqual(I.state().prevColors.pen, "ink", "the same colour again changes nothing");
+  assert.ok(I.swapColor() && I.state().color === "ink" && I.state().prevColors.pen === "blue", "a swap brings it back");
+  assert.ok(I.swapColor() && I.state().color === "blue", "and swaps back");
+  const hover = { near: true, down: false, button: false, eraser: false, tool: 2, buttons: 0 };
+  const press = { ...hover, button: true, eraser: true, buttons: 32 };
+  const twice = (t0, gap, p = press, h = hover) => { I.fromPhone(h, t0); I.fromPhone(p, t0 + 10); I.fromPhone(h, t0 + 60); I.fromPhone(p, t0 + 10 + gap); I.fromPhone(h, t0 + 60 + gap); };
+  twice(1000, 300);
+  assert.strictEqual(I.state().color, "ink", "two hover presses 300 ms apart swap");
+  assert.strictEqual(saves, 1, "and the app is told, to keep it");
+  twice(5000, 300);
+  assert.strictEqual(I.state().color, "blue", "and swap back");
+  twice(9000, 600);
+  assert.strictEqual(I.state().color, "blue", "600 ms apart is two single presses");
+  twice(13000, 300, { ...press, down: true }, { ...hover, down: true });
+  assert.strictEqual(I.state().color, "blue", "a press while touching erases and never counts");
+  twice(17000, 300, { ...press, tool: 4 }, { ...hover, tool: 4 });
+  assert.strictEqual(I.state().color, "blue", "the eraser end doesn't count");
+  I.fromPhone(hover, 20000); I.fromPhone(press, 20010); I.fromPhone({ ...press, down: true }, 20050); I.fromPhone(hover, 20100); I.fromPhone(press, 20200);
+  assert.strictEqual(I.state().color, "blue", "a touch between the presses starts again");
+  I.setting({ tool: "highlighter" });
+  assert.strictEqual(I.state().color, "yellow");
+  twice(25000, 300);
+  assert.strictEqual(I.state().color, "yellow", "a highlighter with no colour before has nothing to swap");
+  I.setting({ color: "green" });
+  twice(29000, 300);
+  assert.ok(I.state().color === "yellow" && I.state().colors.pen === "blue", "the highlighter swaps its own, the pen keeps its");
+  for (const tool of ["eraser", "select"]) {
+    I.setting({ tool });
+    twice(33000, 300);
+    assert.ok(!I.swapColor(), tool + " has no colour to swap");
+    assert.deepStrictEqual([I.state().colors.pen, I.state().colors.highlighter], ["blue", "yellow"], tool);
+  }
+  I.setOn(false);
+  I.setting({ tool: "pen" });
+  twice(37000, 300);
+  assert.strictEqual(I.state().color, "blue", "with Draw off the button does nothing");
+  I.setting({ prev: { pen: "red", highlighter: "nope" } });
+  assert.strictEqual(I.state().prevColors.pen, "red", "a saved colour before comes back");
+  assert.strictEqual(I.state().prevColors.highlighter, "green", "a bad one is left out");
+  I.onSwap = null;
+  C.reader = reader;
+});
 
 Promise.all(later).then(() => console.log("\n" + passed + " passed"));

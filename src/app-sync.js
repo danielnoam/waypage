@@ -112,6 +112,9 @@ async function updateForSync() {
 }
 async function syncNow(quiet = true) {
   if (!C.sync.on || C.sync.paused) return null;
+  // Not before the library is read (2026-12): until then state.pages is
+  // empty, which a sync would take for every clip deleted here.
+  if (!loaded) return null;
   // Not while a version is being put back (only its own syncs run).
   if (reverting && !reverting.syncing) return null;
   if (!navigator.onLine && quiet) return null;
@@ -1592,6 +1595,48 @@ function filesAway() {
   return Object.entries(C.sync.files.files).filter(([fp]) => !here.has(fp)).map(([fp, e]) => ({ ...e, fp }))
     .sort((a, b) => b.at - a.at);
 }
+// Where a file read from outside is, with Sync files on (2026-12, Daniel's
+// ask): "going" up, "here" only (never syncs, or its folder's switch is
+// off), or null (on GitHub, not a file, or Sync files off).
+function fileWhere(p) {
+  if (!p || !p.link || !p.file || !p.file.fp || p.note || !filesOn()) return null;
+  const known = C.sync.files;
+  if (known.files[p.file.fp]) return null;
+  return goingSet().has(p) ? "going" : "here";
+}
+// The arrow on the card of the file going up moves while it's sent, and
+// the mark goes once it's up; kept cards aren't drawn again for it.
+function markSending(id, how) {
+  for (const m of document.querySelectorAll('.page-card[data-ids="' + CSS.escape(id) + '"] .sync-mark.going')) {
+    if (how === "sent") { m.remove(); continue; }
+    m.classList.toggle("sending", how === "sending");
+    const say = how === "sending" ? t("Going up now") : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync");
+    m.setAttribute("aria-label", say); m.title = say;
+  }
+}
+// filesToSend once per turn, not once per card (a big library asks for
+// every card at once).
+let goingNow = null;
+function goingSet() {
+  if (!goingNow) { goingNow = new Set(filesToSend()); queueMicrotask(() => { goingNow = null; }); }
+  return goingNow;
+}
+// One small cloud on a card, the same for clips and files (2026-12,
+// Daniel's ask): crossed out for one that stays on this device, an arrow
+// for one waiting to go up, nothing once it's synced or with sync off.
+const CLOUD = '<path d="M7.5 19h9.5a4 4 0 0 0 .7-7.94A5.5 5.5 0 0 0 7 10.2 4.4 4.4 0 0 0 7.5 19z"></path>';
+function syncMark(p) {
+  if (!C.sync.on || !p) return null;
+  const too = C.sync.tooBig(p), file = fileWhere(p);
+  const kind = too || file === "here" ? "here" : file === "going" ? "going" : null;
+  if (!kind) return null;
+  const say = too ? t("Over 50 MB, can't be synced") : kind === "here" ? t("Only on this phone") : filesWait() ? t("Waits for Wi-Fi") : t("Waits for the next sync");
+  const now = kind === "going" && fileSync.sending && fileSync.sending.id === p.id;
+  const s = el("span", { class: "sync-mark " + kind + (now ? " sending" : ""), role: "img", "aria-label": now ? t("Going up now") : say, title: now ? t("Going up now") : say });
+  s.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + CLOUD
+    + (kind === "here" ? '<path d="M3 3l18 18"></path>' : '<path class="sync-arrow" d="M12 17v-5M9.5 14.5 12 12l2.5 2.5"></path>') + "</svg>";
+  return s;
+}
 const fileOnGitHub = (p) => !!(filesOn() && p && p.link && p.file && p.file.fp && C.sync.files.files[p.file.fp]);
 function syncFilesSection() {
   const on = C.sync.what.files;
@@ -1657,14 +1702,16 @@ async function filesRun() {
     await filesDropGone();
     for (const p of filesToSend()) {
       if (!filesOn() || C.sync.paused || filesWait()) break;
-      fileSync.sending = { title: p.title, done: 0, total: p.file.size };
+      fileSync.sending = { id: p.id, title: p.title, done: 0, total: p.file.size };
       if (state.section === "sync") renderSection();
+      markSending(p.id, "sending");
       try {
         await C.sync.sendFile(p, (done, total) => {
           Object.assign(fileSync.sending || {}, { done, total: total || p.file.size });
           if (state.section === "sync") renderSection();
         });
-      } catch (e) { fileSync.error = (e && e.message) || String(e); console.error(e); break; }
+        markSending(p.id, "sent");
+      } catch (e) { markSending(p.id, ""); fileSync.error = (e && e.message) || String(e); console.error(e); break; }
     }
     fileSync.sending = null;
     if (load(FILES_GET_KEY, "open") === "now") for (const e of filesAway()) {
@@ -1726,7 +1773,7 @@ function awayCard(e) {
     el("span", { class: "card-body" },
       el("span", { class: "card-title", dir: "auto" }, e.title || e.name),
       el("span", { class: "card-status" }, g ? t("Downloading {done} of {total}", { done: formatSize(g.done), total: formatSize(g.total) })
-        : [t("On GitHub"), formatSize(e.size)].join(" · "),
+        : formatSize(e.size),
         g ? null : " · ", g ? null : el("button", { class: "card-retry", type: "button", onclick: () => fileGet(e, true) }, t("Download")),
         g ? null : " · ", g ? null : el("button", { class: "card-retry warn", type: "button", onclick: () => deleteAwayEverywhere(e) }, t("Delete"))),
       g ? el("span", { class: "progress thin", role: "progressbar", "aria-label": t("Downloaded so far"), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(part * 100)) },

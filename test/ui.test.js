@@ -43,7 +43,14 @@ async function test(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   if (!mine(fn)) return;
   try { await fn(); passed++; console.log("  ok - " + name); }
-  catch (e) { fails.push(name); console.error("  FAIL - " + name); console.error("    " + (process.env.ONLY ? String(e.message) : String(e.message).split("\n")[0])); process.exitCode = 1; }
+  catch (e) {
+    fails.push(name); console.error("  FAIL - " + name); console.error("    " + (process.env.ONLY ? String(e.message) : String(e.message).split("\n")[0]));
+    // The line of this file it stopped at: a failure seen only now and
+    // then in CI says where without a rerun (2026-12).
+    const at = String(e.stack || "").split("\n").find((l) => /ui\.test\.js:\d+/.test(l));
+    if (at) console.error("    " + at.trim());
+    process.exitCode = 1;
+  }
 }
 
 const PORT = 5300 + Math.floor(Math.random() * 500);
@@ -87,6 +94,14 @@ async function until(p, fn, arg, ms = 10000) {
   }
 }
 const frameText = (p) => p.frameLocator("#readerFrame").locator("body");
+// Waits until the reader and library screens stop sliding (2026-12, the
+// screen animations): Playwright aims a tap inside the reader's frame
+// from where the frame was, so one sent while it moves lands beside its
+// target and nothing gets it.
+const screensStill = (p) => until(p, () => !["readerView", "libraryView"].some((id) => {
+  const el = document.getElementById(id);
+  return el && el.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+}));
 
 
 // A three-page PDF with two bookmarks, Part One on page 1 and Part Two on
@@ -413,6 +428,7 @@ function zipOf(files) {
       await q.press("#saveUrl", "Enter");
       await q.locator(".page-card", { hasText: "The Long Haul Flight" }).first().click();
       await frameText(q).getByText("oceanic track").waitFor();
+      await screensStill(q);
       const pick = (words) => q.frameLocator("#readerFrame").locator("p", { hasText: words }).first().evaluate((el, w) => {
         const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.data.includes(w));
         const r = el.ownerDocument.createRange();
@@ -2094,10 +2110,10 @@ function zipOf(files) {
       assert.deepStrictEqual(await q.locator('[data-key="folders"] .tile').evaluateAll((t) => t.map((x) => x.dataset.name).sort()), ["Shelf", "Weekend"]);
       // View options can show them mixed in with the collections.
       await q.click("#viewBtn");
-      await q.locator(".lib-view .row", { hasText: "Series apart" }).locator("input").click();
+      await q.locator('.lib-view .show-chip:has-text("Series")').click();
       await until(q, () => !document.querySelector('[data-key="series"]') && !!document.querySelector('[data-key="folders"] .tile[data-name="Saga"]'));
       assert.strictEqual(await q.textContent('[data-key="h:folders"] .section-link'), "Collections and series›");
-      await q.locator(".lib-view .row", { hasText: "Series apart" }).locator("input").click();
+      await q.locator('.lib-view .show-chip:has-text("Series")').click();
       await until(q, () => !!document.querySelector('[data-key="series"] .tile[data-name="Saga"]'));
       await q.evaluate(() => history.back());
       await until(q, () => !state.menu);
@@ -2425,6 +2441,19 @@ function zipOf(files) {
       await until(q, () => document.querySelector('#folderBody li[data-id="rr300"] .chapter-no').value === "3");
       // folderAt follows the numbers, for apps from before them.
       assert.strictEqual(await q.evaluate(() => folderPages("Serial").every((p, i, l) => !i || p.folderAt > l[i - 1].folderAt)), true);
+      // A number typed as the list is drawn again (a cover landing, a sync)
+      // is taken in the middle of that draw: folderAt follows the new
+      // order, not the one the draw began with (2026-12).
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("9");
+      await q.evaluate(() => renderFolder());
+      // Drawn in the new order: the move is written and drawn again, so
+      // the next number typed isn't drawn over.
+      await until(q, () => [...document.querySelectorAll("#folderBody li[data-id]")].map((li) => li.dataset.id).join() === "rr300,rr500,rr100");
+      assert.strictEqual(await q.evaluate(() => folderPages("Serial").every((p, i, l) => !i || p.folderAt > l[i - 1].folderAt)), true);
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').fill("1");
+      await q.locator('#folderBody li[data-id="rr100"] .chapter-no').press("Enter");
+      await until(q, () => folderPages("Serial")[0].id === "rr100");
+      assert.strictEqual(await order(), "rr100=1,rr300=3,rr500=5.5");
       await q.click("#folderDone");
       await until(q, () => !folderMode);
       // Edit's Renumber from 1 closes the gaps; Undo puts them back.
@@ -2737,6 +2766,57 @@ function zipOf(files) {
       o = await off();
       assert.ok(Math.abs(o.x - Math.round(o.x)) < 0.01, "back on a page: " + o.x);
       assert.strictEqual(o.page, Math.round(o.x) + 1);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("a note zoomed in Pages, two up: both pages can be drawn on, and a sheet chosen in Page view is the one shown", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      await q.evaluate(async () => { const m = await C.notes.create("lines"); state.pages.unshift(m); await C.store.writeIndex(state.pages); openPage(m.id); });
+      await until(q, () => state.open && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]"));
+      await q.waitForTimeout(800);
+      await q.evaluate(async () => {
+        const h = C.files.noteHeld(), order = [{ from: 1 }, ...Array.from({ length: 7 }, () => ({ sheet: { bg: "paper" }, strokes: [], images: {} }))];
+        await C.ink.flush(); C.ink.arrange(order); await C.notes.arrange(state.open.id, h.data, order); await C.ink.flush(); C.files.resheet();
+      });
+      await until(q, () => C.reader.frameDoc.querySelectorAll(".co-comic > img").length === 8);
+      await q.evaluate(() => setNoteLook({ layout: "pages" }));
+      await until(q, () => C.reader.paged && C.reader.pageInfo() && C.reader.frameDoc.documentElement.classList.contains("co-two"));
+      await q.evaluate(() => { inkStart(); C.ink.setting({ finger: true }); });
+      await until(q, () => C.ink.on);
+      // The screen with sheets 4 and 5, zoomed in by a pinch.
+      await q.evaluate(() => C.reader.turn(2, true));
+      await until(q, () => String(C.reader.lockedPages()) === "4,5");
+      await q.evaluate(async () => {
+        const d = C.reader.frameDoc, target = d.querySelector(".co-ink") || d.body;
+        const t = (id, x, y) => new Touch({ identifier: id, target, clientX: x, clientY: y, screenX: x, screenY: y });
+        const fire = (type, list, ch) => target.dispatchEvent(new TouchEvent(type, { touches: list.map((p) => t(...p)), changedTouches: (ch || list).map((p) => t(...p)), bubbles: true, cancelable: true }));
+        const steps = [["touchstart", [[1, 600, 400]]], ["touchstart", [[1, 600, 400], [2, 700, 400]], [[2, 700, 400]]]];
+        for (let i = 1; i <= 8; i++) steps.push(["touchmove", [[1, 600 - i * 10, 400], [2, 700 + i * 10, 400]]]);
+        steps.push(["touchend", [], [[1, 520, 400], [2, 780, 400]]]);
+        for (const [type, list, ch] of steps) { fire(type, list, ch); await new Promise((r) => setTimeout(r, 16)); }
+      });
+      await until(q, () => C.reader.pageZoom() > 1.5);
+      // Zoomed, the screen is still the two sheets it was: the transform doesn't count.
+      assert.strictEqual(String(await q.evaluate(() => C.reader.lockedPages())), "4,5", "both pages of the screen can be drawn on while zoomed");
+      // Page view's sheet 3 is a jump to the screen it's on, zoom or not.
+      await q.evaluate(() => openPageView());
+      await q.locator('#readingSheet[data-kind="pageview"]:not([hidden]) .pv-sheet[data-n="3"]').click();
+      await until(q, () => !state.sheet);
+      const o = await q.evaluate(() => ({ locked: String(C.reader.lockedPages()), zoom: C.reader.pageZoom(), x: Math.abs(C.reader.frameWin.scrollX) / C.reader.frameDoc.documentElement.getBoundingClientRect().width }));
+      assert.deepStrictEqual(o, { locked: "2,3", zoom: 1, x: 1 });
+      // Each layer back over its own sheet.
+      const off = await q.evaluate(() => [...C.reader.frameDoc.querySelectorAll(".co-ink")].map((svg) => {
+        const img = C.reader.pageImg(svg.dataset.page), b = C.reader.pageBox(img), ir = img.getBoundingClientRect(), r = svg.getBoundingClientRect();
+        return Math.max(Math.abs(r.left - (ir.left + b.left - img.offsetLeft)), Math.abs(r.top - (ir.top + b.top - img.offsetTop)), Math.abs(r.width - b.width));
+      }));
+      assert.ok(off.length && Math.max(...off) < 1, "layers over their sheets: " + off);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await ctx.close();
     });
@@ -3128,7 +3208,7 @@ function zipOf(files) {
       await grid.waitFor();
       await grid.click();
       await q.waitForFunction(() => JSON.parse(localStorage.getItem("waypage.layout")) === "grid");
-      assert.match(await q.locator("#menuSheet .lib-view .choice-note").first().textContent(), /three across/);
+      assert.strictEqual(await q.locator("#menuSheet .lib-view .choice-note").count(), 0, "no line under the layouts (Daniel, 2026-12-16)");
       const top = await q.evaluate(() => { const r = document.querySelector("#topBar").getBoundingClientRect(); return { w: document.documentElement.scrollWidth, h: r.height }; });
       assert.ok(top.w <= 360, "the bar fits a small phone: " + JSON.stringify(top));
       await q.evaluate(() => history.back());
@@ -3964,7 +4044,7 @@ c("bk1", { at: 0.01 })]);
         window.played = null;
         openFolder("Tale");
         renderFolder();
-        await wait(() => document.querySelector("#folderView .folder-narrate[data-ids='s1']"));
+        await wait(() => document.querySelector("#folderView .folder-narrate[data-clip='s1']"));
         document.querySelector("#folderView .folder-narrate").click();
         await wait(() => window.played);
         out.again = window.played.key + ":" + window.played.start;
@@ -4074,6 +4154,305 @@ c("bk1", { at: 0.01 })]);
       assert.ok(got.picked.startsWith("Third sentence 12"), got.picked);
       assert.ok(/^Paragraph 20 has words/.test(got.middle), got.middle);
       assert.strictEqual(got.top, "Here");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    // A double tap on a sentence while Narrate plays reads from its start
+    // (Unreleased): on a phone, in Hebrew, and with a mouse's double click.
+    const dtClip = async (q, id, he) => {
+      await q.evaluate(async ([id, he]) => {
+        const S = window.Waypage.store;
+        const c = { id, url: "https://example.com/" + id, title: he ? "כאן" : "Here", site: "example.com", savedAt: 1001, minutes: 3, mode: "links", at: 0, lang: he ? "he" : "" };
+        await S.writeIndex([c]);
+        let body = "<h1>" + c.title + "</h1>";
+        for (let i = 0; i < 40; i++) body += he ? "<p>פסקה " + i + " יש בה מילים ועוד מילים. משפט שני " + i + " ממשיך הלאה עוד קצת. משפט שלישי " + i + " מסיים אותה.</p>"
+          : "<p>Paragraph " + i + " has words and more words. Second sentence " + i + " goes on a little further. Third sentence " + i + " ends it.</p>";
+        await S.writePage(id, "<!doctype html><html" + (he ? ' lang="he" dir="rtl"' : "") + "><body>" + body + "</body></html>", c);
+      }, [id, he]);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async (id) => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = (o) => { window.played = o; return Promise.resolve(); };
+        sp.stop = () => Promise.resolve();
+        sp.pause = () => Promise.resolve();
+        openPage(id);
+        await new Promise((ok) => { const t = setInterval(() => { if (state.open && C.reader.readable().length > 40) { clearInterval(t); ok(); } }, 50); });
+        await C.reader.placed();
+      }, id);
+    };
+    // Where a word of the paragraph across the middle of the screen is, in the app's coordinates.
+    const dtWord = (q, word) => q.evaluate((word) => {
+      const f = document.getElementById("readerFrame"), d = f.contentDocument, fr = f.getBoundingClientRect();
+      const para = [...d.querySelectorAll("p")].find((x) => { const r = x.getBoundingClientRect(); return r.top > 250 && r.bottom < 600; });
+      const text = [...para.childNodes].find((n) => n.nodeType === 3 && n.data.includes(word));
+      const r = d.createRange();
+      r.setStart(text, text.data.indexOf(word));
+      r.setEnd(text, text.data.indexOf(word) + word.length);
+      const b = r.getBoundingClientRect();
+      return { x: fr.left + b.left + b.width / 2, y: fr.top + b.top + b.height / 2, n: para.textContent.match(/\d+/)[0] };
+    }, word);
+    const dtFirst = (q) => q.evaluate(() => (window.played ? window.played.items[Math.max(0, window.played.start)] : null));
+    const dtTwice = async (q, at) => { await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(80); await q.touchscreen.tap(at.x, at.y); await q.waitForTimeout(450); };
+    const barAway = (q) => q.evaluate(() => document.getElementById("readerView").classList.contains("bar-away"));
+
+    await test("a double tap on a sentence while Narrate plays reads from its start, paused moves there; a tap waits while it plays or is paused (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "dt01", false);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing" && document.getElementById("readerFrame").contentDocument.documentElement.hasAttribute("data-co-aloud"));
+      await q.waitForTimeout(600);
+      // Double tap "goes" in the middle of the second sentence.
+      let at = await dtWord(q, "goes");
+      const bar = await barAway(q);
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => aloud.state), "playing");
+      assert.strictEqual(await barAway(q), bar, "the bar stays as it was");
+      assert.strictEqual(await q.evaluate(() => { const r = document.querySelector(".read-here"); return !!r && !r.hidden; }), false);
+      assert.strictEqual(await q.evaluate(() => String(document.getElementById("readerFrame").contentDocument.getSelection())), "");
+      // One tap while it plays shows or hides the bar after the wait, and reads nothing again.
+      await q.waitForTimeout(400);
+      at = await dtWord(q, "ends");
+      await q.evaluate(() => { window.played = null; });
+      await q.touchscreen.tap(at.x, at.y);
+      await q.waitForTimeout(100);
+      assert.strictEqual(await barAway(q), bar, "not yet");
+      await q.waitForTimeout(300);
+      assert.strictEqual(await barAway(q), !bar, "after the wait");
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      // Paused (2026-12): a tap waits too; a double tap moves the place to
+      // its sentence and stays paused, reading nothing until Play.
+      await q.evaluate(() => setAloud("paused", aloud.index));
+      at = await dtWord(q, "goes");
+      const was = await barAway(q);
+      await q.touchscreen.tap(at.x, at.y);
+      await q.waitForTimeout(60);
+      assert.strictEqual(await barAway(q), was, "not yet while paused either");
+      await q.waitForTimeout(400);
+      assert.strictEqual(await barAway(q), !was, "after the wait");
+      await q.waitForTimeout(300);
+      await q.evaluate(() => { window.resumed = 0; const sp = window.Waypage.platform.speech; sp.resume = () => { window.resumed++; return Promise.resolve(); }; sp.seek = () => { window.sought = (window.sought || 0) + 1; return Promise.resolve(); }; });
+      await dtTwice(q, at);
+      assert.strictEqual(await q.evaluate(() => window.played), null, "nothing read yet");
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Second sentence " + at.n + " goes"));
+      // Next while it's moved: the place moves on, still paused, the phone's old reading left alone.
+      await q.evaluate(() => moveAloud(1));
+      assert.strictEqual(await q.evaluate(() => window.sought || 0), 0);
+      assert.ok((await q.evaluate(() => aloud.items[aloud.index])).startsWith("Paragraph " + (Number(at.n) + 1) + " has"));
+      await q.evaluate(() => moveAloud(-1));
+      // Play reads the new reading from there, not the old one.
+      await q.locator("#aloudPlay").click();
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Paragraph " + at.n + " has"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => window.resumed), 0);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "playing");
+      // Paused again and moved, then Play on the lock screen (the phone's old reading says playing): the new one starts.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
+      await dtTwice(q, at);
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      await q.evaluate(() => heardProgress({ key: aloud.key, index: 0, state: "playing" }));
+      await until(q, () => !!window.played);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      await q.evaluate(() => setAloud("paused", aloud.index));
+      // Narrate off: the same.
+      await q.evaluate(() => { stopAloud(); window.played = null; });
+      await q.waitForTimeout(300);
+      await dtTwice(q, await dtWord(q, "goes"));
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.documentElement.hasAttribute("data-co-aloud")), false);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("a double tap while Narrate plays reads from its sentence in a Hebrew clip, right to left (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "dt02", true);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "ממשיך");
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    // Mark: Sentence (Unreleased): only the sentence being said is lit,
+    // reckoned from the time the voice has spent on its piece; Paragraph
+    // (the default) lights the paragraph as before.
+    const sentLit = (q) => q.evaluate(() => {
+      const w = C.reader.frameWin, h = w.CSS.highlights.get("co-sent"), r = h && [...h][0];
+      const el = C.reader.frameDoc.querySelector(".co-speaking");
+      return { text: r ? r.toString() : "", by: !!el && el.classList.contains("co-by-sentence"), bg: el ? w.getComputedStyle(el).backgroundColor : "" };
+    });
+    // Puts the voice `ms` into the piece it's on and paints.
+    const sentAt = (q, ms) => q.evaluate((ms) => { pipTick(aloud.key, aloud.index, true); pipClock.since = Date.now() - ms; pipClock.spent = 0; paintSaid(); }, ms);
+    // How long into the piece the reckoning moves to its sentence `n`.
+    const sentMs = (q, n) => q.evaluate((n) => { const item = aloud.items[aloud.index]; for (let ms = 0; ms < 60000; ms += 50) if (C.narrate.sentenceSaid(item, ms, paceFor()).index === n) return ms + 100; return -1; }, n);
+
+    await test("Mark: Sentence lights only the sentence being said and moves on with the voice; Paragraph lights the paragraph (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await dtClip(q, "ms01", false);
+      await q.evaluate(() => store("waypage.aloudMark", "sentence"));
+      await q.evaluate(() => startAloud(3));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(300);
+      let lit = await sentLit(q);
+      assert.strictEqual(lit.text, "Paragraph 2 has words and more words.");
+      assert.ok(lit.by, "the paragraph shows no light of its own");
+      assert.strictEqual(lit.bg, "rgba(0, 0, 0, 0)");
+      await sentAt(q, await sentMs(q, 1));
+      assert.strictEqual((await sentLit(q)).text, "Second sentence 2 goes on a little further.");
+      await sentAt(q, await sentMs(q, 2));
+      assert.strictEqual((await sentLit(q)).text, "Third sentence 2 ends it.");
+      // The mark moves by itself while the voice plays.
+      await sentAt(q, 0);
+      const next = await sentMs(q, 1);
+      await q.waitForTimeout(next + 400);
+      assert.strictEqual((await sentLit(q)).text, "Second sentence 2 goes on a little further.");
+      // The next piece starts at its first sentence.
+      await q.evaluate(() => { const i = aloud.index + 1; pipTick(aloud.key, i, true); setAloud("playing", i); });
+      assert.strictEqual((await sentLit(q)).text, "Paragraph 3 has words and more words.");
+      // Paragraph, picked in Narrate's settings: the paragraph is lit as before, no sentence.
+      await q.evaluate(() => { store("waypage.sheetTab", "aloud"); toggleSheet("reading"); });
+      await q.locator('[data-part="aloud"]:not([hidden]) .seg-item', { hasText: "Paragraph" }).click();
+      assert.strictEqual(await q.evaluate(() => load("waypage.aloudMark", "")), "paragraph");
+      lit = await sentLit(q);
+      assert.strictEqual(lit.text, "");
+      assert.ok(!lit.by);
+      assert.notStrictEqual(lit.bg, "rgba(0, 0, 0, 0)");
+      // And back: the row shows the pick, the sentence is lit again.
+      await q.locator('[data-part="aloud"]:not([hidden]) .seg-item', { hasText: "Sentence" }).click();
+      assert.strictEqual((await sentLit(q)).text, "Paragraph 3 has words and more words.");
+      // Stopped: nothing lit.
+      await q.evaluate(() => stopAloud());
+      await q.waitForTimeout(200);
+      assert.strictEqual((await sentLit(q)).text, "");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Mark: Sentence in a Hebrew clip, right to left, and the double tap reads from the sentence as it's marked (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await dtClip(q, "ms02", true);
+      await q.evaluate(() => store("waypage.aloudMark", "sentence"));
+      await q.evaluate(() => startAloud(3));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(300);
+      assert.strictEqual((await sentLit(q)).text, "פסקה 2 יש בה מילים ועוד מילים.");
+      await sentAt(q, await sentMs(q, 1));
+      assert.strictEqual((await sentLit(q)).text, "משפט שני 2 ממשיך הלאה עוד קצת.");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "ממשיך");
+      await q.evaluate(() => { window.played = null; });
+      await dtTwice(q, at);
+      assert.ok((await dtFirst(q) || "").startsWith("משפט שני " + at.n + " ממשיך"), await dtFirst(q));
+      // Paused, a double tap moves the mark to its sentence and stays paused.
+      await q.evaluate(() => { setAloud("paused", aloud.index); window.played = null; });
+      const third = await dtWord(q, "מסיים");
+      await dtTwice(q, third);
+      assert.strictEqual(await q.evaluate(() => aloud.state), "paused");
+      assert.strictEqual(await q.evaluate(() => window.played), null);
+      assert.strictEqual((await sentLit(q)).text, "משפט שלישי " + third.n + " מסיים אותה.");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("Mark: Sentence follows the sentence down a paragraph taller than the screen (Unreleased)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = { id: "ms03", url: "https://example.com/ms03", title: "Tall", site: "example.com", savedAt: 1001, minutes: 3, mode: "links", at: 0, lang: "" };
+        await S.writeIndex([c]);
+        let p = "";
+        for (let i = 0; i < 40; i++) p += "Sentence number " + i + " of the tall paragraph says a few words. ";
+        await S.writePage("ms03", "<!doctype html><html><body><h1>Tall</h1><p>" + p + "</p><p>After.</p></body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async () => {
+        const sp = window.Waypage.platform.speech;
+        sp.play = () => Promise.resolve(); sp.stop = () => Promise.resolve(); sp.pause = () => Promise.resolve();
+        store("waypage.aloudMark", "sentence");
+        openPage("ms03");
+        await new Promise((ok) => { const t = setInterval(() => { if (state.open && C.reader.readable().length >= 3) { clearInterval(t); ok(); } }, 50); });
+        await C.reader.placed();
+        startAloud(1);
+      });
+      await until(q, () => aloud.state === "playing");
+      // The voice on the paragraph's last piece, at its last sentence.
+      await q.evaluate(() => {
+        const last = aloud.map.lastIndexOf(1);
+        pipTick(aloud.key, last, true);
+        setAloud("playing", last);
+        pipClock.since = Date.now() - 600000;
+        paintSaid();
+      });
+      await q.waitForTimeout(1200);
+      const seen = await q.evaluate(() => {
+        const w = C.reader.frameWin, r = [...w.CSS.highlights.get("co-sent")][0], b = r.getBoundingClientRect();
+        return { text: r.toString(), top: b.top, bottom: b.bottom, h: w.innerHeight, para: C.reader.frameDoc.querySelector("p").getBoundingClientRect().top };
+      });
+      assert.ok(seen.text.startsWith("Sentence number 39"), seen.text);
+      assert.ok(seen.top > 0 && seen.bottom < seen.h, JSON.stringify(seen));
+      assert.ok(seen.para < 0, "scrolled down the paragraph, not back to its top");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Mark sits in Narrate's settings in Settings too, in Hebrew (Unreleased)", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+      await ctx.addInitScript(() => localStorage.setItem("waypage.lang", "he"));
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => openSettings(false, "reading"));
+      await q.locator("#settingsView:not([hidden])").waitFor();
+      await until(q, () => !!document.querySelector('input[name^="aloudMark-"]'));
+      const row = await q.evaluate(() => {
+        const r = document.querySelector('input[name^="aloudMark-"]').closest(".rc-row");
+        return r ? { label: r.querySelector(".rc-label").textContent, faces: [...r.querySelectorAll(".seg-face")].map((f) => f.textContent), on: r.querySelector("input:checked").value } : null;
+      });
+      assert.strictEqual(await q.evaluate(() => document.documentElement.lang), "he");
+      assert.deepStrictEqual(row, { label: "סימון", faces: ["פסקה", "משפט"], on: "paragraph" });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
+    await test("a double click on a sentence while Narrate plays reads from it, and leaves no word selected (Unreleased)", async () => {
+      const q = await page(browser, 1280);
+      await dtClip(q, "dt03", false);
+      await q.evaluate(() => startAloud(0));
+      await until(q, () => aloud.state === "playing");
+      await q.waitForTimeout(600);
+      const at = await dtWord(q, "goes");
+      await q.evaluate(() => { window.played = null; });
+      await q.mouse.dblclick(at.x, at.y);
+      await q.waitForTimeout(450);
+      assert.ok((await dtFirst(q) || "").startsWith("Second sentence " + at.n + " goes"), await dtFirst(q));
+      assert.strictEqual(await q.evaluate(() => String(document.getElementById("readerFrame").contentDocument.getSelection())), "");
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -4304,6 +4683,160 @@ c("bk1", { at: 0.01 })]);
       await q.evaluate(() => { document.querySelector("#downloads .app-update .card-actions button").click(); });
       await q.evaluate(() => new Promise((go) => setTimeout(go, 100)).then(() => window.finishUpdate("done")));
       await until(q, () => upd.phase === "ready" && window.installed === true);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    // Test builds as the app has them: two builds, a pull request's
+    // description, and a download the test ends itself.
+    const testBuilds = (q) => q.evaluate(async () => {
+      const P = window.Waypage.platform, sha = (c) => c.repeat(40);
+      P.native = P.android = true;
+      Object.defineProperty(P, "build", { value: { repo: "o/r", sha: sha("f") } });
+      const rel = (tag, title, pr, c, size) => ({ tag_name: tag, name: "Test: " + title, prerelease: true,
+        // A minute apart: the list is newest first, and the clock may tick between two "now"s.
+        published_at: new Date(Date.now() - pr * 60000).toISOString(),
+        body: "version: " + APP_VERSION + "\nbranch: b\ncommit: " + sha(c) + "\npr: " + pr + "\n\nx", assets: [{ name: "Waypage.apk", size }] });
+      const body = "## What to test\nInstall it first.\n\n1. **Open** it\n   - Tap **here** <b id=evil>x</b>\n   - [ ] It opens\n   - [ ] It stays\n";
+      window.asked = [];
+      P.fetchText = async (u) => { window.asked.push(u); return { status: 200, text: JSON.stringify(/\/pulls\//.test(u) ? { body } : [rel("test-a", "First build", 11, "a", 49e6), rel("test-b", "Second build", 12, "b", 48e6), { tag_name: "app-v" + APP_VERSION, assets: [] }]) }; };
+      window.runs = []; window.cancelled = []; window.installed = [];
+      P.downloadUpdate = (v, onProgress) => new Promise((ok, no) => { onProgress(0.4, 4e6, 1e7); window.runs.push({ v, onProgress, ok, no }); });
+      P.cancelUpdate = async (k) => { window.cancelled.push(k); return true; };
+      P.openInstaller = async (u) => { window.installed.push(u); };
+      openSettings();
+      openPreviews();
+    });
+    const testRowText = (q, n) => q.evaluate((i) => { const r = document.querySelectorAll("#previewsSection .test-row")[i]; return r ? r.innerText.replace(/\n+/g, "|") : ""; }, n);
+
+    await test("Test builds: one download at a time, and Cancel ends it for good", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      assert.ok(/First build.*#11 · 49 MB\|Install/.test(await testRowText(q, 0)), await testRowText(q, 0));
+      await q.locator(".test-row").nth(0).locator(".btn-small").click();
+      await until(q, () => upd.phase === "downloading");
+      assert.ok(/Downloading · 40% · 4.0 of 10 MB/.test(await testRowText(q, 0)));
+      // Progress leaves the X where it is, so a press on it lands.
+      const kept = await q.evaluate(() => { const x = document.querySelector('.test-row [aria-label="Cancel the download"]'); window.runs[0].onProgress(0.5, 5e6, 1e7); return x.isConnected && document.querySelector(".test-row .choice-note").textContent; });
+      assert.ok(/50%/.test(kept), String(kept));
+      await q.locator(".test-row").nth(1).locator(".btn-small").click();
+      const second = await q.evaluate(() => ({ runs: window.runs.length, tag: upd.tag, phase: upd.phase, said: $("toast").innerText }));
+      assert.deepStrictEqual([second.runs, second.tag, second.phase], [1, "test-a", "downloading"]);
+      assert.ok(/already downloading/.test(second.said), second.said);
+      await q.locator('.test-row [aria-label="Cancel the download"]').click();
+      assert.ok(/49 MB\|Install/.test(await testRowText(q, 0)), await testRowText(q, 0));
+      assert.deepStrictEqual(await q.evaluate(() => window.cancelled), ["test-a-aaaaaaa"]);
+      // The other one starts, and the cancelled one's end doesn't touch it.
+      await q.locator(".test-row").nth(1).locator(".btn-small").click();
+      const after = await q.evaluate(async () => {
+        window.runs[0].onProgress(0.9, 9e6, 1e7);
+        window.runs[0].no(Object.assign(new Error("x"), { code: "CANCELLED" }));
+        await new Promise((r) => setTimeout(r, 50));
+        const mid = [upd.tag, upd.phase, upd.pct];
+        window.runs[1].ok("file:///b.apk");
+        await new Promise((r) => setTimeout(r, 50));
+        return { mid, phase: upd.phase, installed: window.installed, kept: load("waypage.update", null) };
+      });
+      assert.deepStrictEqual(after.mid, ["test-b", "downloading", 40]);
+      assert.deepStrictEqual([after.phase, after.installed, after.kept.ready, after.kept.key], ["ready", ["file:///b.apk"], true, "test-b-bbbbbbb"]);
+      assert.ok(/Downloaded, ready to install\|Install/.test(await testRowText(q, 1)));
+      // Still ready once an update check has taken the state over.
+      await q.evaluate(() => setUpd({ phase: "current", tag: null, key: null, latest: null }));
+      assert.ok(/Downloaded, ready to install/.test(await testRowText(q, 1)));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("an update cancelled in Downloads is on offer again; a cancelled test build gives the update back", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      const got = await q.evaluate(async () => {
+        setUpd({ phase: "available", latest: "9.9.9", notes: "n" });
+        startUpdate();
+        cancelUpdate();
+        const one = [upd.phase, upd.latest, load("waypage.update", null)];
+        installPreview(pv.list[0]);
+        pauseUpdate();
+        window.runs[1].no(Object.assign(new Error("Paused"), { code: "PAUSED" }));
+        await new Promise((r) => setTimeout(r, 30));
+        const two = [upd.phase, upd.tag];
+        cancelUpdate();
+        return { one, two, three: [upd.phase, upd.latest, upd.tag] };
+      });
+      assert.deepStrictEqual(got, { one: ["available", "9.9.9", null], two: ["paused", "test-a"], three: ["available", "9.9.9", null] });
+      await q.context().close();
+    });
+
+    await test("a download that ended or goes on after Android closed the app is picked up", async () => {
+      const q = await page(browser, 390);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      const got = await q.evaluate(async () => {
+        const P = window.Waypage.platform, out = [];
+        P.clearOldUpdates = async () => {};
+        const fresh = (kept) => { Object.assign(upd, { phase: "idle", latest: null, tag: null, key: null, apk: null }); updKept = kept; };
+        const kept = { latest: "test build of b", tag: "test-a", key: "test-a-aaaaaaa", url: null, ready: false };
+        for (const [state, tapped] of [["ready", false], ["ready", true], ["running", false], ["none", false]]) {
+          fresh(kept);
+          P.updateFile = async () => ({ state, uri: "file:///a.apk" });
+          P.openedToInstall = async () => tapped;
+          window.installed = []; window.runs = [];
+          await restoreUpdate();
+          out.push([upd.phase, window.installed.length, window.runs.length, !!updKept]);
+        }
+        return out;
+      });
+      assert.deepStrictEqual(got, [["ready", 0, 0, true], ["ready", 1, 0, true], ["downloading", 0, 1, true], ["idle", 0, 0, false]]);
+      // A release found after that is the release, not the test build's file.
+      const next = await q.evaluate(async () => {
+        Object.assign(upd, { phase: "ready", latest: "test build of b", tag: "test-a", key: "test-a-aaaaaaa", apk: "file:///a.apk" });
+        const P = window.Waypage.platform;
+        Object.defineProperty(P, "ready", { value: Promise.resolve(P.build) });
+        P.fetchText = async (u) => ({ status: 200, text: JSON.stringify(/latest/.test(u) ? { tag_name: "app-v99.0.0", body: "n" } : [{ tag_name: "app-v99.0.0", body: "n", assets: [] }]) });
+        await checkForNewerApp(true);
+        return [upd.phase, upd.latest, upd.tag, upd.key];
+      });
+      assert.deepStrictEqual(next, ["available", "99.0.0", null, null]);
+      await q.context().close();
+    });
+
+    await test("a test build's sheet: what to test as text, ticks kept for that commit, its own buttons", async () => {
+      const q = await page(browser, 320);
+      await testBuilds(q);
+      await q.locator(".test-row").nth(1).waitFor();
+      // In Hebrew an English name keeps to the right, with the line under it.
+      const side = await q.evaluate(() => {
+        document.documentElement.dir = "rtl";
+        const l = document.querySelector(".test-row .row-label"), r = document.createRange();
+        r.selectNodeContents(l);
+        const gap = l.getBoundingClientRect().right - r.getBoundingClientRect().right;
+        document.documentElement.dir = "ltr";
+        return gap;
+      });
+      assert.ok(Math.abs(side) < 2, "off the right side by " + side);
+      await q.locator(".test-row").nth(0).locator(".row-x").click();
+      await q.locator(".test-check").nth(1).waitFor();
+      const seen = await q.evaluate(() => ({ evil: !!document.getElementById("evil"), text: document.querySelector(".test-do").textContent, bold: document.querySelector(".test-do strong").textContent,
+        wide: $("menuBody").scrollWidth - $("menuBody").clientWidth, asked: window.asked.filter((u) => /pulls/.test(u)) }));
+      assert.deepStrictEqual(seen, { evil: false, text: "Tap here <b id=evil>x</b>", bold: "here", wide: 0, asked: ["https://api.github.com/repos/o/r/pulls/11"] });
+      await q.locator(".test-check").nth(1).click();
+      await q.locator(".test-foot .btn-primary").click();
+      await q.locator(".test-foot .danger").waitFor();
+      assert.ok(await q.locator(".test-check input").nth(1).isChecked(), "the tick went as the buttons changed");
+      await q.locator(".test-foot .danger").click();
+      await q.locator(".test-foot .btn-primary").waitFor();
+      await q.goBack();
+      await until(q, () => !state.menu && state.section === "previews" && $("menuSheet").hidden);
+      const ticks = await q.evaluate(() => {
+        const [a, b] = pv.list;
+        const had = [testTicks(a), testTicks({ ...a, sha: "c".repeat(40) })];
+        pv.list = [b];
+        setTick(b, "y", true);
+        return { had, left: Object.keys(load("waypage.testTicks", null)) };
+      });
+      assert.deepStrictEqual(ticks, { had: [["Open it\nIt stays"], []], left: ["test-b@" + "b".repeat(40)] });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -4840,11 +5373,36 @@ c("bk1", { at: 0.01 })]);
         return [Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height), svg.getAttribute("viewBox")];
       });
       assert.ok(fit.slice(0, 4).every((v) => v < 1.5), JSON.stringify(fit));
+      // The pen's side button pressed twice while it hovers (Android, the Pen plugin's word)
+      // swaps the colour with the one used before it, and the bar shows it.
+      await q.locator('.ink-bar [data-act="tool:pen"]').click();
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
+      await q.locator('.ink-bar [data-act="color:red"]').click();
+      const pressedDot = () => q.evaluate(() => [...document.querySelectorAll('.ink-bar [data-act^="color:"][aria-pressed="true"]')].map((b) => b.dataset.act).join());
+      const pressTwice = () => q.evaluate(() => {
+        const hover = { near: true, down: false, button: false, eraser: false, tool: 2, buttons: 0 }, press = { ...hover, button: true, eraser: true, buttons: 32 };
+        for (const s of [hover, press, hover, press, hover]) Waypage.ink.fromPhone(s);
+        Waypage.ink.fromPhone({ near: false });
+      });
+      assert.strictEqual(await pressedDot(), "color:red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:ink", "a double press brings the colour before back");
+      assert.deepStrictEqual(await q.evaluate(() => { const o = JSON.parse(localStorage.getItem("waypage.ink")); return [o.colors.pen, o.prev.pen]; }), ["ink", "red"], "and it's kept, with the one before");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "again swaps back");
+      await pressTwice();
       // Kept: on this device, beside the clip, and back when the clip is opened again.
       await q.waitForTimeout(1200);
       const saved = await q.evaluate((i) => Waypage.store.readInk(i), noteId);
       assert.strictEqual(saved.pages["1"].length, 3);
       await open();
+      // The colour and the one before it come back with the app.
+      await until(q, () => !!document.querySelector('.ink-bar [data-act^="color:"]'));
+      assert.strictEqual(await pressedDot(), "color:ink");
+      assert.strictEqual(await q.evaluate(() => Waypage.ink.state().prevColors.pen), "red");
+      await pressTwice();
+      assert.strictEqual(await pressedDot(), "color:red", "and still swap");
+      await q.locator('.ink-bar [data-act="color:ink"]').click();
       await until(q, () => !!document.getElementById("readerFrame").contentDocument.querySelector(".co-ink[data-page='1'] path"));
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-ink[data-page='1'] path").length), 3);
       assert.strictEqual(await q.evaluate(() => document.getElementById("readerFrame").contentDocument.querySelector(".co-ink").dataset.on), "1", "a note opens with its pen ready");
@@ -5551,7 +6109,7 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
-    await test("Filter: words hidden or starred and an A/N cut painted over the page, the text itself untouched; a clip's own list adds to the global one; the Filter and Narrate switches in Layout (2026-12)", async () => {
+    await test("Filter: words hidden or starred and an A/N cut painted over the page, the text itself untouched; a clip's own list adds to the global one; the Filter tab and Narrate button always there (2026-12-15)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
         const html = '<!doctype html><html><body><div class="co-body"><p>The damn keeper said hello, and classy words.</p><p>Then A/N: please review this. Thanks!</p><p>Second note paragraph.</p></div></body></html>';
@@ -5611,14 +6169,14 @@ c("bk1", { at: 0.01 })]);
       f = await frame();
       assert.ok(/damn/.test(f.visible) && /Second note paragraph/.test(f.visible), "the clip leaves the global list: " + f.visible);
       await q.evaluate(() => { filterScope = "all"; const { f, keep } = filterList(false); f.on = false; keep(); });
-      // The Filter tab and Narrate button switches, per kind, both on until turned off.
-      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), narrateButtonOn({ id: "x" }), narrateButtonOn({ comic: true })]), [true, true, true]);
-      await q.evaluate(() => { setFilterTab(false); setNarrateButton(false); });
-      assert.deepStrictEqual(await q.evaluate(() => [filterTabOn({ id: "x" }), filterTabOn({ comic: true }), narrateButtonOn({ id: "x" })]), [false, true, false], "per kind");
+      // The Filter tab and Narrate button are always there (2026-12-15): no switches for them in Layout.
       await q.evaluate(() => { openSheet("reading"); });
       const tabs = await q.locator(".sheet-tabs .seg-item").allTextContents();
-      assert.ok(!tabs.includes("Filter") && !tabs.includes("Narrate"), tabs.join());
-      assert.ok(await q.locator('#readerAloud').isHidden(), "the Narrate button goes with its switch");
+      assert.ok(tabs.includes("Filter") && tabs.includes("Narrate"), tabs.join());
+      assert.strictEqual(await q.locator('[data-pref="narrateButton"], [data-pref="filterTab"]').count(), 0);
+      assert.ok(await q.locator("#readerAloud").isVisible());
+      // Icons, with only the open tab's name in view.
+      assert.deepStrictEqual(await q.locator(".sheet-tabs .tab-name").evaluateAll((n) => n.filter((x) => x.getBoundingClientRect().width > 2).length), 1);
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -5635,6 +6193,7 @@ c("bk1", { at: 0.01 })]);
       });
       const doc = () => document.getElementById("readerFrame").contentDocument;
       await until(q, () => document.getElementById("readerFrame").contentDocument.querySelectorAll(".co-flt-sign").length === 2);
+      await screensStill(q);
       const seen = () => q.evaluate(() => {
         const d = document.getElementById("readerFrame").contentDocument;
         const w = d.createTreeWalker(d.body, 4);
@@ -5949,6 +6508,112 @@ c("bk1", { at: 0.01 })]);
       fs.rmSync(dir, { recursive: true, force: true });
     });
 
+    await test("Select in a collection or a series ticks what's tapped, with Narrate beside Continue (2026-12-21)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const S = window.Waypage.store;
+        const c = (id, folder, extra) => ({ id, url: "https://example.com/" + id, title: id, site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder, folderAt: Number(id.slice(1)), ...extra });
+        const list = [c("m1", "Saga", { folderSeries: true, folderIn: "Shelf" }), c("m2", "Saga", { folderSeries: true, folderIn: "Shelf" }), c("s1", "Shelf"), c("s2", "Shelf")];
+        await S.writeIndex(list);
+        for (const x of list) await S.writePage(x.id, "<!doctype html><html><body><p>" + x.id + "</p></body></html>", x);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      for (const [name, id] of [["Shelf", "s2"], ["Saga", "m2"]]) {
+        await q.evaluate((n) => openFolder(n), name);
+        await q.locator("#folderBody .folder-narrate").waitFor();
+        await q.click("#folderSelect");
+        await q.locator('#folderBody li[data-id="' + id + '"] button').first().click();
+        assert.strictEqual(await q.locator('#folderBody li[data-id="' + id + '"].picked').count(), 1, name);
+        assert.strictEqual(await q.textContent("#selectCount"), "1 clip picked");
+        // A title ends before the tick (it sat on it, seen in Hebrew with an English title).
+        if (name === "Saga") assert.ok(await q.evaluate(() => { const r = (s) => document.querySelector('#folderBody li[data-id="m2"] ' + s).getBoundingClientRect(); return r(".choice-text").right + 7 <= r(".pick").left; }), "the tick is clear of the title");
+        await q.click("#selectCancel");
+        await until(q, () => !state.select);
+      }
+      const errors = q.errors.filter((e) => !/waypage-fetch|example\.com|ERR_/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Continue is round at both ends whenever Narrate beside it is hidden, and flat beside it when it shows (2026-12-22)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const c = { id: "r1", url: "https://example.com/r1", title: "One", site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder: "Shelf", folderAt: 1 };
+        await C.store.writeIndex([c]);
+        await C.store.writePage(c.id, "<!doctype html><html><body><p>x</p></body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => openFolder("Shelf"));
+      await q.locator("#folderBody .folder-narrate").waitFor();
+      const ends = () => q.evaluate(() => { const s = getComputedStyle(document.querySelector("#folderBody .folder-go")); return [s.borderStartStartRadius !== "0px", s.borderStartEndRadius !== "0px", s.borderEndEndRadius !== "0px"]; });
+      assert.deepStrictEqual(await ends(), [true, false, false], "beside Narrate");
+      await q.click("#folderSelect");
+      assert.deepStrictEqual(await ends(), [true, true, true], "while picking");
+      await q.click("#selectCancel");
+      await until(q, () => !state.select);
+      assert.deepStrictEqual(await ends(), [true, false, false], "after picking");
+      await q.evaluate(() => { document.querySelector("#folderBody .folder-narrate").hidden = true; });
+      assert.deepStrictEqual(await ends(), [true, true, true], "while it is narrated");
+      await q.context().close();
+    });
+
+    await test("Find chapters from a collection's + saves the story as a series inside it (2026-12-21)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const c = (id, folder, extra) => ({ id, url: "https://example.com/" + id, title: id, site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder, folderAt: 1, ...extra });
+        // Bare holds only a series; Shelf has a clip of its own.
+        const list = [c("s1", "Shelf"), c("m1", "Saga", { folderSeries: true, folderIn: "Bare" })];
+        await C.store.writeIndex(list);
+        for (const x of list) await C.store.writePage(x.id, "<!doctype html><html><body><p>x</p></body></html>", x);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      const add = async (into, title, n) => {
+        await q.evaluate(([into, title, n, url]) => {
+          C.save.findChapters = async () => ({ links: [1, 2].map((i) => url + "?" + n + "=" + i), title, page: url + "?story=" + n });
+          openFolder(into);
+        }, [into, title, n, ARTICLE]);
+        await until(q, (f) => state.folder === f, into);
+        await q.click("#folderAdd");
+        await q.fill("#batchView .batch-links", ARTICLE + "?story=" + n);
+        await q.click("#batchView .batch-find");
+        await until(q, () => linksFrom(document.querySelector("#batchView .batch-links").value).length === 2);
+      };
+      const save = async (name, count) => {
+        await q.click("#batchView .batch-go");
+        await until(q, ([name, count]) => folderPages(name).length === count && !state.saving.length && !runs.size, [name, count], 30000);
+      };
+      const where = (name) => q.evaluate((n) => [isSeriesFolder(n), seriesHost(n), folderPages(n).every((p) => p.folderSeries)], name);
+      await add("Shelf", "Novel One", "a");
+      assert.strictEqual(await q.textContent("#batchView .batch-go"), "Save 2 clips into Novel One");
+      assert.ok(/It goes in Shelf/.test(await q.textContent("#batchView")));
+      await save("Novel One", 2);
+      assert.deepStrictEqual(await where("Novel One"), [true, "Shelf", true]);
+      assert.strictEqual(await q.evaluate(() => folderPages("Shelf").length), 1);
+      await add("Bare", "Novel Two", "b");
+      await save("Novel Two", 2);
+      assert.deepStrictEqual(await where("Novel Two"), [true, "Bare", true]);
+      // In a series, the chapters join it.
+      await add("Novel One", "Another Name", "c");
+      await save("Novel One", 4);
+      assert.deepStrictEqual(await where("Novel One"), [true, "Shelf", true]);
+      // The collection itself can still be picked, for loose chapters.
+      await add("Bare", "Novel Three", "d");
+      await q.click("#batchView .batch-folder .dropdown-btn");
+      await q.locator("#batchView .batch-folder [role=option]").getByText("Bare", { exact: true }).click();
+      await save("Bare", 2);
+      assert.strictEqual(await q.evaluate(() => isSeriesFolder("Bare") || folderPages("Novel Three").length > 0), false);
+      // A pasted link that turns out to be a story's page does the same.
+      await q.evaluate((url) => contentsFound({ url, site: "x", folder: "Shelf", contents: { links: [url + "?e=1", url + "?e=2"], title: "Novel Five" } }), ARTICLE);
+      await save("Novel Five", 2);
+      assert.deepStrictEqual(await where("Novel Five"), [true, "Shelf", true]);
+      const errors = q.errors.filter((e) => !/waypage-fetch|example\.com|ERR_/.test(e));
+      assert.deepStrictEqual(errors, [], errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a collection's Add offers files, folders and notes like the library's, and what they bring joins it; a new audiobook series goes in it whole (2026-11-26)", async () => {
       const q = await page(browser, 390);
       const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "wp-into-"));
@@ -6086,6 +6751,71 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    // Android's status and navigation bars, which the app draws behind.
+    const barsOn = async (q, insets) => {
+      const cdp = await q.context().newCDPSession(q);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
+      await until(q, (b) => safeInsets().bottom === b, insets.bottom);
+    };
+    // Where a menu and its last row (scrolled to) sit, once it has settled.
+    const lastRow = async (q, menu, row) => {
+      await q.waitForTimeout(500);
+      return q.evaluate(([menu, row]) => {
+        const m = document.querySelector(menu);
+        m.scrollTop = m.scrollHeight;
+        const r = m.getBoundingClientRect(), l = [...m.querySelectorAll(row)].pop().getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), row: Math.round(l.bottom) };
+      }, [menu, row]);
+    };
+
+    await test("a menu stays clear of the phone's navigation and status bars", async () => {
+      const q = await page(browser, 390);
+      await barsOn(q, { top: 32, bottom: 48 });
+      const long = (id, host, pad, n) => q.evaluate(([id, host, pad, n]) => {
+        const d = dropdown({ label: id, cls: "field-pick", options: Array.from({ length: n }, (_, i) => ({ value: "v" + i, label: "Collection " + i })), value: "v0", onpick() {} });
+        d.id = id;
+        document.querySelector(host).prepend(el("div", { style: "flex:none;height:" + pad + "px" }), d);
+      }, [id, host, pad, n]);
+      // On a screen: Save with options' Collection list.
+      await q.click("#severalBtn");
+      await q.locator("#batchView:not([hidden])").waitFor();
+      await long("ddScreen", "#batchView .screen-body", 250, 14);
+      await q.click("#ddScreen .dropdown-btn");
+      let at = await lastRow(q, "#ddScreen .dropdown-menu", ".dropdown-item");
+      assert.ok(at.bottom <= 844 - 48 && at.row <= 844 - 48, "under the navigation bar: " + JSON.stringify(at));
+      // In a sheet too short for it, down and up.
+      await q.evaluate(() => { document.body.append(el("div", { class: "sheet", id: "shortSheet", style: "overflow-y:auto;height:200px;bottom:auto;top:200px" })); });
+      await long("ddSheet", "#shortSheet", 0, 30);
+      await q.evaluate(() => document.querySelector("#ddSheet .dropdown-btn").click());
+      at = await lastRow(q, "#ddSheet .dropdown-menu", ".dropdown-item");
+      assert.ok(at.top > 200 && at.bottom <= 844 - 48 && at.row <= 844 - 48, "the sheet's menu is under the navigation bar: " + JSON.stringify(at));
+      await q.evaluate(() => { document.querySelector("#ddSheet .dropdown-btn").click(); document.querySelector("#shortSheet").style.top = "600px"; });
+      await until(q, () => !document.querySelector("#ddSheet .dropdown-menu"));
+      await q.evaluate(() => document.querySelector("#ddSheet .dropdown-btn").click());
+      at = await lastRow(q, "#ddSheet .dropdown-menu", ".dropdown-item");
+      assert.ok(at.bottom <= 620 && at.top >= 32, "the sheet's menu is under the status bar: " + JSON.stringify(at));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a collection's and a clip's own menus stay clear of the navigation bar", async () => {
+      const q = await page(browser, 1280);
+      await q.fill("#saveUrl", ARTICLE);
+      await q.press("#saveUrl", "Enter");
+      await q.locator("#library .page-card").first().waitFor();
+      await barsOn(q, { top: 32, bottom: 48 });
+      await q.evaluate(() => { const n = document.querySelector("#library .page-card"); clipMenu(n, 600, innerHeight - 4); });
+      let at = await lastRow(q, ".pop-menu", ".pop-item");
+      assert.ok(at.bottom <= 800 - 48 && at.row <= 800 - 48 && at.top >= 32, "the clip's menu is under a bar: " + JSON.stringify(at));
+      await q.evaluate(async () => { closeClipMenu(true); state.pages[0].folder = "Shelf"; openFolder("Shelf"); });
+      await q.setViewportSize({ width: 844, height: 390 });
+      await q.click("#folderMore");
+      at = await lastRow(q, "#folderPop", ".pop-item");
+      assert.ok(at.bottom <= 390 - 48 && at.row <= 390 - 48, "the collection's menu is under the navigation bar: " + JSON.stringify(at));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a drag in a drop-down moves only its list: not the page, not a pull to check (2026-11)", async () => {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();
@@ -6103,9 +6833,11 @@ c("bk1", { at: 0.01 })]);
       await q.waitForTimeout(400);
       await until(q, () => !!document.querySelector(".dropdown-menu"));
       const cdp = await ctx.newCDPSession(q);
+      // The genre's menu sits beside the list's drop-down: drag inside it.
+      const x = await q.evaluate(() => { const r = document.querySelector(".dropdown-menu").getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
       const drag = async (y0, y1) => {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 120, y: y0 }] });
-        for (let i = 1; i <= 10; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 120, y: y0 + (y1 - y0) * i / 10 }] }); await q.waitForTimeout(16); }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+        for (let i = 1; i <= 10; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + (y1 - y0) * i / 10 }] }); await q.waitForTimeout(16); }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await q.waitForTimeout(300);
       };
@@ -6247,7 +6979,7 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
-    await test("Narrate lights words between line breaks under the words, not over the line above", async () => {
+    await test("Narrate lights words between line breaks under all the words, not over the line above", async () => {
       const q = await page(browser, 390);
       await q.fill("#saveUrl", ROOT + "test/fixtures/article.html");
       await q.press("#saveUrl", "Enter");
@@ -6265,11 +6997,19 @@ c("bk1", { at: 0.01 })]);
         const i = texts.findIndex((t) => t.startsWith("Second run"));
         R.light(i);
         const el = runs.find((r) => r.textContent.startsWith("Second run"));
-        const lit = { painted: el.classList.contains("co-painted"), bg: w.getComputedStyle(el).backgroundColor, hl: w.CSS.highlights.has("co-lit") };
+        const r = d.createRange();
+        r.selectNodeContents(el);
+        const lines = new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size;
+        const layer = d.querySelector(".co-glow"), boxes = layer ? [...layer.children] : [];
+        // Under the words: beside <body>, behind it, one box a line, each
+        // over its own line.
+        const under = !!layer && layer.parentNode === d.documentElement && w.getComputedStyle(layer).zIndex === "-1";
+        const over = boxes.every((b) => { const q = b.getBoundingClientRect(); return [...r.getClientRects()].some((t) => Math.abs(t.top - q.top) < 2 && t.left >= q.left - 1 && t.right <= q.right + 1); });
+        const lit = { painted: el.classList.contains("co-painted"), bg: w.getComputedStyle(el).backgroundColor, hl: w.CSS.highlights.has("co-lit"), under, over, perLine: boxes.length > 1 && boxes.length <= lines };
         R.light(0);
-        return { lit, after: { hl: w.CSS.highlights.has("co-lit"), painted: d.querySelectorAll(".co-painted").length, block: !d.querySelector(".co-speaking").classList.contains("co-inline") } };
+        return { lit, after: { hl: w.CSS.highlights.has("co-lit"), glow: !!d.querySelector(".co-glow"), painted: d.querySelectorAll(".co-painted").length, block: !d.querySelector(".co-speaking").classList.contains("co-inline") } };
       });
-      assert.deepStrictEqual(out, { lit: { painted: true, bg: "rgba(0, 0, 0, 0)", hl: true }, after: { hl: false, painted: 0, block: true } });
+      assert.deepStrictEqual(out, { lit: { painted: true, bg: "rgba(0, 0, 0, 0)", hl: true, under: true, over: true, perLine: true }, after: { hl: false, glow: false, painted: 0, block: true } });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -7359,6 +8099,54 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("a comic's Hold at the end stays with its own page: scrolling on while the next volume loads is no error, and a hold begun on a page that's left opens nothing (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async (all) => {
+        askKeep = async () => false;
+        for (const [i, b] of all.entries()) await openFile(new File([new Uint8Array(b)], "v" + (i + 1) + ".cbz"), null, false);
+        setReading({ comicLayout: "scroll" });
+        store(PULL_KEY, true);
+      }, [1, 2, 3].map((n) => [...mangaBytes(n)]));
+      const ids = await q.evaluate(() => [1, 2, 3].map((n) => state.pages.find((x) => x.comic && x.title.includes("Volume " + n)).id));
+      const openFirst = async () => {
+        await q.evaluate((id) => openPage(id), ids[0]);
+        await until(q, (id) => state.open && state.open.id === id && !!C.reader.frameDoc && !!C.reader.frameDoc.querySelector(".co-after"), ids[0]);
+        await q.waitForTimeout(400);
+      };
+      await openFirst();
+      // The wheel on the old page, all the way until the next one is there.
+      const between = await q.evaluate(async (id) => {
+        const old = C.reader.frameDoc, end = performance.now() + 10000;
+        let n = 0;
+        openPage(id);
+        while ((C.reader.frameDoc === old || !C.reader.frameDoc) && performance.now() < end) {
+          if (!C.reader.frameDoc) n++;
+          old.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+          await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+        }
+        return n;
+      }, ids[1]);
+      assert.ok(between > 0, "the wheel ran while no page was open");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      // A finger held past the end, and another volume opened before the half second is up.
+      await openFirst();
+      const pulling = await q.evaluate(async (id) => {
+        const d = C.reader.frameDoc, w = d.defaultView;
+        w.scrollTo(0, d.documentElement.scrollHeight);
+        const touch = (type, y) => d.dispatchEvent(new w.TouchEvent(type, { bubbles: true, touches: [new w.Touch({ identifier: 1, target: d.body, clientX: 200, clientY: y })] }));
+        touch("touchstart", 600); touch("touchmove", 590); touch("touchmove", 500);
+        await new Promise((r) => setTimeout(r, 100));
+        const on = !!d.querySelector(".co-pulling");
+        openPage(id);
+        return on;
+      }, ids[1]);
+      assert.ok(pulling, "the hold had begun");
+      await q.waitForTimeout(1200);
+      assert.strictEqual(await q.evaluate(() => state.open.id), ids[1], "the volume opened stays open");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
     await test("a comic in Pages: a page a screen, a manga turns right to left, a spread in halves, two up on a wide window (1.53.0)", async () => {
       for (const width of [390, 1280]) {
         const q = await page(browser, width);
@@ -7413,7 +8201,7 @@ c("bk1", { at: 0.01 })]);
       assert.strictEqual(await q.evaluate(() => state.filter), "all");
       // View options can hide the row, and bring it back.
       await q.click("#viewBtn");
-      const tagSwitch = q.locator(".lib-view .row", { hasText: "Tag row" }).locator("input");
+      const tagSwitch = q.locator('.lib-view .show-chip:has-text("Tags")');
       await tagSwitch.click();
       await until(q, () => $("libTags").hidden && load(TAG_ROW_KEY, true) === false);
       await tagSwitch.click();
@@ -7550,10 +8338,10 @@ c("bk1", { at: 0.01 })]);
       await q.locator("#readingSheet .switch-row", { hasText: "Auto-scroll button" }).click();
       assert.deepStrictEqual(await tabs(), ["Layout", "Auto-scroll", "Draw"], "its tab comes with the switch");
       assert.strictEqual(await q.locator("#readerScroll").isHidden(), false);
-      await q.locator(".sheet-tabs", { hasText: "Auto-scroll" }).getByText("Auto-scroll").click();
+      await q.locator(".sheet-tabs .seg-item", { hasText: "Auto-scroll" }).click();
       assert.ok(await q.getByText("Go on to the next note").isVisible(), "the note's own wording");
       // Show as Pages: a sheet at a time, and the pen still draws on it (2026-11).
-      await q.locator(".sheet-tabs").getByText("Layout").click();
+      await q.locator(".sheet-tabs .seg-item", { hasText: "Layout" }).click();
       await q.locator("#readingSheet .rc-row", { hasText: "Show as" }).getByText("Pages").click();
       await until(q, () => C.reader.paged && pagesOn());
       await q.evaluate(() => closeSheet(true));
@@ -7634,7 +8422,7 @@ c("bk1", { at: 0.01 })]);
         await q.locator(".show-wrap .dropdown-btn").click();
         const items = await q.locator(".show-wrap .dropdown-item").allInnerTexts();
         // Closed by choosing what is chosen already.
-        await q.locator(".show-wrap .dropdown-item", { hasText: "All clips" }).click();
+        await q.locator(".show-wrap .dropdown-item", { hasText: /^\s*All\s*$/ }).click();
         await q.locator(".show-wrap .dropdown-menu").waitFor({ state: "detached" });
         return items.map((t) => t.trim());
       };
@@ -7650,7 +8438,7 @@ c("bk1", { at: 0.01 })]);
       await q.evaluate(() => closeReader());
       // Now All notes is there, and lists the note alone.
       const items = await showItems();
-      assert.strictEqual(items.indexOf("All notes"), items.indexOf("All clips") + 1, "right under All clips");
+      assert.strictEqual(items.indexOf("All notes"), items.indexOf("All") + 1, "right under All");
       await q.locator(".show-wrap .dropdown-btn").click();
       await q.locator(".show-wrap .dropdown-item", { hasText: "All notes" }).click();
       await until(q, () => state.filter === "notes");
@@ -7660,6 +8448,27 @@ c("bk1", { at: 0.01 })]);
       await until(q, () => state.filter === "all");
       const errs = q.errors.filter((e) => !/sandboxed and lacks the 'allow-same-origin'/.test(e));
       assert.deepStrictEqual(errs, [], errs.join(" | "));
+      await q.context().close();
+    });
+
+    await test("the reader's bar shows a name changed elsewhere (a sync, Edit clips) at once, but never over one being typed (2026-12)", async () => {
+      const q = await page(browser, 390);
+      await q.fill("#saveUrl", ARTICLE);
+      await q.press("#saveUrl", "Enter");
+      await q.locator(".page-card .card-title", { hasText: "The Long Haul Flight" }).waitFor({ timeout: 10000 });
+      await q.locator(".page-card", { hasText: "The Long Haul Flight" }).first().click();
+      await q.locator("#readerView:not([hidden])").waitFor();
+      await frameText(q).getByText("oceanic track").waitFor();
+      // As sync's setPages does: the open clip's own object changed in place, then the library drawn.
+      await q.evaluate(() => { state.open.title = "Named on the tablet"; renderLibrary(); });
+      assert.strictEqual(await q.locator("#readerName .reader-title").innerText(), "Named on the tablet");
+      // A name being typed in the bar stays as it is.
+      await q.locator("#readerName .reader-title").click();
+      await q.locator(".reader-title-input").fill("My own name");
+      await q.evaluate(() => { state.open.title = "Named again"; renderLibrary(); });
+      assert.strictEqual(await q.locator(".reader-title-input").inputValue(), "My own name");
+      assert.ok(await q.locator(".reader-title-input").evaluate((n) => n === document.activeElement), "still being typed in");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
 
@@ -8165,6 +8974,37 @@ c("bk1", { at: 0.01 })]);
       await q.waitForSelector("#saveUrl");
       await q.evaluate(() => goPlace("reading"));
       await until(q, () => { const h = document.getElementById("placeTitle"); return h.textContent === "Stats" && h.getBoundingClientRect().height > 0; });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    // 1.78.1: Show and the word filter shared "waypage.filter"; the word
+    // list (an object) there crashed the library, and a Show pick wiped it.
+    await test("Show keeps its own key: a word filter list doesn't break the library, an old Show choice moves over", async () => {
+      const list = { on: true, mode: "hide", words: ["spoiler"], cuts: [], at: 5 };
+      const q = await page(browser, 390);
+      await q.evaluate(async (l) => {
+        state.pages = [{ id: "a", url: "https://example.org/a", title: "A", site: "example.org", savedAt: 1, minutes: 1, mode: "links", tags: ["Food"] }];
+        await window.Waypage.store.writeIndex(state.pages);
+        localStorage.removeItem("waypage.show");
+        localStorage.setItem("waypage.filter", JSON.stringify(l));
+      }, list);
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await until(q, () => state.pages.length === 1 && !document.querySelector(".lib-stuck-text"));
+      assert.strictEqual(await q.evaluate(() => state.filter), "all");
+      assert.deepStrictEqual(await q.evaluate(() => window.Waypage.filter.global().words), ["spoiler"]);
+      // Picking in Show leaves the word list alone.
+      await q.evaluate(() => setFilter("unread"));
+      assert.strictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.show"))), "unread");
+      assert.deepStrictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.filter")).words), ["spoiler"]);
+      // An old Show choice under the shared key moves to its own, once.
+      await q.evaluate(() => { localStorage.removeItem("waypage.show"); localStorage.setItem("waypage.filter", JSON.stringify("#Food")); });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      assert.strictEqual(await q.evaluate(() => state.filter), "#Food");
+      assert.strictEqual(await q.evaluate(() => localStorage.getItem("waypage.filter")), null);
+      assert.ok(!(await q.locator(".lib-stuck-text").count()), "the library opened");
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });

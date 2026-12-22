@@ -1153,6 +1153,10 @@ async function moveInFolder(p, to) {
 // places handed out again in number order, so an app from before
 // numbers shows the same order.
 async function numbersMoved(name) {
+  // A number typed as the list is drawn again lands in that draw (the
+  // focused field is replaced and its change fires), and the draw holds
+  // the folders as they were: read them as they are now (2026-12).
+  folderHeld = null;
   const list = folderPages(name);
   const places = list.map(folderPlace).sort((a, b) => a - b);
   for (let k = 1; k < places.length; k++) if (places[k] <= places[k - 1]) places[k] = places[k - 1] + 1;
@@ -1314,11 +1318,11 @@ function openFolderMenu() {
   if (document.dir === "rtl") pop.style.left = Math.max(8, at.left) + "px";
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   // A phone on its side is shorter than the menu: it scrolls.
-  pop.style.maxHeight = innerHeight - at.bottom - 12 + "px";
+  pop.style.maxHeight = innerHeight - safeInsets().bottom - at.bottom - 12 + "px";
   pop.style.overflowY = "auto";
   $("folderView").append(pop);
   more.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   items()[0].focus();
   pop.addEventListener("keydown", (e) => {
@@ -1363,7 +1367,7 @@ function closeFolderMenu(away) {
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
   $("folderMore").setAttribute("aria-expanded", "false");
-  M.popOut(pop, $("folderMore").getBoundingClientRect()).then(() => pop.remove());
+  M.dropOut(pop, $("folderMore").getBoundingClientRect()).then(() => pop.remove());
   if (!away) $("folderMore").focus();
 }
 
@@ -1841,6 +1845,15 @@ const ICONS = {
   newest: '<path d="M12 4l1.8 4.7L18.5 10.5l-4.7 1.8L12 17l-1.8-4.7L5.5 10.5l4.7-1.8z"/><path d="M19 16v4M17 18h4"/>',
   listen: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><path d="M4 15h3v5H5a1 1 0 0 1-1-1zM20 15h-3v5h2a1 1 0 0 0 1-1z"/>',
   lookup: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/><path d="M9 8h7M9 11.5h5"/>',
+  // The Aa sheet's tabs (2026-12): the same drawings as their buttons in the bar.
+  layout: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
+  text: '<path d="M3.5 18L8 6l4.5 12M5.2 14h5.6"/><path d="M14.5 11.5c.6-.9 1.5-1.3 2.6-1.3 1.7 0 2.9 1 2.9 2.8V18M20 14.2h-2.8c-1.6 0-2.7.8-2.7 2 0 1.1.9 1.9 2.2 1.9 1.4 0 2.6-.8 3.3-2"/>',
+  narrate: '<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  scroll: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h7L12 15z" fill="currentColor"/>',
+  draw: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  hide: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+  continue: '<path d="M6 4h9a3 3 0 0 1 3 3v13l-3.5-2.5L11 20V7"/><path d="M6 4v14"/>',
+  shelves: '<rect x="4" y="4" width="7" height="16" rx="1.5"/><rect x="13" y="4" width="7" height="16" rx="1.5"/>',
 };
 function svgIcon(name, size) {
   const box = el("span", { class: "svg-icon", "aria-hidden": "true" });
@@ -2236,7 +2249,7 @@ function openSelectMenu() {
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   document.body.append(pop);
   more.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   if (items()[0]) items()[0].focus();
   pop.addEventListener("keydown", (e) => {
@@ -2261,7 +2274,7 @@ function closeSelectMenu(away) {
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
   $("selectMore").setAttribute("aria-expanded", "false");
-  M.popOut(pop, $("selectMore").getBoundingClientRect()).then(() => pop.remove());
+  M.dropOut(pop, $("selectMore").getBoundingClientRect()).then(() => pop.remove());
   if (!away) $("selectMore").focus();
 }
 
@@ -2341,6 +2354,7 @@ const MENUS = {
   inkNote: { label: t("Note"), build: () => inkNoteSheet() },
   inkMark: { label: t("Highlight"), build: () => inkNoteSheet(true) },
   noteParts: { label: t("Make a note"), build: () => notePartsSheet() },
+  testBuild: { label: t("Test build"), build: () => testSheet(state.menu.page) },
   statsGone: { label: t("Deleted"), build: () => statsGoneSheet(state.menu.page) },
 };
 let menuUnder = [];
@@ -2544,15 +2558,19 @@ function clipMenu(node, x, y) {
     sep(),
     item("remove", p.link ? t("Remove from Waypage") : t("Delete"), () => deletePage(p, "keys"), { warn: true, key: "Del" }));
   document.body.append(pop);
+  // Clear of the phone's own bars; taller than what's left, it scrolls.
+  const safe = safeInsets();
+  pop.style.maxHeight = innerHeight - safe.top - safe.bottom - 16 + "px";
+  pop.style.overflowY = "auto";
   const w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
-  pop.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+  pop.style.top = Math.max(safe.top + 8, Math.min(y, innerHeight - safe.bottom - h - 8)) + "px";
   node.classList.add("menu-on");
   clipMenuFor = node;
   // It grows from the point it was asked for: the ⋯ button, or where the
   // card was pressed or right-clicked.
   pop.from = { left: x, top: y, right: x + 1, bottom: y + 1, width: 1, height: 1 };
-  M.popFrom(pop, pop.from);
+  M.dropIn(pop, pop.from);
   const items = () => [...pop.querySelectorAll(".pop-item:not(:disabled)")];
   items()[0].focus({ preventScroll: true });
   pop.addEventListener("keydown", (e) => {
@@ -2583,7 +2601,7 @@ function closeClipMenu(away) {
   if (!pop) return;
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
-  M.popOut(pop, pop.from).then(() => pop.remove());
+  M.dropOut(pop, pop.from).then(() => pop.remove());
   if (!away && node) { const b = node.querySelector("button"); if (b) b.focus({ preventScroll: true }); }
 }
 

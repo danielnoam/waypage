@@ -300,6 +300,7 @@
   let sel = null;           // the selection: { n, ids }
   let board = null;         // Copy and Cut: { items, n, k, imgs }
   let picker = null;        // the eyedropper waits: the next tap on a page goes to it
+  let onSwap = null;
   let onChange = null, onPen = null, onProbe = null, onDraw = null, onStroke = null, onSaved = null, onNote = null, onMark = null;
   let noteLabel = (x) => "Note" + (x ? ": " + x : "");
   // Something changed since the last write: a note then counts as edited (sync).
@@ -733,6 +734,7 @@
   let on = false;
   let tool = "pen";       // "pen", "highlighter", "eraser", "select"
   let color = { pen: "ink", highlighter: "yellow" };
+  let prev = {};          // each tool's colour before its last change, for the pen button's swap
   let size = 2;           // 0 to 4
   let style = "ball";     // how the pen writes
   let finger = false;     // whether a finger or mouse draws, not only a pen
@@ -745,6 +747,8 @@
   // can't tell its side button from a touch, so it is read natively.
   let nat = { near: false, down: false, button: false, eraser: false, tool: 0, buttons: 0 };
   let nearUntil = 0, nearTimer = 0;
+  let pressAt = null;     // when the side button was last pressed with the pen hovering
+  const PRESS_TWICE = 400;
 
   function setOn(v) {
     on = !!v;
@@ -759,15 +763,25 @@
   function setting(o) {
     if (o.tool && o.tool !== tool) { tool = o.tool; selClear(); }
     const kind = tool === "highlighter" ? "highlighter" : "pen";
-    if (o.color && okColor(kind, o.color)) color[kind] = o.color;
+    if (o.color && okColor(kind, o.color) && o.color !== color[kind]) { prev[kind] = color[kind]; color[kind] = o.color; }
     if (o.colors) for (const k of ["pen", "highlighter"]) if (okColor(k, o.colors[k])) color[k] = o.colors[k];
+    if (o.prev) for (const k of ["pen", "highlighter"]) if (okColor(k, o.prev[k])) prev[k] = o.prev[k];
     if (o.size != null) size = Math.max(0, Math.min(4, Math.round(Number(o.size)) || 0));
     if (STYLES.includes(o.style)) style = o.style;
     if (o.finger != null) finger = !!o.finger;
     if (o.shapes != null) shapes = !!o.shapes;
     changed();
   }
-  const state = () => ({ on, tool, color: color[tool === "highlighter" ? "highlighter" : "pen"], colors: { ...color }, size, style, finger, shapes, selected: sel ? sel.ids.length : 0, canPaste: !!board, count: count(), canUndo: !!undos.length, canRedo: !!redos.length });
+  // The colour used just before this one comes back (the stylus's side
+  // button pressed twice, as Apple Pencil's swap); again swaps back.
+  function swapColor() {
+    if (tool !== "pen" && tool !== "highlighter") return false;
+    const back = prev[tool];
+    if (!back || back === color[tool]) return false;
+    setting({ color: back });
+    return true;
+  }
+  const state = () => ({ on, tool, color: color[tool === "highlighter" ? "highlighter" : "pen"], colors: { ...color }, prevColors: { ...prev }, size, style, finger, shapes, selected: sel ? sel.ids.length : 0, canPaste: !!board, count: count(), canUndo: !!undos.length, canRedo: !!redos.length });
 
   // Pages (a PDF or a note) with Draw on is locked to the screen shown
   // (reader.js lockedPages): drawing, erasing and dropping stay on its pages.
@@ -802,13 +816,25 @@
     if (D) D.documentElement.removeAttribute("data-co-pen-near");
   }
   // The Pen plugin's word: near, and the eraser end or a button held.
-  function fromPhone(s) {
+  // A second press of the side button within 400 ms while the pen hovers
+  // swaps the colour back (`swapColor`); a press while touching erases and
+  // never counts. `now` is for the tests.
+  function fromPhone(s, now) {
+    const was = nat.button;
     nat = { near: !!s.near, down: !!s.down, button: !!s.button, eraser: !!s.eraser, tool: s.tool | 0, buttons: s.buttons | 0 };
     // One UI sends the pen's hover exit just before its touch, and this word
     // for the touch comes after it has begun: a pen that has just left is
     // still near for a moment, or the touch would be let pan.
     near(nat.near ? 8000 : 1500, true);
     if (nat.eraser && cur && cur.kind === "pen" && !cur.erase) toEraser();
+    if (nat.down || !nat.near) pressAt = null;
+    else if (on && nat.button && !was && nat.tool !== 4) {
+      const at = now != null ? now : performance.now();
+      if (pressAt != null && at - pressAt <= PRESS_TWICE) {
+        pressAt = null;
+        if (swapColor() && onSwap) onSwap();
+      } else pressAt = at;
+    }
     if (onProbe) onProbe();
   }
   // The side button held and the pen dragged (the Pen plugin's "erase"):
@@ -1950,6 +1976,7 @@
     set onChange(f) { onChange = f; },
     set onPen(f) { onPen = f; },
     set onProbe(f) { onProbe = f; },
+    set onSwap(f) { onSwap = f; },
     set onDraw(f) { onDraw = f; },
     set onStroke(f) { onStroke = f; },
     set onSaved(f) { onSaved = f; },
@@ -1958,7 +1985,7 @@
     set noteLabel(f) { noteLabel = f; },
     set blockStore(f) { blockStore = f; },
     snapshot, restore, backKind, sheetCopy, sheetsNow, arrange, unarrange, setBack, setPicture, relayer, backsDone, isBack,
-    fromPhone, eraseFrom, get nat() { return nat; },
+    fromPhone, eraseFrom, swapColor, get nat() { return nat; },
     get on() { return on; },
     get lastStroke() { return lastStroke; },
   };

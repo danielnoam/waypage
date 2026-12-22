@@ -28,6 +28,9 @@ public class DownloadService extends Service {
     static final String STOP = "stop";
     private static final String CHANNEL = "waypage-downloads";
     private static final int NOTE = 28;
+    // "Downloaded, tap to install", once an app update is in with the app away.
+    private static final int ENDED = 29;
+    static final String INSTALL = "waypage.install";
     // The lock lapses on its own if the page stops sending progress.
     private static final long LEASE_MS = 10 * 60 * 1000;
 
@@ -61,6 +64,30 @@ public class DownloadService extends Service {
             // Not allowed from the background (Android 12+): saving goes on
             // for as long as Android leaves the app running.
         }
+    }
+
+    // Progress with no page to send its words.
+    static void moved(int d, int n) {
+        done = d;
+        total = n;
+        text = n > 0 ? d * 100L / n + "%" : "";
+        if (running != null && wanted) running.post();
+    }
+
+    static void ended(Context ctx, String t, String x, boolean install) {
+        Notification.Builder b = builder(ctx).setContentTitle(t).setContentText(x).setAutoCancel(true)
+            .setSmallIcon(install ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error);
+        Intent open = opener(ctx);
+        if (open != null) {
+            if (install) open.putExtra(INSTALL, true);
+            b.setContentIntent(PendingIntent.getActivity(ctx, 2, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        try { ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(ENDED, b.build()); }
+        catch (Exception e) { /* notifications are off */ }
+    }
+
+    static void clearEnded(Context ctx) {
+        ((NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(ENDED);
     }
 
     static void end() {
@@ -125,21 +152,29 @@ public class DownloadService extends Service {
 
     public void onTimeout(int startId, int type) { finish(); }
 
+    private static Intent opener(Context ctx) {
+        Intent open = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+        if (open != null) open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        return open;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Notification.Builder builder(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26) return new Notification.Builder(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        return new Notification.Builder(ctx, CHANNEL);
+    }
+
     @SuppressWarnings("deprecation")
     private Notification notification() {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        Notification.Builder b;
-        if (Build.VERSION.SDK_INT >= 26) {
-            if (nm.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel ch = new NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW);
-                ch.setShowBadge(false);
-                nm.createNotificationChannel(ch);
-            }
-            b = new Notification.Builder(this, CHANNEL);
-        } else b = new Notification.Builder(this);
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        Notification.Builder b = builder(this);
+        Intent open = opener(this);
         if (open != null) {
-            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             b.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         Intent stop = new Intent(this, DownloadService.class).setAction(STOP);

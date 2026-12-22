@@ -940,8 +940,10 @@ async function listenFrom(spot) {
   const p = state.open;
   const a = audioFor(p);
   if (!a) return false;
-  C.reader.readable(READ_OPTS);
+  const texts = C.reader.readable(READ_OPTS);
   const at = C.reader.spotIn(spot);
+  // A double tap (spot.sentence) plays from the start of its sentence.
+  if (spot.sentence && at.offset && texts[at.index]) at.offset = sentenceAt(texts[at.index], at.offset);
   const s = await syncFor(a, p).catch(() => null);
   const t = s ? L.timeAt(s, at.index, at.offset) : null;
   if (t == null) { toast(modeOf(a) === "listen" ? i18n.t("Pick a way to read along first, in ⋯.") : i18n.t("That part hasn't been heard yet. It plays from here once the transcript reaches it.")); return true; }
@@ -1532,8 +1534,9 @@ function listenFixSheet() {
 function listenSelection(bar, picked) {
   let b = bar.querySelector(".sel-fix");
   if (!b) {
-    b = el("button", { class: "sel-fix sel-icon", type: "button", "aria-label": t("Fix"), title: t("Fix"), onclick: () => { const s = C.reader.selectionText(); if (s) listenFix(s.text); } });
-    b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"></path></svg>';
+    b = el("button", { class: "sel-fix", type: "button", "aria-label": t("Fix"), title: t("Fix"), onclick: () => { const s = C.reader.selectionText(); if (s) listenFix(s.text); } });
+    b.innerHTML = selSvg('<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"></path>');
+    b.append(el("span", { class: "sel-label" }, t("Fix")));
     bar.append(b);
   }
   const p = state.open;

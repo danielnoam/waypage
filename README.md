@@ -83,6 +83,7 @@ Each section below shows the computer (left) and the phone (right).
 - Hold the pen still for half a second at the end of a rough line or circle and it becomes a straight line (its end follows the pen) or a clean circle, which moves with the pen until you lift it. Aa › Draw turns it off.
 - Opening a PDF offers Make a note beside Keep a copy and Read from where it is, and ⋯ › Make a note from it works on any file: a PDF's own pages, a comic's pictures, anything else set as pages. The file stays as it is. A note's card shows its first sheet.
 - Notes show in their own part of the library, above Files, and Show › All notes (there once you have a note) lists them alone. Aa on a note has Layout (All notes or This note, margins, brightness slider, theme, Dark note, Auto-scroll button) and, with that switched on, Auto-scroll, which goes on to the next note.
+- On Android, press the pen's side button twice quickly while it hovers to swap to the colour you used just before (again swaps back). On a Samsung phone a hover press can open Air Command if that's turned on in the phone's settings.
 - Hide tools tucks a note's Draw bar into one small round button with your pen and colour; drag it to a side, tap it to bring the bar back.
 - ⋯ › Try your pen shows what a pen sends and runs the pen test; ⋯ › Save as PDF makes a PDF of the sheets with what is on them.
 - ⋯ › Page view shows every page of a note in one column: pick pages to copy, paste into this note or another, move, delete, share, save as PDF or pictures, or give a Blank, Lines or Squares background; its Undo button takes the last of those back. A note's top bar has a Page view button too.
@@ -167,6 +168,8 @@ Each section below shows the computer (left) and the phone (right).
 
 - The device's own voices, offline, with the screen off and lock-screen controls.
 - Read from here, a voice per language, speed 0.5x to 4x, footnotes on or off.
+- While it plays, double tap a sentence to read on from its start; paused, a double tap moves there for Play.
+- Mark the paragraph being read, or just the sentence (Mark in Narrate's settings).
 - Goes on to the next clip; keeps the screen on if you like; picture in picture; Bluetooth previous and next.
 - Sleep timer from the moon on the player, and Sleep 15 min on the lock screen.
 - Speech engine picker on Android; Allow mixing with other apps' sound.
@@ -252,7 +255,7 @@ Features you turn on in Settings › Extensions, above About. Their code ships w
 - About has the version, the changelog, and Credits: what Waypage is built with.
 - App lock: passcode, fingerprint or face on Android, erase when forgotten.
 - Home screen widgets on Android and iOS: Keep reading, Feeds, Favourites, Collection, Highlight; app icon shortcuts.
-- The Android app updates itself and shows What's new; About › Test builds installs a branch's build before it's released, and puts the release back.
+- The Android app updates itself and shows What's new; About › Test builds installs a branch's build before it's released, with a list of what to test to tick off, and puts the release back. A download goes on with the app closed, can be cancelled, and says when it's ready to install.
 - Report a problem with a local error log, and Recover Notes and Highlights to find highlights and drawings an update left behind.
 - Animations switch; motion zooms and moves, and only dialogs fade.
 

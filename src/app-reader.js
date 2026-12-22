@@ -235,7 +235,7 @@ let waiting = null;
 function readerWait(p, fromHistory) {
   waiting = p.id;
   const swap = state.open && $("readerView").dataset.pane && !$("readerView").dataset.leaving;
-  if (state.open) { closeSheet(true); hideReadHere(); brightClose(); closeFind(true); stopGlide(); inkClose(); state.open = null; volumeWatch(); }
+  if (state.open) { closeSheet(true); hideReadHere(); brightClose(); closeFind(true); stopGlide(); inkClose(); state.open = null; volumeWatch(); sysMenuWatch(); }
   C.reader.close();
   C.files.closeHeld();
   $("readerView").classList.add("waiting");
@@ -392,6 +392,7 @@ function show(p, html) {
   if (skim) { C.reader.settle(); skimDrop(); }
   closeSkim();
   state.open = p;
+  sysMenuWatch();
   paintReading(false);
   paintTheme();
   $("aloudPlay").style.visibility = "";
@@ -446,6 +447,8 @@ function show(p, html) {
     onScroll: readerScrolled,
     onImage: openImage,
     onTap: toggleBar,
+    // While Narrate plays here, a double tap reads from its sentence.
+    onTwice: { on: () => (aloud.state === "playing" || (aloud.state === "paused" && !audioFor(state.open))) && aloudHere() && !C.ink.on && !pictureBook(), go: aloudTwice },
     onMark: openMark,
     onSelect: showReadHere,
     pages: pagesOn(p),
@@ -1252,6 +1255,7 @@ function closeReader() {
   stopGlide();
   inkClose();
   state.open = null;
+  sysMenuWatch();
   listenClosed();
   paintReading(false);
   paintTheme();
@@ -1299,7 +1303,7 @@ let wordless = false;
 const pictureBook = () => !!state.open && (!!state.open.comic || wordless);
 function narrateOrScroll(p) {
   const pics = !!p.comic || wordless;
-  $("readerAloud").hidden = !speech.available || pics || !narrateButtonOn(p);
+  $("readerAloud").hidden = !speech.available || pics;
   // A comic or scan has no words to highlight (1.56.0), but can be drawn
   // on, from Highlights (2026-11).
   // A Kiwix pack shows one article after another: its highlights would
@@ -1320,8 +1324,9 @@ function scrollKind(p) {
   // A scan with no words of its own is a comic here too.
   return p.note ? "note" : p.comic || wordless ? "comic" : C.files.printed(p) ? "pdf" : "clip";
 }
-// One switch for each kind of clip, kept apart: Auto-scroll's button, the
-// Narrate button and the Filter tab (2026-12) all work this way.
+// One switch for each kind of clip, kept apart, for Auto-scroll's button.
+// The Narrate button and Filter tab had theirs too until Daniel took them
+// out (2026-12-15): both are always there.
 function kindSwitchOn(key, defaults, p) {
   if (!p) return false;
   const k = scrollKind(p), mine = load(key, null);
@@ -1340,30 +1345,12 @@ function setScrollButton(on) {
   narrateOrScroll(state.open);
   rebuildSheet();
 }
-const ALWAYS_ON = { comic: true, clip: true, note: true, pdf: true };
-const NARRATE_BTN_KEY = "waypage.narrateButton", FILTER_TAB_KEY = "waypage.filterTab";
-const narrateButtonOn = (p) => kindSwitchOn(NARRATE_BTN_KEY, ALWAYS_ON, p);
-const filterTabOn = (p) => kindSwitchOn(FILTER_TAB_KEY, ALWAYS_ON, p);
-function setNarrateButton(on) {
-  if (!state.open) return;
-  setKindSwitch(NARRATE_BTN_KEY, on);
-  if (!on && aloudHere()) stopAloud();
-  narrateOrScroll(state.open);
-  rebuildSheet();
-}
-function setFilterTab(on) {
-  if (!state.open) return;
-  setKindSwitch(FILTER_TAB_KEY, on);
-  rebuildSheet();
-}
 function kindSwitchRow(pref, label, note, on, set) {
   return el("label", { class: "rc-row switch-row" },
     el("span", { class: "choice-text" }, el("span", { class: "rc-label" }, label), el("span", { class: "choice-note" }, note)),
     el("input", { class: "switch", type: "checkbox", role: "switch", "data-pref": pref, checked: on, onchange: (e) => set(e.target.checked) }));
 }
 const scrollButtonSwitch = () => kindSwitchRow("scrollButton", t("Auto-scroll button"), t("In the bar, with its own settings in Aa"), scrollButtonOn(state.open), setScrollButton);
-const narrateButtonSwitch = () => kindSwitchRow("narrateButton", t("Narrate button"), t("In the bar, with its own settings in Aa"), narrateButtonOn(state.open), setNarrateButton);
-const filterTabSwitch = () => kindSwitchRow("filterTab", t("Filter tab"), t("In Aa"), filterTabOn(state.open), setFilterTab);
 const scrollRate = () => clamp(Number(load(SCROLL_RATE_KEY, 1)) || 1, RATE_MIN, RATE_MAX);
 function paintGlide() {
   const b = $("readerScroll"), label = glide.on ? t("Stop auto-scrolling") : "Auto-scroll";
@@ -1427,6 +1414,14 @@ const MIX_VOLUME_KEY = "waypage.aloudVolume";
 const aloudVolume = () => (load(MIX_KEY, false) ? clamp(Number(load(MIX_VOLUME_KEY, 1)), 0, 2) : 1);
 let wentOnFrom = "";
 const PIECE = 600;
+// Mark: Sentence (2026-12, Daniel's ask): Narrate lights the sentence
+// being said, not its paragraph. The voice says only which piece it's
+// on, so the sentence is reckoned from the time it has spent there
+// (src/narrate.js), at a pace learned per voice and kept on this device
+// (PACE_KEY). Paragraph, the default, uses none of it.
+const MARK_KEY = "waypage.aloudMark";
+const PACE_KEY = "waypage.aloudPace";
+const bySentence = () => load(MARK_KEY, "paragraph") === "sentence" && !!C.narrate;
 
 // The sleep timer (1.32.0): pause after a while, or stop at the end of
 // this clip. For this reading only, not kept; a pause, so Play goes on.
@@ -1533,8 +1528,14 @@ const voiceFor = (p) => load(VOICE_KEY, {})[voiceKey(primary(langOf(p)))] || "";
 // engine's voices, and picking one switches to its engine.
 const ALL_ENGINES_KEY = "waypage.aloudAll";
 
-// From a block, or from a word in it (`spot` from a selection).
-async function startAloud(from, spot) {
+// A double tap while Narrate is paused (2026-12, Daniel's ask): the place
+// moves to the sentence and it stays paused; Play reads from there. The
+// phone keeps its paused reading (the lock screen still shows it) until
+// Play, here or there, starts the new one (`playPending`).
+let pendingPlay = null;
+// From a block, or from a word in it (`spot` from a selection). `paused`:
+// moved to, but not read until Play.
+async function startAloud(from, spot, paused) {
   const p = state.open;
   if (!p) return;
   // One voice at a time: Narrate stops an audiobook (app-listen.js).
@@ -1543,8 +1544,9 @@ async function startAloud(from, spot) {
   if (from == null && !spot) { await C.reader.placed(); if (state.open !== p) return; }
   const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
   if (!texts.length) { toast(C.files.printed(p) ? t("Switch this PDF to Show as text, in ⋯, to narrate it.") : t("There's no text in this clip to narrate.")); return; }
-  // From the selected word, or the sentence on the reading line.
-  const at = spot ? C.reader.spotIn(spot) : from == null ? C.reader.firstShown() : { index: from, offset: 0 };
+  // From the selected word, the sentence on the reading line, or the one
+  // double tapped (spot.sentence).
+  const at = spot ? { ...C.reader.spotIn(spot), sentence: !!spot.sentence } : from == null ? C.reader.firstShown() : { index: from, offset: 0 };
   const block = at.index;
   const parts = [];
   texts.forEach((text, b) => {
@@ -1556,11 +1558,34 @@ async function startAloud(from, spot) {
   const { items, map, first } = pieces(parts);
   const start = Math.max(0, first);
   Object.assign(aloud, { key: p.id, map, items, places: C.reader.places() });
-  setAloud("playing", start);
   queued = null;
+  const run = (at) => speech.play({ items, start: at, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
+    key: p.id, blocks: map, ...mediaInfo(p) });
+  if (paused) {
+    pendingPlay = { key: p.id, items, run };
+    Object.assign(pipClock, { key: p.id, index: start, spent: 0, since: 0 });
+    setAloud("paused", start);
+    return;
+  }
+  pendingPlay = null;
+  setAloud("playing", start);
   try {
-    await speech.play({ items, start, lang: p.lang || "", voice: voiceFor(p), engine: engineFor(p), rate: load(RATE_KEY, 1), mix: !!load(MIX_KEY, false), volume: aloudVolume(),
-      key: p.id, blocks: map, ...mediaInfo(p) });
+    await run(start);
+    queueNext();
+  } catch (e) {
+    setAloud("stopped", -1);
+    toast(t("Couldn't narrate. Check the phone's text-to-speech settings."));
+  }
+}
+// Play after a paused double tap: the new reading, from where it moved to
+// (previous and next while paused move it too).
+async function playPending() {
+  const go = pendingPlay;
+  pendingPlay = null;
+  if (!go || go.key !== aloud.key || go.items !== aloud.items) { setAloud("playing", aloud.index); speech.resume(); return; }
+  setAloud("playing", aloud.index);
+  try {
+    await go.run(aloud.index);
     queueNext();
   } catch (e) {
     setAloud("stopped", -1);
@@ -1628,6 +1653,7 @@ function wentOn(key) {
 
 // Where the sentence holding a point in a block's spoken text starts.
 function sentenceAt(text, offset) {
+  if (bySentence()) return C.narrate.sentenceAt(text, offset);
   const end = /[.!?。！？]["'”’)\]]*\s+/g;
   let start = 0;
   for (let m = end.exec(text); m && m.index + m[0].length <= offset; m = end.exec(text)) start = m.index + m[0].length;
@@ -1644,6 +1670,45 @@ function wordAt(text, spot) {
   const space = text.lastIndexOf(" ", at - 1);
   return space < 0 ? 0 : space + 1;
 }
+
+// The bar's buttons are an icon over a word, the phone's own Copy and
+// Share folded in (2026-12, Daniel's ask): its bar is kept away in the
+// reader (sysMenuWatch).
+const selSvg = (icon) => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + "</svg>";
+const SEL_COPY = '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>';
+function selCopy(text) {
+  hideReadHere();
+  C.reader.clearSelection();
+  copyText(text, t("Copied"));
+}
+// The words in quotes, then where they're from, with the link back.
+function selShare(text) {
+  const p = state.open;
+  hideReadHere();
+  C.reader.clearSelection();
+  const from = p ? [p.title, p.url].filter(Boolean).join("\n") : "";
+  const all = "“" + text.trim() + "”" + (from ? "\n\n" + from : "");
+  // No share sheet (a computer's browser): it's copied instead.
+  C.platform.shareText(p ? p.title : t("Share"), all).then((ok) => ok || copyText(all, t("Copied")), () => copyText(all, t("Copied")));
+}
+// The words searched on the web (2026-12, Daniel's ask), in the browser.
+function selSearch(text) {
+  hideReadHere();
+  C.reader.clearSelection();
+  if (!navigator.onLine) { toast(t("You're offline. Search when you're back online.")); return; }
+  C.platform.openOutside("https://www.google.com/search?q=" + encodeURIComponent(text.replace(/\s+/g, " ").trim().slice(0, 300)));
+}
+let sysMenuHidden = false;
+function sysMenuWatch() {
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const want = !!state.open && !typing;
+  if (want === sysMenuHidden) return;
+  sysMenuHidden = want;
+  C.platform.selectionMenu.hide(want);
+}
+document.addEventListener("focusin", sysMenuWatch);
+document.addEventListener("focusout", () => setTimeout(sysMenuWatch));
 
 // Under a selection while one is up: Highlight (1.7.0), Read from here
 // when the phone can read aloud, and Translate (1.8.0). Look up, which
@@ -1686,7 +1751,7 @@ function showReadHere() {
       if (markHeld) { markHeld = false; e.preventDefault(); return; }
       if (markBtn.dataset.remove) removeMarks(markBtn.dataset.remove.split(",")); else addMark();
     } });
-    markBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS.mark + "</svg>";
+    markBtn.innerHTML = selSvg(ICONS.mark);
     markBtn.append(el("span", { class: "sel-mark-dot", "aria-hidden": "true" }), el("span", { class: "sel-label sel-mark-label" }, t("Mark")));
     markHold(markBtn);
     // The colour the next highlight takes (1.42.0). With a mouse its dot
@@ -1695,22 +1760,26 @@ function showReadHere() {
       onclick: () => (selColors && !selColors.hidden ? closeSelColors() : openSelColors()) }, swatchDot(markColor()));
     markBtn.addEventListener("contextmenu", (e) => { e.preventDefault(); openSelColors(); });
     const outBtn = (cls, label, icon, act) => {
-      const b = el("button", { class: cls + " sel-icon", type: "button", "aria-label": label, title: label, onclick: () => {
+      const b = el("button", { class: cls, type: "button", "aria-label": label, title: label, onclick: () => {
         const s = C.reader.selectionText();
         if (s) act(s.text);
       } });
-      b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + "</svg>";
+      b.innerHTML = selSvg(icon);
+      b.append(el("span", { class: "sel-label" }, label));
       return b;
     };
     // Draw from here (2026-11): the words stay selected while you draw.
     const drawBtn = el("button", { class: "sel-draw", type: "button", "aria-label": t("Draw"), title: t("Draw (D)"), onclick: () => { hideReadHere(); inkStart(); } });
     drawBtn.append(inkIcon("pen"), el("span", { class: "sel-label" }, t("Draw")));
-    drawBtn.querySelector("svg").setAttribute("width", "20");
-    drawBtn.querySelector("svg").setAttribute("height", "20");
+    drawBtn.querySelector("svg").setAttribute("width", "22");
+    drawBtn.querySelector("svg").setAttribute("height", "22");
     const filterBtn = outBtn("sel-filter", t("Filter"), '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>', (words) => filterAsk(words));
-    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn, filterBtn,
+    readHere = el("div", { class: "read-here", role: "toolbar", "aria-label": t("Selection") }, markBtn, colorBtn, drawBtn, aloudBtn,
+      outBtn("sel-copy", t("Copy"), SEL_COPY, selCopy),
+      outBtn("sel-share", t("Share"), ICONS.share, selShare),
       outBtn("sel-lookup", t("Look up"), ICONS.lookup, lookUp),
-      outBtn("sel-translate", t("Translate"), ICONS.translate, translate));
+      outBtn("sel-search", t("Search"), '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', selSearch),
+      outBtn("sel-translate", t("Translate"), ICONS.translate, translate), filterBtn);
     $("readerView").append(readHere);
   }
   const markBtn = readHere.querySelector(".sel-mark");
@@ -1731,11 +1800,16 @@ function showReadHere() {
   listenSelection(readHere, picked);
   if (typeof ankiSelection === "function") ankiSelection(readHere, picked);
   readHere.querySelector(".sel-translate").hidden = !picked;
+  readHere.querySelector(".sel-copy").hidden = !picked;
+  readHere.querySelector(".sel-share").hidden = !picked;
+  readHere.querySelector(".sel-search").hidden = !picked;
   // Not over highlighted words: the bar has Unmark and the colours there, and no room.
   readHere.querySelector(".sel-filter").hidden = !picked || on.all;
   readHere.querySelector(".sel-lookup").hidden = !picked || !C.dict.any() || picked.text.trim().split(/\s+/).length > 4;
+  readHere.hidden = false;
+  readHere.style.maxWidth = innerWidth - 16 + "px";
   const frame = $("readerFrame").getBoundingClientRect();
-  const h = 44, room = frame.bottom - 72;
+  const h = readHere.offsetHeight, room = frame.bottom - 72;
   const bar = $("readerView").classList.contains("bar-away") ? 0 : $("readerView").querySelector(".reader-bar").offsetHeight;
   // Under the selection, else over it; a selection taller than the
   // screen pins it to the bottom (1.7.1), since at the top it sat under
@@ -1744,13 +1818,7 @@ function showReadHere() {
   if (top + h > room) top = frame.top + box.top - h - 12;
   if (top < frame.top + bar + 8) top = room - h;
   readHere.style.top = top + "px";
-  readHere.hidden = false;
-  // Too wide for the screen, Read from here is its icon alone, then
-  // every button is.
-  readHere.classList.remove("tight", "tighter");
-  if (readHere.offsetWidth > innerWidth - 16) readHere.classList.add("tight");
-  if (readHere.offsetWidth > innerWidth - 16) readHere.classList.add("tighter");
-  // Kept on screen whole, however wide its buttons make it.
+  // Wider than the screen, the bar scrolls sideways (2026-12).
   const half = readHere.offsetWidth / 2;
   // Inside the reader, clear of the page rail beside a PDF (1.56.0).
   readHere.style.left = Math.max(Math.max(0, frame.left) + 8 + half, Math.min(frame.left + (box.left + box.right) / 2, innerWidth - 8 - half)) + "px";
@@ -1807,6 +1875,15 @@ function filterAdd(w, where) {
   });
 }
 function hideReadHere() { if (readHere) readHere.hidden = true; closeSelColors(); }
+// A double tap on a sentence while Narrate plays reads on from its start,
+// as the selection's Narrate does from a word. Paused, it moves there and
+// stays paused (2026-12): Play reads from it.
+function aloudTwice(spot) {
+  hideReadHere();
+  quietUntil = Date.now() + 400;
+  if (audioFor(state.open)) listenFrom(spot);
+  else startAloud(null, spot, aloud.state === "paused");
+}
 
 // The five colours (2026-11, Daniel's ask): one Highlight button. A tap
 // highlights in the last colour; a hold opens the five in a row under the
@@ -1831,7 +1908,7 @@ function openSelColors() {
   if (top + h > frame.bottom - 8) top = bar.top - h - 8;
   selColors.style.top = top + "px";
   selColors.style.left = Math.max(8, Math.min(from.left, innerWidth - 8 - w)) + "px";
-  M.popFrom(selColors, from);
+  M.dropIn(selColors, from);
 }
 function closeSelColors() {
   if (!selColors || selColors.hidden) return;
@@ -2205,7 +2282,8 @@ function moveAloud(d) {
   const i = aloud.map.indexOf(b);
   if (i < 0) return;
   setAloud(aloud.state, i);
-  speech.seek(i);
+  // Moved by a paused double tap: the phone's reading is the old one.
+  if (!pendingPlay) speech.seek(i);
 }
 
 // With "Keep the screen on" (1.24.0), only while the voice is speaking:
@@ -2265,6 +2343,7 @@ function pipTick(key, index, running) {
       const pace = len / (c.spent / 1000);
       c.perSec = c.perSec ? c.perSec * 0.6 + pace * 0.4 : pace;
     }
+    if (key === c.key && index === c.index + 1 && c.spent > 0 && bySentence()) learnPace(aloud.items[c.index], c.spent);
     Object.assign(c, { key, index, spent: 0 });
   }
   c.since = running ? now : 0;
@@ -2272,6 +2351,61 @@ function pipTick(key, index, running) {
   if (c.rate && c.rate !== rate && c.perSec) c.perSec *= rate / c.rate;
   c.rate = rate;
 }
+// Mark: Sentence's pace, for the voice reading now at its speed.
+let saidPace = { key: "", pace: null }, paceSaveTimer = 0;
+function paceFor() {
+  const p = aloudPage(), rate = Number(load(RATE_KEY, 1)) || 1;
+  const key = engineFor(p) + "|" + voiceFor(p) + "|" + primary(langOf(p));
+  if (saidPace.key !== key || !saidPace.pace) saidPace = { key, pace: C.narrate.paceFrom(load(PACE_KEY, {})[key], rate) };
+  else if (saidPace.pace.rate !== rate) saidPace.pace = C.narrate.retime(saidPace.pace, rate);
+  return saidPace.pace;
+}
+function learnPace(piece, ms) {
+  if (!piece) return;
+  C.narrate.learn(paceFor(), piece, ms);
+  clearTimeout(paceSaveTimer);
+  paceSaveTimer = setTimeout(() => { if (saidPace.pace) store(PACE_KEY, { ...load(PACE_KEY, {}), [saidPace.key]: C.narrate.paceSaved(saidPace.pace) }); }, 3000);
+}
+// The sentence of the piece being said, in the piece: { from, to }.
+function sentenceNow() {
+  const c = pipClock, item = aloud.items[aloud.index] || "";
+  const ms = c.key === aloud.key && c.index === aloud.index ? c.spent + (c.since ? Date.now() - c.since : 0) : 0;
+  return C.narrate.sentenceSaid(item, ms, paceFor());
+}
+// Lights the sentence being said in the open clip, again and again while
+// the voice plays (the mark moves between the voice's reports).
+let saidCache = { items: null, b: -1, text: "" }, saidTimer = 0;
+function paintSaid() {
+  const on = aloudOn() && bySentence() && !!state.open && state.open.id === aloud.key && !(skim && skim.dragging);
+  C.reader.bySentence = on;
+  clearInterval(saidTimer);
+  saidTimer = 0;
+  if (!on) return;
+  const b = blockAt(aloud.index);
+  if (saidCache.items !== aloud.items || saidCache.b !== b) {
+    const texts = C.reader.readable({ footnotes: !!load(FOOTNOTES_KEY, false), edges: !!load(EDGES_KEY, false) });
+    saidCache = { items: aloud.items, b, text: texts[b] || "" };
+  }
+  const text = saidCache.text, piece = text ? pieceIn(text, aloud.index) : null;
+  if (!piece) C.reader.markSentence(b, 0, text.length);
+  else {
+    const s = sentenceNow();
+    let end = piece.from + s.to;
+    while (end > piece.from + s.from && /\s/.test(text[end - 1])) end--;
+    C.reader.markSentence(b, piece.from + s.from, end);
+  }
+  if (aloud.state === "playing" && !document.hidden) saidTimer = setInterval(paintSaidAgain, 150);
+}
+function paintSaidAgain() {
+  if (aloud.state !== "playing" || document.hidden || !bySentence()) { clearInterval(saidTimer); saidTimer = 0; return; }
+  const text = saidCache.text, piece = text && saidCache.items === aloud.items ? pieceIn(text, aloud.index) : null;
+  if (!piece) return;
+  const s = sentenceNow();
+  let end = piece.from + s.to;
+  while (end > piece.from + s.from && /\s/.test(text[end - 1])) end--;
+  C.reader.markSentence(saidCache.b, piece.from + s.from, end);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && saidTimer === 0 && aloudOn()) paintSaid(); });
 // How far into the piece being said the voice is, in letters.
 function pipSaid() {
   const c = pipClock;
@@ -2285,6 +2419,16 @@ function pipFollow(text, b) {
   const piece = text && pipClock.key === aloud.key && pipClock.index === aloud.index ? pieceIn(text, aloud.index) : null;
   const show = (from) => { const want = from ? "… " + text.slice(from) : text; const had = el.firstChild; if (!had || had.nodeType !== 3 || had.data !== want) el.textContent = want; };
   if (!piece) { pipAt.from = 0; show(0); return; }
+  // Mark: Sentence: the window turns at a sentence, to start with it,
+  // when the one being said doesn't fit in what shows.
+  if (bySentence()) {
+    const s = sentenceNow(), from = piece.from + s.from, to = piece.from + s.to;
+    if (from < pipAt.from) pipAt.from = 0;
+    show(pipAt.from);
+    const cut = pipCut(el, pipAt.from);
+    if (cut >= 0 && cut < to && from > pipAt.from) { pipAt.from = from; show(from); }
+    return;
+  }
   // The letter being said; it shows on the first page that has it.
   const at = Math.min(piece.from + pipSaid(), piece.to - 1);
   if (at < pipAt.from) pipAt.from = 0;
@@ -2365,6 +2509,7 @@ function setAloud(st, index) {
   const p = aloudPage();
   const ended = st === "ended" && !!(p && endLink(p));
   aloud.state = on ? st : ended ? "ended" : "stopped";
+  if (!on) pendingPlay = null;
   if (index >= 0 || !on) aloud.index = index;
   C.stats.aloud(st === "playing", aloud.key);
   const here = aloudHere();
@@ -2381,14 +2526,18 @@ function setAloud(st, index) {
   const b = blockAt(aloud.index);
   $("aloudPrev").disabled = !on || b <= 0;
   $("aloudNext").disabled = !on || b >= (aloud.map[aloud.map.length - 1] ?? 0);
-  if (state.open && state.open.id === aloud.key && !(skim && skim.dragging)) C.reader.light(on ? b : -1);
+  if (state.open && state.open.id === aloud.key && !(skim && skim.dragging)) {
+    C.reader.bySentence = on && bySentence();
+    C.reader.light(on ? b : -1);
+    paintSaid();
+  }
   if (st === "playing") wentOnFrom = "";
   if (ended && st === "ended" && load(GO_ON_KEY, false) && !sleepEnd() && wentOnFrom !== aloud.key) {
     wentOnFrom = aloud.key;
     setTimeout(() => { if (aloud.state === "ended" && aloud.key === wentOnFrom) readNext(); }, 800);
   }
   if (!on && !ended) aloud.key = "";
-  for (const n of document.querySelectorAll(".card-narrate")) n.hidden = on && (n.dataset.ids || n.closest(".card").dataset.ids) === aloud.key;
+  for (const n of document.querySelectorAll(".card-narrate")) n.hidden = on && (n.dataset.clip || n.closest(".card").dataset.ids) === aloud.key;
   if (st !== "playing" && st !== "paused" && sleep.pick) setSleep("");
   else if (sleep.at && Date.now() >= sleep.at - 1000) { sleep.pick = ""; sleep.at = 0; paintSleep(); }
   keepAwake();
@@ -2543,16 +2692,24 @@ $("aloudBarOpen").addEventListener("click", async () => {
 });
 addEventListener("resize", () => { if (!$("aloudBar").hidden) placeAloudBar(); });
 
-speech.onProgress(({ key, index, state: st, thinking }) => {
+function heardProgress({ key, index, state: st, thinking }) {
   if (!key) return;
   const moved = key !== aloud.key;
   if (moved && !wentOn(key)) return;
+  // Moved while paused: the phone's old reading says nothing that counts,
+  // and Play on the lock screen starts the new one.
+  if (pendingPlay && key === pendingPlay.key) {
+    if (st === "playing") { playPending(); return; }
+    if (st === "paused") return;
+    pendingPlay = null;
+  }
   pipTick(key, index, st === "playing" && !thinking);
   setAloud(st, index);
   keepAloudPlace(index);
   if (moved) queueNext();
   aloudThinking(!!thinking && st === "playing");
-});
+}
+speech.onProgress(heardProgress);
 // The reading place follows the voice (2026-11) where the page can't:
 // with the clip closed (the bar on Home) or the phone locked. An open
 // page on screen scrolls with it and keeps its own place.
@@ -2591,9 +2748,10 @@ async function narrateFrom(p) {
   voicedSound(state.open) ? voicedPlay() : startAloud(again ? 0 : undefined);
 }
 // The speaker beside a collection's Continue (2026-11, Daniel's pick):
-// one blue button in two, like Save and its list.
+// one blue button in two, like Save and its list. Its clip is in
+// data-clip: data-ids is for what can be picked (paintPicks, longPress).
 function narrateHalf(p) {
-  const b = el("button", { class: "card-narrate folder-narrate", type: "button", "data-ids": p.id, "aria-label": t("Narrate"), title: t("Narrate"), hidden: narratingNow(p) ? "" : null,
+  const b = el("button", { class: "card-narrate folder-narrate", type: "button", "data-clip": p.id, "aria-label": t("Narrate"), title: t("Narrate"), hidden: narratingNow(p) ? "" : null,
     onclick: () => narrateFrom(p) });
   b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
   return b;
@@ -2647,6 +2805,7 @@ $("readerAloud").addEventListener("click", () => (aloudOn() && aloudHere() ? sto
 $("readerScroll").addEventListener("click", () => (glide.on ? stopGlide() : startGlide()));
 $("aloudPlay").addEventListener("click", () => {
   if (aloud.state === "playing") { setAloud("paused", aloud.index); speech.pause(); }
+  else if (pendingPlay) playPending();
   else { setAloud("playing", aloud.index); speech.resume(); }
 });
 $("aloudPrev").addEventListener("click", () => moveAloud(-1));
@@ -2855,6 +3014,7 @@ function aloudControls() {
     el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Speed"), shown),
       el("div", { class: "stepper" }, speed)),
     pausesSlot,
+    markRow(),
     check(FOOTNOTES_KEY, t("Read footnotes"), t("The notes at the end, as part of the clip.")),
     check(EDGES_KEY, t("Skip headers and footers"), t("Just the body: no title, captions or page heads.")),
     check(GO_ON_KEY, t("Go on to the next clip"), t("At the end, the next chapter or the page it links to starts by itself."), false),
@@ -2880,6 +3040,22 @@ function volumeRow(value, set, cls) {
   return cls === "rc-row"
     ? el("div", { class: "rc-row volume-row" }, el("span", { class: "rc-label" }, t("Volume"), shown), el("div", { class: "stepper" }, input))
     : el("div", { class: "row volume-row" }, el("span", { class: "choice-text" }, el("span", { class: "choice-label" }, t("Volume")), el("span", { class: "choice-note" }, shown)), el("div", { class: "stepper" }, input));
+}
+// Mark (2026-12): what Narrate lights as it reads, the paragraph or the
+// sentence. Every copy of the row (the Aa sheet, Settings) shows the pick.
+let markRows = 0;
+function markRow() {
+  return el("div", { class: "rc-row" }, el("span", { class: "rc-label" }, t("Mark")),
+    seg("aloudMark-" + ++markRows, t("Mark"), [
+      { value: "paragraph", label: t("Paragraph") }, { value: "sentence", label: t("Sentence") },
+    ], load(MARK_KEY, "paragraph") === "sentence" ? "sentence" : "paragraph", (v) => {
+      store(MARK_KEY, v);
+      document.querySelectorAll('input[name^="aloudMark-"]').forEach((i) => { i.checked = i.value === v; });
+      if (!aloudOn() || !state.open || aloud.key !== state.open.id) return;
+      C.reader.bySentence = v === "sentence";
+      C.reader.light(blockAt(aloud.index));
+      paintSaid();
+    }));
 }
 function aloudSwitch(key, text, note, restart = true, on = false) {
   const input = el("input", { class: "switch", type: "checkbox", role: "switch", checked: !!load(key, on),
@@ -2927,6 +3103,80 @@ function seg(name, label, options, current, onpick, cls) {
         onchange: () => onpick(o.value) }),
       el("span", { class: "seg-face", style: o.style || null }, o.swatch ? swatch(o.swatch, o.auto ? "auto" : "") : null, o.label, o.sample || null))));
 }
+
+// A choice in a segmented control slides to the one picked, like a
+// switch's knob (2026-12), on the same control spring: a pill moves from
+// the old face to the new. Where the faces change width (the Aa tabs, the
+// open one with its name), the widths move with it, the new name showing
+// as its tab opens and the old one going as its tab closes. The "before"
+// is read when the finger or key goes down: by the change, the new choice
+// is already drawn.
+const segFrom = new WeakMap();
+const segMoves = new WeakMap();
+const segOf = (n) => n && n.closest && n.closest(".seg:not(.layout-tiles)");
+function segPlace(seg, r) {
+  const b = seg.getBoundingClientRect();
+  return { left: r.left - b.left - seg.clientLeft + seg.scrollLeft, top: r.top - b.top - seg.clientTop, width: r.width, height: r.height };
+}
+function segBefore(e) {
+  const seg = segOf(e.target);
+  if (!seg || M.reduced()) return;
+  const face = seg.querySelector("input:checked + .seg-face");
+  if (!face) return;
+  const was = segMoves.get(seg);
+  segFrom.set(seg, { at: segPlace(seg, (was ? was.pill : face).getBoundingClientRect()), item: face.parentElement,
+    widths: new Map([...seg.children].filter((x) => x.classList.contains("seg-item")).map((x) => [x, x.getBoundingClientRect().width])) });
+}
+function segSettle(seg) {
+  const was = segMoves.get(seg);
+  if (!was) return;
+  segMoves.delete(seg);
+  was.anims.forEach((a) => a.cancel());
+  was.pill.remove();
+  if (was.leaving) was.leaving.classList.remove("seg-leaving");
+  // The face takes the pill's place at once: its own 120 ms fade of
+  // ground and ring flashed like a second press as the slide ended.
+  seg.classList.add("seg-landed");
+  seg.classList.remove("seg-moving");
+  void seg.offsetWidth;
+  seg.classList.remove("seg-landed");
+}
+document.addEventListener("pointerdown", segBefore, true);
+document.addEventListener("keydown", (e) => { if (/^(Arrow|Home$|End$| $)/.test(e.key)) segBefore(e); }, true);
+document.addEventListener("change", (e) => {
+  const seg = segOf(e.target);
+  const was = seg && segFrom.get(seg);
+  if (!was) return;
+  segFrom.delete(seg);
+  segSettle(seg);
+  const face = seg.querySelector("input:checked + .seg-face");
+  if (!face || M.reduced()) return;
+  const to = segPlace(seg, face.getBoundingClientRect());
+  if (Math.abs(to.left - was.at.left) < 1 && Math.abs(to.top - was.at.top) < 1 && Math.abs(to.width - was.at.width) < 1) return;
+  const t = { ...M.timing("control"), fill: "both" };
+  const pill = el("span", { class: "seg-pill", "aria-hidden": "true" });
+  seg.prepend(pill);
+  seg.classList.add("seg-moving");
+  const px = (o) => ({ left: o.left + "px", top: o.top + "px", width: o.width + "px", height: o.height + "px" });
+  Object.assign(pill.style, px(to));
+  const anims = [pill.animate([px(was.at), px(to)], t)];
+  let leaving = null;
+  const grows = [...was.widths].map(([item, w]) => [item, w, item.getBoundingClientRect().width]).filter(([item, a, b]) => item.isConnected && Math.abs(a - b) >= 1);
+  if (grows.length) {
+    for (const [item, a, b] of grows) anims.push(item.animate([{ flex: "0 0 " + a + "px", minWidth: 0 }, { flex: "0 0 " + b + "px", minWidth: 0 }], t));
+    const name = face.querySelector(".tab-name");
+    if (name) anims.push(name.animate([{ opacity: 0 }, { opacity: 1 }], t));
+    const gone = was.item !== face.parentElement && was.item.isConnected && was.item.querySelector(".tab-name");
+    if (gone) {
+      leaving = was.item;
+      leaving.classList.add("seg-leaving");
+      anims.push(gone.animate([{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], t));
+    }
+  }
+  const me = { pill, anims, leaving };
+  segMoves.set(seg, me);
+  Promise.all(anims.map((a) => a.finished)).then(() => { if (segMoves.get(seg) === me) segSettle(seg); }, () => {});
+}, true);
 
 const themeOptions = (list, short) => list.map((t) => ({ value: t.value, label: (short && t.short) || t.label, swatch: [t.value] }));
 
@@ -3090,8 +3340,6 @@ function readingControls(withTheme) {
     volumeSwitch(),
     swipeSwitch(),
     withTheme ? scrollButtonSwitch() : null,
-    withTheme && !comic && speech.available && !(state.open && state.open.audio) ? narrateButtonSwitch() : null,
-    withTheme ? filterTabSwitch() : null,
     comic ? null : row(t("Margins"), seg(id + "-margins", t("Margins"), [
       { value: "narrow", label: t("Narrow") }, { value: "normal", label: t("Normal") }, { value: "wide", label: t("Wide") },
     ], r.margins, (v) => set({ margins: v }))),
@@ -3200,6 +3448,15 @@ function syncThemeInputs() {
   document.querySelectorAll('input[name="' + THEME_KEY + '"]').forEach((i) => { i.checked = i.value === state.theme; });
 }
 
+// The Aa sheet's tabs as icons, the open one with its name beside it
+// (2026-12-15, Daniel's pick: six words didn't fit). The others' names
+// stay for screen readers. Each icon is its button's in the bar.
+function sheetTabs(parts, names, tab, show, audio) {
+  const icons = { filter: "hide", layout: "layout", text: "text", aloud: audio ? "listen" : "narrate", scroll: "scroll", draw: "draw" };
+  const face = (v) => { const f = document.createDocumentFragment(); f.append(svgIcon(icons[v], 22), el("span", { class: "tab-name" }, names[v])); return f; };
+  return seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: face(x.dataset.part) })), tab, show, "sheet-tabs");
+}
+
 // The reader's settings (0.34.0): Layout, Text and Read aloud, one at a
 // time behind tabs, the last one opened coming back.
 const SHEET_TAB_KEY = "waypage.sheetTab";
@@ -3212,7 +3469,7 @@ function readerSettings() {
   const comic = pictureBook();
   // An audiobook gets its own listening settings there instead.
   const audio = state.open && state.open.audio && typeof listenSheetPart === "function";
-  if (audio || (!comic && speech.available && narrateButtonOn(state.open))) {
+  if (audio || (!comic && speech.available)) {
     const a = audio ? listenSheetPart() : aloudControls();
     a.classList.add("rc-part");
     a.dataset.part = "aloud";
@@ -3229,7 +3486,9 @@ function readerSettings() {
     parts.push(a);
   }
   if (state.open && C.files.drawable(state.open)) { const d = drawPart(); box.append(d); parts.push(d); }
-  if (filterTabOn(state.open)) { const fl = filterControls(false); box.append(fl); parts.push(fl); }
+  const fl = filterControls(false);
+  box.append(fl);
+  parts.push(fl);
   const names = { filter: t("Filter"), layout: t("Layout"), text: t("Text"), aloud: audio ? t("Audiobook") : t("Narrate"), scroll: t("Auto-scroll"), draw: t("Draw") };
   let tab = load(SHEET_TAB_KEY, "text");
   // A comic's Auto-scroll tab was "aloud" before it had a part of its own.
@@ -3240,7 +3499,7 @@ function readerSettings() {
     store(SHEET_TAB_KEY, v);
     for (const x of parts) x.hidden = x.dataset.part !== v;
   };
-  const tabs = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: names[x.dataset.part] })), tab, show, "sheet-tabs");
+  const tabs = sheetTabs(parts, names, tab, show, audio);
   show(tab);
   return el("div", { class: "reader-settings" }, tabs, box);
 }
@@ -3291,7 +3550,7 @@ function openSheet(kind, fromHistory) {
     sheet.style.top = at.bottom - box.top + 4 + "px";
     sheet.style.left = left ? Math.max(8, at.left - box.left) + "px" : "";
     sheet.style.right = left ? "" : Math.max(8, box.right - at.right) + "px";
-    M.popFrom(sheet, at);
+    M.dropIn(sheet, at);
   } else if (wide.matches) {
     // A link, note or look-up has no button to hang under: the middle (1.53.0).
     sheet.dataset.pop = "center";
@@ -3315,7 +3574,7 @@ function closeSheet(now) {
   $("sheetCatch").hidden = true;
   const sheet = $("readingSheet");
   if (now) { sheet.hidden = true; return; }
-  (sheet.dataset.pop === "center" ? M.dialogOut(sheet) : sheet.dataset.pop && button ? M.popOut(sheet, button.getBoundingClientRect()) : M.sink(sheet, sheetDrop(sheet))).then(() => { if (!state.sheet) sheet.hidden = true; delete sheet.dataset.drop; });
+  (sheet.dataset.pop === "center" ? M.dialogOut(sheet) : sheet.dataset.pop && button ? M.dropOut(sheet, button.getBoundingClientRect()) : M.sink(sheet, sheetDrop(sheet))).then(() => { if (!state.sheet) sheet.hidden = true; delete sheet.dataset.drop; });
   if (button) afterStart(() => button.focus({ preventScroll: true }));
 }
 
@@ -4318,7 +4577,7 @@ function noteSettings() {
   if (tab === "aloud") tab = "scroll";
   if (!names[tab]) tab = "layout";
   const show = (v) => { tab = v; store(SHEET_TAB_KEY, v); for (const x of parts) x.hidden = x.dataset.part !== v; };
-  const tabs = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: names[x.dataset.part] })), tab, show, "sheet-tabs");
+  const tabs = sheetTabs(parts, names, tab, show);
   show(tab);
   return el("div", { class: "reader-settings" }, tabs, el("div", { class: "reading-controls" }, ...parts));
 }
@@ -4332,6 +4591,16 @@ function paintReaderName(p) {
     : el("button", { class: "reader-title", type: "button", "aria-label": t("Rename"), title: t("Rename"), onclick: () => renameInReader(p) }, p.title);
   fill($("readerName"), siteOf(p) ? el("span", { class: "reader-site" }, siteOf(p)) : null, title, el("span", { class: "reader-part", dir: "auto", hidden: "" }));
   paintPart();
+}
+// The open clip's name changed elsewhere (a sync, Sync history, Edit
+// clips, Rename from the library beside a pane): the bar shows it at once,
+// never over a name being typed there. Run on every library draw (2026-12).
+function freshReaderName() {
+  const p = state.open, box = $("readerName");
+  if (!p || box.querySelector(".reader-title-input")) return;
+  const title = box.querySelector(".reader-title"), site = box.querySelector(".reader-site");
+  if (title && title.textContent === p.title && (site ? site.textContent : "") === (siteOf(p) || "")) return;
+  paintReaderName(p);
 }
 // The name becomes a field where it is: Enter or tapping away saves, Escape
 // leaves it as it was.

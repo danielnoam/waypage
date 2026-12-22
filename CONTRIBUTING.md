@@ -214,6 +214,23 @@ a test build (Settings › About › Test builds, with the label
 the same version code. The release PR is the one that bumps
 `APP_VERSION`, with `node tools/release.js`.
 
+**Say what to test.** A pull request with a test build has a section
+"What to test" in its description. The app shows it on the build's
+sheet, with a checkbox for each expected result:
+
+```markdown
+## What to test
+Install this build first.
+
+1. **Cancel a download**
+   - Tap a build to download it, then its X
+   - [ ] It stops, and Install starts it again
+```
+
+Steps are numbered, what to do is a bullet, what should happen is a
+`- [ ]`. Nothing else goes between or after the steps, or the section
+shows as plain text.
+
 **"Add to TODO" means plan it, not build it.** It goes on the to-do list
 with enough detail for someone else to pick it up.
 
@@ -235,7 +252,10 @@ listed here adds its line in the same pull request.
 - **Something the user stopped says "Stopped.", never "Couldn't …".** (#346)
 - **A login, token or cookie goes only to the origin it was given for** (or the same host moved up to https, never down), whatever link, cover, page or redirect the server's answer points to. (#347)
 - **Before writing a guard or helper, look for the one a sibling area already has.** WebDAV had the login guard Catalogs lacked. (#347)
+- **A clip changed here while a sync runs keeps its change unless the sync's copy is newer** (`ver`), not merely different. (fix/rename-during-sync: a rename in the reader came undone)
+- **A gesture or timer started on an open page checks that page is still the open one (`doc === page`) before it reads or acts;** a page being left still gets events while the next one loads. (fix/comic-hold-next-volume: a hold skipped a volume)
 - **Code that must run after every shell file waits for `DOMContentLoaded`;** a `<script>` added while the page is still parsing can run first. (#372: Audiobookshelf before `REMOTE_AUDIO`)
+- **`data-ids` goes only on what can be picked, with its button inside;** `paintPicks` and `longPress` take every one on the screen. (fix/series-in-collection: Narrate's button broke Select)
 
 **UI**
 
@@ -244,6 +264,8 @@ listed here adds its line in the same pull request.
 - **A flex child that holds text or a control gets `min-width: 0`; a title that can hold one long word gets `hyphens: auto` or `overflow-wrap: anywhere`.** (#348)
 - **Every changed screen is checked at 320 px, 390 px and ~1280 px.** 390 px alone hid three breaks. (#348)
 - **A centred row or box that can outgrow its screen uses `safe center`,** and a check on its side (844 x 390) too. (#372: the Draw bar at 320 px, the app lock on a phone's side)
+- **What the open reader shows of a clip (its name in the bar) is drawn again when the clip changes elsewhere,** never only when it opens; `renderLibrary` runs `freshReaderName`. (fix/reader-name-refresh: a synced name showed only after leaving)
+- **A menu or bar placed by `innerHeight` takes off the phone's own bars (`safeInsets()`),** and is checked with them simulated (`barsOn` in `test/ui.test.js`). (fix/menus-under-nav-bar: "New series…" under Android's navigation buttons)
 - **A word written into `index.html` has `data-t` on it or a wrapper** (`<span data-t>` beside an icon). (#372: the picking bar stayed English in Hebrew)
 
 ## Keeping the notes files right
@@ -348,7 +370,9 @@ secrets, so it can't sign or publish anything.
   `test-ios` (one, sooner). Adding the label builds it; taking it off
   removes it. A PR whose title says "manual testing" gets the APK (not
   the IPA) when it is opened or reopened, and on every push after, with no
-  label to add.
+  label to add. After a release they're all built again at its version, so
+  they still install on a phone that updated
+  (`tools/rebuild-test-builds.sh`); nothing is committed to the branch.
 - On `main`, when `APP_VERSION` has no release yet and the signing secrets
   are set, the Android workflow publishes the release `app-v<version>`
   with `Waypage.apk`, and the iOS workflow attaches an unsigned

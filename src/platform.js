@@ -923,12 +923,15 @@
   async function viaDownloads(url, path, onProgress) {
     const D = plugin("Downloads");
     if (!D || typeof D.fetch !== "function") return null;
+    const ask = updateAsk;
     const heard = await D.addListener("fetched", (p) => {
       if (onProgress && p && p.path === path) onProgress(p.total > 0 ? Math.min(1, p.bytes / p.total) : 0, p.bytes, p.total);
     });
     try {
       const own = await apkFor(D, url);
-      return (await D.fetch(own ? { url: own, path, fallback: url } : { url, path })).uri;
+      // Paused or cancelled before Android had it: it never starts.
+      if (ask.halted) throw Object.assign(new Error("Stopped"), { code: ask.halted });
+      return (await D.fetch({ ...(own ? { url: own, path, fallback: url } : { url, path }), ...ask.note })).uri;
     } catch (e) {
       if (!(e && e.code === "UNIMPLEMENTED") && !/not implemented/i.test(String((e && e.message) || e))) throw e;
       return null;
@@ -940,7 +943,11 @@
   // of another one picks up where it stopped.
   let updater = null;
   const U = () => updater || (updater = window.Keel.update.create({ name: "Waypage", platform: K, fetch: viaDownloads, keepBuilds: true }));
-  function downloadUpdate(version, onProgress, file = "Waypage.apk", tag, url = null) {
+  // `note` ({ ready, failed, text }) is the notification it ends with when
+  // the app is away: Android writes it, since the page may be asleep.
+  let updateAsk = { note: null, halted: "" };
+  function downloadUpdate(version, onProgress, file = "Waypage.apk", tag, url = null, note = null) {
+    updateAsk = { note, halted: "" };
     return U().download({ version, key: version, tag: tag || undefined, url: url || undefined }, onProgress);
   }
   // A file kept where the person picked (2026-11: a Kiwix pack, a book
@@ -1028,8 +1035,28 @@
     try { await FS.deleteFile({ path: ref }); return true; } catch (e) { return false; }
   }
   function pauseUpdate() {
+    updateAsk.halted = "PAUSED";
     const D = plugin("Downloads");
     return D && typeof D.pauseFetch === "function" ? D.pauseFetch().then(() => true, () => false) : Promise.resolve(false);
+  }
+  // Stopped for good, and what came of it deleted. `key` is the version, or
+  // a test build's name part, as downloadUpdate had it.
+  function cancelUpdate(key) {
+    updateAsk.halted = "CANCELLED";
+    const D = plugin("Downloads");
+    return D && typeof D.cancelFetch === "function" ? D.cancelFetch({ path: U().fileName({ key }) }).then(() => true, () => false) : Promise.resolve(false);
+  }
+  // Where that download is: { state: "running" | "ready" | "part" | "none",
+  // uri }. It outlives the page: Android may close the app's window, or the
+  // whole app, while or after it downloads.
+  function updateFile(key) {
+    const D = plugin("Downloads");
+    return D && typeof D.fetchState === "function" ? D.fetchState({ path: U().fileName({ key }) }).catch(() => null) : Promise.resolve(null);
+  }
+  // Whether the app was opened by the "tap to install" notification; once.
+  function openedToInstall() {
+    const D = plugin("Downloads");
+    return D && typeof D.openedToInstall === "function" ? D.openedToInstall().then((r) => !!(r && r.install), () => false) : Promise.resolve(false);
   }
   const openInstaller = (uri) => U().install(uri);
   // APKs for versions already installed have done their job, and so has
@@ -1501,6 +1528,12 @@
       },
       hideRecents(on) { const L = plugin("AppLock"); if (L) L.hideRecents({ on: !!on }).catch(() => {}); },
     },
+    // The phone's own Copy and Share bar over a selection (2026-12),
+    // native/share's SelectionMenu: kept away while the reader's own
+    // selection bar has those, back for typing.
+    selectionMenu: {
+      hide(on) { const S = plugin("SelectionMenu"); if (S) S.set({ hide: !!on }).catch(() => {}); },
+    },
     // Volume buttons turn pages (1.32.0), native/share's VolumeKeys
     // plugin on Android; `f` hears "up" or "down".
     volumeKeys: {
@@ -1558,7 +1591,7 @@
     exitApp,
     download,
     downloadUpdate, keepFile, keepMade, dropKept, pauseKeep: () => pauseUpdate(),
-    pauseUpdate,
+    pauseUpdate, cancelUpdate, updateFile, openedToInstall,
     openInstaller,
     clearOldUpdates,
     releasesUrl() { return repo() ? "https://github.com/" + repo() + "/releases/latest" : null; },

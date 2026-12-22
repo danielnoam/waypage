@@ -70,7 +70,7 @@ function closeMatchMenu(away) {
   if (!pop) return;
   pop.removeAttribute("id");
   pop.style.pointerEvents = "none";
-  if (btn) { btn.setAttribute("aria-expanded", "false"); M.popOut(pop, btn.getBoundingClientRect()).then(() => pop.remove()); } else pop.remove();
+  if (btn) { btn.setAttribute("aria-expanded", "false"); M.dropOut(pop, btn.getBoundingClientRect()).then(() => pop.remove()); } else pop.remove();
   if (!away && btn) btn.focus();
 }
 function outsideMatch(e) {
@@ -103,7 +103,7 @@ function openMatchMenu(kind = "tags") {
   else pop.style.right = Math.max(8, innerWidth - at.right) + "px";
   $("highlights").append(pop);
   btn.setAttribute("aria-expanded", "true");
-  M.popFrom(pop, at);
+  M.dropIn(pop, at);
   const items = () => [...pop.querySelectorAll(".pop-item")];
   (items().find((b) => b.getAttribute("aria-checked") === "true") || items()[0]).focus();
   pop.addEventListener("keydown", (e) => {
@@ -1088,8 +1088,7 @@ function mailRow(f, it, withBox) {
 }
 
 function pickBox(url) {
-  state.feed = url;
-  renderNewsletters();
+  chipPick($("newsletters"), renderNewsletters, url);
 }
 
 function renderNewsletters() {
@@ -1904,6 +1903,79 @@ function swipeToSide(root) {
   root.addEventListener("touchend", () => { start = null; }, { passive: true });
 }
 
+// Feeds, Newsletters and Discover: the picked chip's fill slides to the
+// one tapped on the fast spring, like a segmented control's pill, and its
+// words turn as it passes (2026-12, Daniel's pick E). What's under the
+// chips moves a short way off and fades, and the new list comes in from
+// the side of the chip picked, as Android's own tabs do. A swipe on the
+// list moves the pill only: the list already followed the finger.
+const postParts = (root) => [...root.children].filter((x) => !x.matches(".feed-chips, .post-search") && !x.querySelector(".feed-chips"));
+let chipSwiping = false;
+const CHIP_SHIFT = 32;
+function chipPlace(row, c) {
+  const r = c.getBoundingClientRect(), b = row.getBoundingClientRect();
+  return { left: r.left - b.left - row.clientLeft + row.scrollLeft, top: r.top - b.top - row.clientTop, width: r.width, height: r.height };
+}
+function chipPick(root, draw, url, set) {
+  const row = root.querySelector(".feed-chips:not([hidden])");
+  const was = row && row.querySelector(".chip.on");
+  const chips = row ? [...row.querySelectorAll(".chip")] : [];
+  const from = was && !M.reduced() ? { at: chipPlace(row, was), key: was.dataset.key } : null;
+  const tapped = row && row.querySelector('.chip[data-key="chip:' + (url ? CSS.escape(url) : "all") + '"]');
+  const d = from && tapped ? Math.sign(chips.indexOf(tapped) - chips.indexOf(was)) : 0;
+  const list = d && !chipSwiping;
+  const go = () => {
+    if (set) set(); else state.feed = url;
+    draw();
+    const now = root.querySelector(".feed-chips:not([hidden])");
+    const on = now && now.querySelector(".chip.on");
+    if (!on) return;
+    on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!from || on.dataset.key === from.key) return;
+    if (list) postParts(root).forEach((x) => {
+      x.animate([{ transform: "translateX(" + M.x(d * CHIP_SHIFT) + "px)" }, { transform: "none" }], M.fast());
+      x.animate([{ opacity: 0 }, { opacity: 1 }], { ...M.fastFade(), delay: 60, fill: "backwards" });
+    });
+    const to = chipPlace(now, on), t = { ...M.fast(), fill: "both" };
+    const px = (o) => ({ left: o.left + "px", top: o.top + "px", width: o.width + "px", height: o.height + "px" });
+    const pill = el("span", { class: "chip-pill", "aria-hidden": "true" });
+    Object.assign(pill.style, px(to));
+    now.prepend(pill);
+    now.classList.add("chips-moving");
+    const old = now.querySelector('.chip[data-key="' + CSS.escape(from.key) + '"]');
+    const anims = [pill.animate([px(from.at), px(to)], t), on.animate([{ color: "var(--ink)" }, { color: "var(--accent-ink)" }], t)];
+    if (old) anims.push(old.animate([{ color: "var(--accent-ink)" }, { color: "var(--ink)" }], t));
+    Promise.all(anims.map((a) => a.finished)).then(() => {
+      if (!pill.isConnected) return;
+      now.classList.add("chips-landed");
+      now.classList.remove("chips-moving");
+      pill.remove();
+      anims.forEach((a) => a.cancel());
+      void now.offsetWidth;
+      now.classList.remove("chips-landed");
+    }, () => {});
+  };
+  // The old list leaves as a copy over the new one, so the pick and the
+  // new list are there at once.
+  const ghosts = list ? postParts(root).map((x) => {
+    const r = x.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) return null;
+    const g = x.cloneNode(true);
+    g.removeAttribute("id");
+    g.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+    g.setAttribute("aria-hidden", "true");
+    g.inert = true;
+    Object.assign(g.style, { position: "fixed", top: r.top + "px", left: r.left + "px", width: r.width + "px", margin: "0", pointerEvents: "none", zIndex: "1" });
+    return g;
+  }).filter(Boolean) : [];
+  go();
+  for (const g of ghosts) {
+    document.body.append(g);
+    g.animate([{ transform: "none", opacity: 1 }, { transform: "translateX(" + M.x(-d * CHIP_SHIFT) + "px)", opacity: 0 }], { duration: 70, easing: "linear", fill: "forwards" })
+      .finished.then(() => g.remove(), () => g.remove());
+  }
+}
+
 // In Feeds and Newsletters a swipe sideways goes to the feed or address
 // next to this one, in the chips' order, All first (1.45.5). The list
 // follows the finger, then the next one comes in from that side. Not from
@@ -1915,7 +1987,7 @@ function swipeFeeds(root) {
   // The chips stay put; what's under them slides (Daniel, 1.45.6).
   // Discover's search and chips sit in one box at the top; it stays too,
   // and so does the search field over Feeds and Newsletters.
-  const parts = () => [...root.children].filter((x) => !x.matches(".feed-chips, .post-search") && !x.querySelector(".feed-chips"));
+  const parts = () => postParts(root);
   const move = (t) => parts().forEach((x) => { x.style.transform = t; });
   const play = (frames, timing) => parts().map((x) => x.animate(frames, timing));
   const neighbour = (d) => {
@@ -1958,7 +2030,8 @@ function swipeFeeds(root) {
     const out = play([{ transform: "translateX(" + g.dx + "px)" }, { transform: "translateX(" + -d * w + "px)" }], { ...M.timing("control"), fill: "forwards" });
     move("");
     Promise.all(out.map((a) => a.finished)).then(() => {
-      to.click();
+      chipSwiping = true;
+      try { to.click(); } finally { chipSwiping = false; }
       scrollTo(0, 0);
       play([{ transform: "translateX(" + d * w + "px)" }, { transform: "none" }], M.timing("sheetEdge"));
       out.forEach((a) => a.cancel());

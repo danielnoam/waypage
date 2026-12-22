@@ -32,10 +32,11 @@ async function findWithProgress(url, { opts = {}, onStatus } = {}) {
   }
 }
 
-function openBatch(text, fromHistory, folder, from, siteTags) {
+// `host` is the collection it was opened from: a new series goes in it.
+function openBatch(text, fromHistory, folder, from, siteTags, host) {
   if (state.batch) return;
   state.batch = true;
-  renderBatch(linksFrom(text).join("\n"), folder || null, from, siteTags);
+  renderBatch(linksFrom(text).join("\n"), folder || null, from, siteTags, host);
   if (!fromHistory) history.pushState({ view: "batch", folder: state.folder || undefined }, "");
   // Set once it shows: a hidden screen keeps its old scroll.
   const shown = pushScreen($("batchView"));
@@ -56,8 +57,10 @@ const LONG_LIST = 50;
 const SITE_TAGS_KEY = "waypage.saveSiteTags";
 const TAG_NEW_KEY = "waypage.saveTagNew";
 
-function renderBatch(text, preset, from, siteTags) {
+function renderBatch(text, preset, from, siteTags, host) {
   let folder = preset;
+  // Opened from a collection's +: that collection.
+  if (!host && !from && preset && !isSeriesFolder(preset)) host = folderCanon(preset);
   // Saved into a series: an existing one, or New series….
   let series = false;
   // The page the chapters were read from, kept on the folder (0.26.0).
@@ -111,12 +114,15 @@ function renderBatch(text, preset, from, siteTags) {
           sourceLinks = found.links;
           area.value = found.links.join("\n");
           if (found.siteTags) setSiteTags(found.siteTags);
-          if (!folder) choose(folderName(found.title || C.save.siteName(url)));
+          const name = folderName(found.title || C.save.siteName(url));
+          // In a collection the story is a series of its own, inside it.
+          if (!folder) choose(name);
+          else if (host && sameTag(folder, host)) chooseSeries(name);
           sync();
         };
         if (finder.isConnected) fill();
         else toast(tn(found.links.length, "Found {n} chapter of {title}", "Found {n} chapters of {title}", { n: found.links.length, title: found.title || C.save.siteName(url) }), t("Open"),
-          () => openBatch(found.links.join("\n"), false, folderName(found.title || C.save.siteName(url)), found.page || url, found.siteTags || null));
+          () => openBatch(found.links.join("\n"), false, folderName(found.title || C.save.siteName(url)), found.page || url, found.siteTags || null, host));
       } else toast(t("Couldn't find a list of chapters on that page."));
     } catch (e) { toast(e instanceof C.save.SaveError ? e.message : t("Couldn't read that page. Try again.")); }
     finder.disabled = false;
@@ -143,7 +149,8 @@ function renderBatch(text, preset, from, siteTags) {
   const folderNote = el("p", { class: "meta" });
   const paintKind = () => {
     folderHead.textContent = series ? t("Series") : t("Collection");
-    folderNote.textContent = series ? t("Clips in a series keep the order of the links. It shows under Series in your Library.") : t("Clips in a collection keep the order of the links.");
+    folderNote.textContent = series && host && !input.hidden ? t("Clips in a series keep the order of the links. It goes in {collection}, and shows under Series in your Library.", { collection: host })
+      : series ? t("Clips in a series keep the order of the links. It shows under Series in your Library.") : t("Clips in a collection keep the order of the links.");
     input.placeholder = series ? t("New series") : t("New collection");
     input.setAttribute("aria-label", input.placeholder);
   };
@@ -151,6 +158,7 @@ function renderBatch(text, preset, from, siteTags) {
   const folderPick = dropdown({ label: t("Collection or series"), cls: "field-pick batch-folder", value: "",
     options: [{ value: "", label: t("None") },
       ...foldersByUse().map((f) => ({ value: f, label: isSeriesFolder(f) ? t("{name} · series", { name: f }) : f })),
+      ...hostOnlyFolders().map((f) => ({ value: f, label: f })),
       { value: NEW, label: t("New collection…") }, { value: NEW_SERIES, label: t("New series…") }],
     onpick: (v) => {
       const fresh = v === NEW || v === NEW_SERIES;
@@ -163,14 +171,15 @@ function renderBatch(text, preset, from, siteTags) {
   input.hidden = true;
   paintKind();
   const choose = (name) => {
-    const had = name && allFolders().find((f) => sameTag(f, name));
-    if (had) series = series || isSeriesFolder(had);
-    paintKind();
+    const had = name && allFolders().concat(hostOnlyFolders()).find((f) => sameTag(f, name));
+    if (had) series = isSeriesFolder(had);
     folderPick.set(had || (name ? (series ? NEW_SERIES : NEW) : ""));
     input.hidden = !name || !!had;
+    paintKind();
     if (had) pick(had);
     else { input.value = name || ""; pick(name || null, true); }
   };
+  const chooseSeries = (name) => { series = true; choose(name); };
   // Tags for every page this saves: the ones picked, each with its ×,
   // then a dropdown of the rest and "New tag…", which opens a field.
   const tagBox = el("div", { class: "tag-edit" });
@@ -293,10 +302,11 @@ function renderBatch(text, preset, from, siteTags) {
     if (!urls.length) return;
     if (urls.length > LONG_LIST && !confirm(t("Save {n} clips? They save one at a time, so a list this long takes a while. Pause and Stop are on its card.", { n: urls.length }))) return;
     history.back();
-    saveAll(skipSaved ? all : urls, folder, tags, mode, skipSaved, kind, source, !!(folder && tags.length && tagNew), siteTags || undefined, series && !!folder, source ? sourceLinks : null);
+    saveAll(skipSaved ? all : urls, folder, tags, mode, skipSaved, kind, source, !!(folder && tags.length && tagNew), siteTags || undefined, series && !!folder, source ? sourceLinks : null, series && !input.hidden ? host : undefined);
   });
   $("batchBody").replaceChildren(form);
-  if (folder) choose(folder);
+  if (folder && from && host) chooseSeries(folder);
+  else if (folder) choose(folder);
   sync();
 }
 
@@ -957,7 +967,7 @@ function whenText(at) {
 // one folder at a time, quietly.
 let dailyRunning = false;
 async function dailyCheck(force) {
-  if (dailyRunning || !navigator.onLine || (!force && !load(DAILY_KEY, true))) return 0;
+  if (dailyRunning || !loaded || !navigator.onLine || (!force && !load(DAILY_KEY, true))) return 0;
   if (waitsForWifi(DATA_SAVE_KEY)) { if (force) toast(t("Collections check for new chapters when you're on Wi-Fi.")); return 0; }
   dailyRunning = true;
   let found = 0;

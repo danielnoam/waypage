@@ -240,6 +240,9 @@
 }
 
 :root {
+  /* The phone's own bars, for code that places things (safeInsets in app.js). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --serif: "Source Serif 4", "Frank Ruhl Libre", "New York", "Noto Serif", Georgia, serif;
   --sans: "Instrument Sans", "Heebo", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* A QR code's paper, the same in every theme: scanners read black on white. */
@@ -434,7 +437,7 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
   min-height: var(--tap); margin: calc((var(--lh-meta) - var(--tap)) / 2) 0; padding: 0 var(--s-1);
   border: 0; background: transparent; color: var(--accent);
   font: 600 var(--fs-meta)/var(--lh-meta) var(--sans); cursor: pointer;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 .card-retry:disabled { color: var(--muted); cursor: default; }
 .card-retry.warn { color: var(--warn); }
@@ -454,7 +457,9 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
 .card-narrate[hidden], .selecting .card-narrate { display: none; }
 .folder-go-row { display: flex; margin-bottom: var(--s-5); }
 .folder-go-row > .folder-go { flex: 1; min-width: 0; margin: 0; }
-.folder-go-row > .folder-go:not(:last-child) { border-start-end-radius: 0; border-end-end-radius: 0; }
+/* Flat where it meets Narrate, and only while Narrate shows: it hides
+   while picking and while this clip is being narrated. */
+body:not(.selecting) .folder-go-row > .folder-go:has(+ .folder-narrate:not([hidden])) { border-start-end-radius: 0; border-end-end-radius: 0; }
 .folder-narrate {
   width: 52px; height: 48px; margin-inline-start: 1px; align-self: stretch;
   border: 0; border-radius: var(--r-md); border-start-start-radius: 0; border-end-start-radius: 0;
@@ -534,6 +539,10 @@ a.btn-small { text-decoration: none; white-space: nowrap; display: inline-flex; 
   animation: lib-loading-in 0s 500ms both;
 }
 .lib-loading .spinner { width: 28px; height: 28px; margin: 0; border-width: 3px; }
+.lib-loading.stuck { padding-inline: var(--s-5); text-align: center; animation: none; }
+.lib-stuck-text { margin: 0; color: var(--ink); font: 400 var(--fs-body)/1.4 var(--sans); }
+.lib-stuck-why { margin: 0; max-width: 36em; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.lib-stuck-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
 @keyframes lib-loading-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: breathe 1.6s ease-in-out infinite; border-top-color: var(--line); background: var(--accent); }
@@ -713,7 +722,6 @@ html.native .reader-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top
    (1.4.1): app.js places it (left and top), a drag takes it anywhere, and
    it snaps to a side when let go. */
 .aloud-bar {
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed; left: 0; top: 0; z-index: 12;
   width: min(240px, calc(100vw - 2 * var(--gutter)));
   display: flex; align-items: center; gap: var(--s-1);
@@ -799,7 +807,6 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 /* The bar tucked away: one round button with the tool and its colour,
    35 px with a 44 px tap, dragged anywhere and snapped to a side (app-ink.js places it). */
 .ink-mini {
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
   left: 0; top: 0; width: 35px; height: 35px; border-radius: var(--r-full); color: var(--accent);
   box-shadow: 0 8px 24px var(--shadow), 0 1px 4px var(--shadow);
   touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
@@ -854,25 +861,30 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 .ink-pop-tick { width: 18px; text-align: center; }
 .ink-bar button svg { flex-shrink: 0; }
 .ink-size { display: block; border-radius: var(--r-full); background: currentColor; }
+/* The selection bar (2026-12): one panel with the phone's Copy and Share
+   folded in, each button an icon over its word; wider than the screen it
+   scrolls sideways. */
 .read-here {
   position: fixed; z-index: 3; transform: translateX(-50%);
-  display: inline-flex; align-items: stretch;
-  height: var(--tap); overflow: hidden;
-  border-radius: var(--r-full);
-  background: var(--accent); color: var(--accent-ink);
+  display: flex; align-items: stretch;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  padding: var(--s-1);
+  border-radius: var(--r-lg); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink);
   box-shadow: 0 8px 24px var(--shadow), 0 1px 4px var(--shadow);
 }
+.read-here::-webkit-scrollbar { display: none; }
 .read-here[hidden] { display: none; }
 .read-here button {
-  display: inline-flex; align-items: center; gap: var(--s-2);
-  padding: 0 var(--s-4) 0 var(--s-3); border: 0; background: none; color: inherit;
-  font: 600 var(--fs-label)/1 var(--sans); white-space: nowrap; cursor: pointer;
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1);
+  min-width: 64px; min-height: 60px; padding: var(--s-2) var(--s-2);
+  border: 0; border-radius: var(--r-md); background: none; color: inherit;
+  font: 500 var(--fs-meta)/var(--lh-meta) var(--sans); white-space: nowrap; cursor: pointer;
 }
 .read-here button[hidden] { display: none; }
-.read-here button:not([hidden]) ~ button:not([hidden]) { border-inline-start: 1px solid color-mix(in srgb, var(--accent-ink) 35%, transparent); }
-.read-here button:active { background-image: linear-gradient(var(--press), var(--press)); }
-.read-here .sel-icon, .read-here.tight .sel-aloud, .read-here.tighter button { width: var(--tap); padding: 0; justify-content: center; }
-.read-here.tight .sel-aloud .sel-label, .read-here.tighter .sel-label { display: none; }
+.read-here button:active { background: var(--press); }
+.read-here button svg { flex-shrink: 0; }
+.read-here .sel-color { min-width: 40px; }
 /* Highlight colours (1.42.0): a dot for each, ringed so it shows on any
    ground. On the selection bar the dot opens the five in its place. */
 .swatch-dot {
@@ -883,21 +895,20 @@ body.aloud-bar-up .library, body.aloud-bar-up .screen-body { padding-bottom: cal
 .swatch-dot[data-c="blue"] { background: var(--mark-blue); }
 .swatch-dot[data-c="pink"] { background: var(--mark-pink); }
 .swatch-dot[data-c="purple"] { background: var(--mark-purple); }
-.read-here .swatch-dot { box-shadow: 0 0 0 2px var(--accent-ink); }
+.read-here .swatch-dot { box-shadow: 0 0 0 1px var(--line); }
 /* One Highlight button (2026-11): a hold opens the five in a row under the
    bar. A dot on its pen shows the colour a tap gives; with a mouse the
    separate dot beside it opens the row instead. */
 .read-here .sel-mark { position: relative; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .sel-mark-dot {
-  position: absolute; inset-inline-start: calc(var(--s-3) + 12px); top: calc(50% + 3px);
+  position: absolute; inset-inline-start: calc(50% + 4px); top: calc(var(--s-2) + 13px);
   width: 9px; height: 9px; border-radius: var(--r-full);
-  background: var(--mark); box-shadow: 0 0 0 1.5px var(--accent);
+  background: var(--mark); box-shadow: 0 0 0 1.5px var(--surface);
 }
 .sel-mark-dot[data-c="green"] { background: var(--mark-green); }
 .sel-mark-dot[data-c="blue"] { background: var(--mark-blue); }
 .sel-mark-dot[data-c="pink"] { background: var(--mark-pink); }
 .sel-mark-dot[data-c="purple"] { background: var(--mark-purple); }
-.read-here.tighter .sel-mark-dot { inset-inline-start: calc(50% + 3px); }
 @media (hover: hover) and (pointer: fine) { .sel-mark-dot { display: none; } }
 @media not ((hover: hover) and (pointer: fine)) { .read-here .sel-color { display: none; } }
 .sel-colors {
@@ -1227,6 +1238,17 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .chip::before { content: ""; position: absolute; inset: -4px 0; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .chip-x { font-size: 16px; line-height: 1; opacity: 0.8; }
+/* The library's View options (2026-12-15): a drawing of each layout, and
+   chips for what the library shows. */
+.lib-view .layout-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-2); padding: 0; border: 0; background: none; }
+.lib-view .layout-tiles .seg-face {
+  flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-1) var(--s-2);
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-label);
+}
+.lib-view .layout-tiles input:checked + .seg-face { color: var(--ink); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.layout-pic { display: flex; }
+.show-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.show-chip .svg-icon { display: flex; }
 /* Scrolls edge to edge, so a long tag list isn't clipped at the gutter. */
 .filters {
   flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
@@ -1258,6 +1280,11 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .filters::-webkit-scrollbar { display: none; }
 .filters .chip { flex-shrink: 0; }
+.feed-chips { position: relative; }
+.chip-pill { position: absolute; border-radius: var(--r-full); background: var(--accent); pointer-events: none; }
+.chips-moving .chip { background: transparent; transition-property: transform; }
+.chips-moving .chip.on { border-color: transparent; }
+.chips-landed .chip { transition: none; }
 .tag-input {
   flex: 1; min-width: 120px; min-height: var(--tap); padding: 0 var(--s-3);
   border: 1px solid var(--line); border-radius: var(--r-md);
@@ -1305,6 +1332,12 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 }
 .seg-item input:checked + .seg-face { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .seg-item input:focus-visible + .seg-face { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The choice sliding to the one picked (2026-12): a pill under the faces
+   while it moves, the picked face's own ground off until it lands. */
+.seg { position: relative; }
+.seg-pill { position: absolute; border-radius: var(--r-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); pointer-events: none; }
+.seg.seg-moving .seg-item input:checked + .seg-face { background: transparent; box-shadow: none; }
+.seg.seg-landed .seg-face { transition: none; }
 .seg-face .swatch { width: 20px; height: 20px; }
 .seg-face .swatch-dot { width: 6px; height: 6px; }
 .seg.themes .seg-face { flex-direction: column; gap: 2px; min-height: 52px; font-size: var(--fs-meta); line-height: var(--lh-meta); }
@@ -1365,6 +1398,18 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .reader-settings .reading-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
 .reader-settings .rc-part { grid-area: 1 / 1; align-self: start; min-width: 0; }
 .reader-settings .rc-part[hidden] { display: flex; visibility: hidden; }
+/* The Aa sheet's tabs (2026-12-15): icons, the open one wider with its
+   name. The others' names are there for screen readers only. */
+.sheet-tabs .seg-item { flex: 0 1 auto; }
+.sheet-tabs .seg-item:has(input:checked) { flex: 1 1 auto; }
+.sheet-tabs .seg-face { min-height: 44px; padding: 0 var(--s-3); gap: 6px; white-space: nowrap; }
+.sheet-tabs .svg-icon { display: flex; flex: none; }
+.sheet-tabs .seg-item:not(:has(input:checked)):not(.seg-leaving) .tab-name {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+}
+/* While the tabs change width (2026-12), a tab's icon and name keep to
+   its start edge once they no longer fit, and what's past its end is cut. */
+.sheet-tabs.seg-moving .seg-face { overflow: hidden; justify-content: safe center; }
 .font-pick { flex: 1; min-width: 0; display: flex; }
 .font-pick .dropdown-btn { width: 100%; }
 .switch-row { cursor: pointer; min-height: var(--tap); }
@@ -1608,6 +1653,33 @@ html { -webkit-tap-highlight-color: transparent; }
 /* A newer version out: the version (What's new) and Update are two buttons. */
 .update-text { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--s-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 span.update-text { cursor: default; }
+/* A test build: its name opens its sheet, then Install or X, then an arrow. */
+.test-row { gap: var(--s-2); padding-inline-end: var(--s-1); cursor: default; }
+.test-row .row-x { flex-shrink: 0; margin: 0; cursor: pointer; }
+/* An English name in a Hebrew list keeps to the list's side. */
+[dir="rtl"] :is(.test-row .row-label, .test-sheet .menu-title) { text-align: right; }
+.choice-note.ok { color: var(--ok); }
+[dir="rtl"] .test-go { transform: scaleX(-1); }
+.test-what { display: flex; flex-direction: column; align-items: stretch; gap: var(--s-3); }
+.test-what > * { margin: 0; }
+.test-intro { padding: var(--s-3) var(--s-4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.test-steps { display: flex; flex-direction: column; gap: var(--s-4); padding: 0; list-style: none; }
+.test-step { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); overflow-wrap: anywhere; }
+.test-num { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-full); background: var(--preview); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; }
+.test-step h3 { margin: 0; font: 600 var(--fs-label)/28px var(--sans); }
+.test-do { margin: 0; padding-inline-start: var(--s-4); list-style: disc; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.test-check { position: relative; display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); cursor: pointer; }
+.test-check input { position: absolute; opacity: 0; }
+.test-box { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 6px; color: var(--surface); }
+.test-box .svg-icon { display: flex; transform: scale(0); transition: transform var(--spring-control-ms, 300ms) var(--spring-control, ease-out); }
+.test-check input:checked + .test-box { background: var(--ok); border-color: var(--ok); }
+.test-check input:checked + .test-box .svg-icon { transform: none; }
+.test-check input:focus-visible + .test-box { outline: 2px solid var(--accent); outline-offset: 2px; }
+.test-foot { position: sticky; bottom: calc(-1 * var(--s-1)); display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-3) 0 var(--s-1); background: var(--surface); border-top: 1px solid var(--line); }
+.test-foot > * { flex: 1; min-width: 0; margin: 0; }
+.test-foot > p { flex: 1 0 100%; text-align: center; }
+.test-here { color: var(--ok); font-weight: 500; }
 .row:disabled { cursor: default; }
 .row:disabled .row-label, .row:disabled .choice-label { color: var(--muted); }
 .warn { color: var(--warn); }
@@ -2306,6 +2378,7 @@ span.update-text { cursor: default; }
 .item-fav[aria-pressed="true"] svg { fill: currentColor; }
 .item-fav:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .folder-list .chapter { padding-inline-end: var(--s-2); }
+.selecting .folder-list .chapter { padding-inline-end: calc(24px + var(--s-4) + var(--s-2)); }
 .folder-covers li { position: relative; }
 .folder-covers .item-fav { position: absolute; top: 0; inset-inline-end: 0; margin: 0; background: none; }
 .folder-covers .item-fav::before {
@@ -3352,12 +3425,13 @@ html.locked body > :not(.lock-view):not(script) { visibility: hidden !important;
 .dz-site-title .dz-mono { width: 40px; height: 40px; border-radius: 11px; font-size: 15px; }
 .dz-site-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .dz-site-text h2 { margin: 0; font: 700 22px/1.2 var(--serif); }
-.dz-lists { margin-top: var(--s-3); }
-.dz-lists .chip { flex: none; }
-.dz-lists + .dz-tools { margin-top: 0; }
-.dz-lists .chip.on { background: var(--surface); color: var(--accent); border-color: var(--accent); font-weight: 600; }
-.dz-genre .dropdown-btn { color: var(--ink); font-size: var(--fs-label); margin-inline-start: calc(-1 * var(--s-2)); }
-.dz-genre .dropdown-menu { inset-inline-end: auto; inset-inline-start: 0; }
+/* A site's list and genre: two quiet drop-downs on one line. */
+.dz-tools:has(.dz-list) { flex-wrap: nowrap; gap: var(--s-4); }
+.dz-tools .dz-list, .dz-tools .dz-genre { flex: 0 1 auto; min-width: 0; }
+.dz-list .dropdown-btn, .dz-genre .dropdown-btn { min-width: 0; color: var(--ink); font-size: var(--fs-label); margin-inline-start: calc(-1 * var(--s-2)); }
+.dz-list .dropdown-btn { font-weight: 600; }
+.dz-list .dropdown-face, .dz-genre .dropdown-face { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dz-list .dropdown-menu, .dz-genre .dropdown-menu { inset-inline-end: auto; inset-inline-start: 0; }
 /* One site's grid: its name on every cover says nothing. */
 .dz-grid .dz-cover-s { visibility: hidden; }
 
@@ -3621,3 +3695,16 @@ body.listen-bar-up .library, body.listen-bar-up .screen-body { padding-bottom: c
 .filter-ask { position: absolute; inset-inline: 16px; inset-block-end: 24px; z-index: 30; max-width: 420px; margin-inline: auto; background: var(--surface, var(--bg)); border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 8px 0; }
 .filter-ask-title { margin: 8px 16px; font-weight: 600; }
 .filter-ask .row { width: 100%; }
+
+.sync-mark { display: inline-flex; vertical-align: -2px; margin-inline-end: 6px; color: var(--muted); }
+/* The arrow of a file going up now rises and fades in a loop; one only
+   waiting stays still (2026-12, Daniel's ask). */
+.sync-mark.sending .sync-arrow { animation: sync-rise 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.sync-mark.sending { color: var(--accent); }
+@keyframes sync-rise {
+  0% { transform: translateY(3px); opacity: 0; }
+  30% { opacity: 1; }
+  70% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(-3px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .sync-mark.sending .sync-arrow { animation: none; } }

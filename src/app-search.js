@@ -165,14 +165,16 @@ function shown(p) {
   if (f === "favourites") return !!p.fav;
   if (f === "highlights") return !!(p.marks && p.marks.length) || hasDrawnMarks(p);
   if (f === "notes") return !!p.note;
+  if (f === "here") return fileWhere(p) === "here";
   if (f.startsWith("#")) return (p.tags || []).some((t) => sameTag(t, f.slice(1)));
   return true;
 }
 
-const FILTER_NAMES = { unread: t("Unread"), finished: t("Finished"), favourites: t("Favourites"), highlights: t("Highlighted"), notes: t("Notes") };
+const FILTER_NAMES = { unread: t("Unread"), finished: t("Finished"), favourites: t("Favourites"), highlights: t("Highlighted"), notes: t("Notes"), here: t("Only on this phone") };
 const filterName = () => FILTER_NAMES[state.filter] || state.filter;
 
 function setFilter(f) {
+  if (typeof f !== "string" || !f) f = "all";
   state.filter = f;
   store(FILTER_KEY, f);
   renderLibrary();
@@ -184,7 +186,7 @@ function setFilter(f) {
 // doesn't close a menu that's open.
 function renderTools() {
   const tags = allTags();
-  const sig = [state.pages.length > 0, state.filter, state.sort, state.pages.some((p) => p.marks && p.marks.length), state.pages.some((p) => p.note), tags.join("\u0000"), load(TAG_ROW_KEY, true)].join("|");
+  const sig = [state.pages.length > 0, state.filter, state.sort, state.pages.some((p) => p.marks && p.marks.length), state.pages.some((p) => p.note), state.pages.some((p) => fileWhere(p) === "here"), tags.join("\u0000"), load(TAG_ROW_KEY, true)].join("|");
   if (libTools.dataset.sig === sig) return;
   libTools.dataset.sig = sig;
   libTools.hidden = !state.pages.length;
@@ -192,9 +194,10 @@ function renderTools() {
   fill(libTools, dropdown({
     label: t("Show"), cls: "start show-wrap" + (state.filter === "all" ? "" : " on"),
     icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
-    options: [{ value: "all", label: t("All clips") },
+    options: [{ value: "all", label: t("All") },
       // Once there is a note (2.0.0), all of them in one list, right under All clips.
       ...(state.pages.some((p) => p.note) || state.filter === "notes" ? [{ value: "notes", label: t("All notes") }] : []),
+      ...(state.pages.some((p) => fileWhere(p) === "here") || state.filter === "here" ? [{ value: "here", label: t("Only on this phone") }] : []),
       { value: "unread", label: t("Unread") }, { value: "finished", label: t("Finished") }, { value: "favourites", label: t("Favourites") },
       ...(state.pages.some((p) => p.marks && p.marks.length) || state.filter === "highlights" ? [{ value: "highlights", label: t("Highlighted") }] : []),
       ...(tags.length ? [{ head: t("Tags") }, ...tags.map((t) => ({ value: "#" + t, label: "#" + t }))] : [])],
@@ -246,20 +249,46 @@ function sortControl() {
 const tagRowSwitch = () => switchRow(t("Tag row"), t("Your tags under Show and Order"), load(TAG_ROW_KEY, true), (on) => { store(TAG_ROW_KEY, on); renderLibrary(); });
 
 // The library's View button: its layout, here as in Settings, Library.
+// Since 2026-12-15 (Daniel's pick) each layout is a small drawing of it,
+// and what the library shows are chips that turn on and off, not switches.
+const LAYOUT_DRAWINGS = (() => {
+  const box = (x, y, w, h) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="currentColor" opacity=".55"/>';
+  const line = (x, y, w) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="3" rx="1.5" fill="currentColor" opacity=".35"/>';
+  const row = (y, a, b) => box(2, y, 8, 10) + line(13, y + 1, a) + line(13, y + 6, b);
+  return {
+    shelf: box(2, 2, 12, 17) + box(17, 2, 12, 17) + box(32, 2, 12, 17) + box(47, 2, 12, 17) + row(26, 40, 26) + row(40, 44, 30),
+    list: row(2, 44, 28) + row(15, 40, 24) + row(28, 46, 30) + row(41, 38, 22),
+    grid: [2, 23, 44].map((x) => box(x, 2, 18, 22) + box(x, 28, 18, 22)).join(""),
+  };
+})();
+function layoutFace(l) {
+  const f = document.createDocumentFragment(), pic = el("span", { class: "layout-pic", "aria-hidden": "true" });
+  pic.innerHTML = '<svg viewBox="0 0 64 52" width="64" height="52">' + LAYOUT_DRAWINGS[l.value] + "</svg>";
+  f.append(pic, el("span", null, l.label));
+  return f;
+}
+function showChip(icon, label, on, set) {
+  const b = el("button", { class: "chip show-chip" + (on ? " on" : ""), type: "button", "aria-pressed": String(on) }, svgIcon(icon, 18), label);
+  b.addEventListener("click", () => {
+    on = !on;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    set(on);
+  });
+  return b;
+}
 function libViewSheet() {
-  const note = el("p", { class: "choice-note" }, (LAYOUTS.find((l) => l.value === layout()) || LAYOUTS[0]).note);
   return el("div", { class: "page-controls lib-view" },
     el("h2", { class: "menu-title" }, t("View options")),
-    el("div", { class: "group" }, el("div", { class: "rc-list" },
-      seg("libViewLayout", t("Layout"), LAYOUTS.map((l) => ({ value: l.value, label: l.label })), layout(), (v) => {
-        store(LAYOUT_KEY, v);
-        note.textContent = LAYOUTS.find((l) => l.value === v).note;
-        renderLibrary();
-      }), note)),
-    el("div", { class: "group" },
-      switchRow(t("Continue reading"), t("Your last clip at the top of the library"), load(CONTINUE_KEY, true), (on) => { store(CONTINUE_KEY, on); renderLibrary(); }),
-      allFolders().some(isSeriesFolder) ? switchRow(t("Series apart"), t("Their own section, under Collections"), load(SERIES_APART_KEY, true), (on) => { store(SERIES_APART_KEY, on); renderLibrary(); if (pinned.matches) renderSide(); }) : null,
-      allTags().length ? tagRowSwitch() : null));
+    seg("libViewLayout", t("Layout"), LAYOUTS.map((l) => ({ value: l.value, label: layoutFace(l) })), layout(), (v) => {
+      store(LAYOUT_KEY, v);
+      renderLibrary();
+    }, "layout-tiles"),
+    el("h3", { class: "overline" }, t("Show")),
+    el("div", { class: "show-chips", role: "group", "aria-label": t("Show") },
+      showChip("continue", t("Continue"), load(CONTINUE_KEY, true), (on) => { store(CONTINUE_KEY, on); renderLibrary(); }),
+      allFolders().some(isSeriesFolder) ? showChip("shelves", t("Series"), load(SERIES_APART_KEY, true), (on) => { store(SERIES_APART_KEY, on); renderLibrary(); if (pinned.matches) renderSide(); }) : null,
+      allTags().length ? showChip("tag", t("Tags"), load(TAG_ROW_KEY, true), (on) => { store(TAG_ROW_KEY, on); renderLibrary(); }) : null));
 }
 
 // Our own dropdown (0.26.0), in place of the system's <select>: a
@@ -377,7 +406,7 @@ function dropdown(o) {
     btn.setAttribute("aria-expanded", "false");
     const g = wrap.closest(".group");
     document.removeEventListener("pointerdown", outside, true);
-    M.popOut(m, btn.getBoundingClientRect()).then(() => {
+    M.dropOut(m, btn.getBoundingClientRect()).then(() => {
       m.remove();
       if (g && !menu) g.classList.remove("menu-open");
     });
@@ -396,9 +425,10 @@ function dropdown(o) {
     }
     if (!box) { m.scrollIntoView({ block: "nearest" }); return false; }
     const b = btn.getBoundingClientRect(), gap = 8, need = m.scrollHeight;
-    const roomIn = Math.max(Math.min(box.bottom, innerHeight) - b.bottom, b.top - Math.max(box.top, 0)) - gap;
+    const safe = safeInsets(), foot = innerHeight - safe.bottom;
+    const roomIn = Math.max(Math.min(box.bottom, foot) - b.bottom, b.top - Math.max(box.top, safe.top)) - gap;
     if (need > roomIn && sc.closest(".sheet")) {
-      const w = m.getBoundingClientRect(), upRoom = b.top - gap * 2, downRoom = innerHeight - b.bottom - gap * 2;
+      const w = m.getBoundingClientRect(), upRoom = b.top - safe.top - gap * 2, downRoom = foot - b.bottom - gap * 2;
       const up = need > downRoom && upRoom > downRoom;
       Object.assign(m.style, { position: "fixed", left: w.left + "px", width: w.width + "px", right: "auto",
         top: up ? "auto" : b.bottom + gap + "px", bottom: up ? innerHeight - b.top + gap + "px" : "auto" });
@@ -412,8 +442,8 @@ function dropdown(o) {
       m.classList.toggle("up", up);
       return up;
     }
-    const below = Math.min(box.bottom, innerHeight) - b.bottom - gap;
-    const above = b.top - Math.max(box.top, 0) - gap;
+    const below = Math.min(box.bottom, foot) - b.bottom - gap;
+    const above = b.top - Math.max(box.top, safe.top) - gap;
     const up = need > below && above > below;
     m.classList.toggle("up", up);
     if (need > (up ? above : below)) m.style.maxHeight = Math.max(up ? above : below, 132) + "px";
@@ -455,7 +485,7 @@ function dropdown(o) {
     if (g) g.classList.add("menu-open");
     fit(menu);
     scrollHints(menu);
-    M.popFrom(menu, btn.getBoundingClientRect());
+    M.dropIn(menu, btn.getBoundingClientRect());
     document.addEventListener("pointerdown", outside, true);
     (items.find((b) => b.getAttribute("aria-selected") === "true") || items[0]).focus({ preventScroll: true });
   }
