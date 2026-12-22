@@ -6382,6 +6382,29 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Continue is round at both ends whenever Narrate beside it is hidden, and flat beside it when it shows (2026-12-22)", async () => {
+      const q = await page(browser, 390);
+      await q.evaluate(async () => {
+        const c = { id: "r1", url: "https://example.com/r1", title: "One", site: "example.com", savedAt: 1000, minutes: 1, mode: "links", at: 0, finished: false, folder: "Shelf", folderAt: 1 };
+        await C.store.writeIndex([c]);
+        await C.store.writePage(c.id, "<!doctype html><html><body><p>x</p></body></html>", c);
+      });
+      await q.reload();
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(() => openFolder("Shelf"));
+      await q.locator("#folderBody .folder-narrate").waitFor();
+      const ends = () => q.evaluate(() => { const s = getComputedStyle(document.querySelector("#folderBody .folder-go")); return [s.borderStartStartRadius !== "0px", s.borderStartEndRadius !== "0px", s.borderEndEndRadius !== "0px"]; });
+      assert.deepStrictEqual(await ends(), [true, false, false], "beside Narrate");
+      await q.click("#folderSelect");
+      assert.deepStrictEqual(await ends(), [true, true, true], "while picking");
+      await q.click("#selectCancel");
+      await until(q, () => !state.select);
+      assert.deepStrictEqual(await ends(), [true, false, false], "after picking");
+      await q.evaluate(() => { document.querySelector("#folderBody .folder-narrate").hidden = true; });
+      assert.deepStrictEqual(await ends(), [true, true, true], "while it is narrated");
+      await q.context().close();
+    });
+
     await test("Find chapters from a collection's + saves the story as a series inside it (2026-12-21)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
