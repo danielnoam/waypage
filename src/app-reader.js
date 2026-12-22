@@ -3150,7 +3150,7 @@ document.addEventListener("change", (e) => {
   segFrom.delete(seg);
   segSettle(seg);
   const face = seg.querySelector("input:checked + .seg-face");
-  if (!face || M.reduced()) return;
+  if (!face || M.reduced()) { if (seg.matches(".sheet-tabs")) showPicked(seg); return; }
   const to = segPlace(seg, face.getBoundingClientRect());
   if (Math.abs(to.left - was.at.left) < 1 && Math.abs(to.top - was.at.top) < 1 && Math.abs(to.width - was.at.width) < 1) return;
   const t = { ...M.timing("control"), fill: "both" };
@@ -3175,7 +3175,19 @@ document.addEventListener("change", (e) => {
   }
   const me = { pill, anims, leaving };
   segMoves.set(seg, me);
-  Promise.all(anims.map((a) => a.finished)).then(() => { if (segMoves.get(seg) === me) segSettle(seg); }, () => {});
+  // The Aa tabs scroll to the one picked with the same spring.
+  if (seg.matches(".sheet-tabs")) {
+    const from = seg.scrollLeft;
+    const follow = () => {
+      if (segMoves.get(seg) !== me) return;
+      showPicked(seg);
+      const at = anims[0].effect.getComputedTiming().progress;
+      seg.scrollLeft = from + (seg.scrollLeft - from) * (at == null ? 1 : at);
+      requestAnimationFrame(follow);
+    };
+    follow();
+  }
+  Promise.all(anims.map((a) => a.finished)).then(() => { if (segMoves.get(seg) !== me) return; segSettle(seg); if (seg.matches(".sheet-tabs")) showPicked(seg); }, () => {});
 }, true);
 
 const themeOptions = (list, short) => list.map((t) => ({ value: t.value, label: (short && t.short) || t.label, swatch: [t.value] }));
@@ -3501,6 +3513,7 @@ function readerSettings() {
   };
   const tabs = sheetTabs(parts, names, tab, show, audio);
   show(tab);
+  requestAnimationFrame(() => showPicked(tabs));
   return el("div", { class: "reader-settings" }, tabs, box);
 }
 
