@@ -19,6 +19,9 @@ not a release and the updater never offers it.
    - With `gh`: `gh pr create --draft --fill --label test-android`.
    - In a Claude cloud session: `create_pull_request` with `draft: true`,
      then `issue_write` to add the label (a PR is an issue for labels).
+   The description has a "## What to test" section in CONTRIBUTING.md's
+   format ("Say what to test"): the build's sheet in the app shows it
+   with checkboxes. Editing it later needs no new build.
    Already open and not a draft: make it a draft first, or it may merge
    before anyone tries it.
 3. **Wait for it** (about 10 to 15 minutes for the APK): `node tools/status.js`
@@ -26,8 +29,10 @@ not a release and the updater never offers it.
    files with sizes and whether they're at the PR's head commit. Each push
    to the branch rebuilds it.
 4. **Report** the link, the APK size and what to try on the phone, above all
-   anything native the browser couldn't check. A test APK with a lower
-   version than the installed app won't install (Android blocks downgrades).
+   anything native the browser couldn't check. A test APK takes the
+   latest release's version, and is built again after each release, so it
+   installs over an updated app. A branch from before December 2026 needs
+   `main` merged once for that.
 5. **When told to merge**: mark it ready for review (`gh pr ready <n>`, or
    `update_pull_request` with `draft: false`), turn on auto-merge, and
    check with `node tools/status.js`. Closing or merging removes the

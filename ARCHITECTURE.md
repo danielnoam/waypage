@@ -74,6 +74,7 @@ src/app-lock.js     app lock: passcode (PBKDF2 hash), fingerprint or face on And
 src/app-car.js      Android Auto: the list the car starts from (books, clips cut for Narrate, collections with quick starts) and where the car got to
 src/app-start.js    wiring at launch, what other apps share in, self-update, Test builds, What's new
 src/save.js         link to saved page: fetch, Wikipedia adapter or Readability, allowlist cleaner, picture previews, video cards
+src/testnotes.js    what to test, read from a pull request's description, for a test build's sheet
 src/filter.js       the word filter: hide or star words and cut after an expression while reading, from a global and a per-clip list; a word can catch disguised spellings (p-A-n-d-A-n-0-v-e-1、(c)om)
 src/reader.js       a saved page in the sandboxed iframe: place, find, highlights, translation, pages mode
 src/store.js        one directory per clip and library.json; IndexedDB in a browser
@@ -142,6 +143,8 @@ tools/unreleased.js  the unreleased channel's files: a note beside main's APK, t
 tools/sign-apk.sh   signs the APK with the release key in CI, and one APK per CPU type from it
 tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into the Android build, pinned and checked
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
+tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
+tools/rebuild-test-builds.sh  builds the open pull requests' test builds again after a release
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -1102,6 +1105,34 @@ address (keel README, "Moving an app").
   the branch goes. Android installs an equal
   version code over the app, so the release goes back over a test build
   only when the branch didn't bump `APP_VERSION`.
+- **Test builds after a release (2026-12):** the release's version is
+  higher than theirs, so Android would refuse them on a phone that
+  updated. `android.yml`'s last job, only when it published a release,
+  runs `tools/rebuild-test-builds.sh`, which starts the builds of every
+  open pull request with an APK. Those take the release's version from
+  `tools/match-release.js`, which edits `APP_VERSION` on the runner, not in
+  the branch. A run uses its branch's own workflow files, so a branch from
+  before this needs `main` merged once. Remaking the pre-release drops the
+  IPA, so `ios.yml` runs too where there is one, and `attach` waits for the
+  pre-release of its own version, not the old one at the same commit.
+- **A test build's sheet (2026-12):** the row's name or arrow opens it
+  (`MENUS.testBuild`, `testSheet` in `app-start.js`). What to test is the
+  pull request's description, fetched when the sheet opens and read by
+  `testnotes.js` (the format is in CONTRIBUTING.md), so editing it is
+  enough. It's shown as text, never HTML: anyone can open a pull request.
+  Ticks are in `waypage.testTicks` by tag and commit, on the device only.
+- **One download of the app at a time, and it outlives the page
+  (2026-12).** `DownloadsPlugin`'s fetch is static: with the app swept
+  away while `DownloadService` runs, Android ends the page and keeps the
+  process, and the next page's fetch of the same file joins it.
+  `waypage.update` remembers what was picked, and `restoreUpdate` asks
+  `fetchState` for the rest at launch. A pause or a cancel answers at once
+  and lets its thread go, because closing a stalled connection doesn't
+  always end the read; every write checks `stop` under the lock, so the
+  old thread can't touch the next fetch's file. The page numbers its runs
+  (`updRun`) for the same reason. Ended with the app away, Android posts
+  "Downloaded, tap to install" itself (id 29), since the page may be
+  asleep; the tap opens the app, which opens the installer.
 - **Test builds in the browser (1.49.0):** the web copy's Test builds
   lists the same pre-releases (repo read from the `owner.github.io/repo/`
   address) and Open puts `{ repo, sha, title, pr }` in the cache
@@ -1132,7 +1163,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `testnotes.test.js` (what to test, read from a pull request's description) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and

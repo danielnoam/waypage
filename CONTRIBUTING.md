@@ -214,6 +214,23 @@ a test build (Settings › About › Test builds, with the label
 the same version code. The release PR is the one that bumps
 `APP_VERSION`, with `node tools/release.js`.
 
+**Say what to test.** A pull request with a test build has a section
+"What to test" in its description. The app shows it on the build's
+sheet, with a checkbox for each expected result:
+
+```markdown
+## What to test
+Install this build first.
+
+1. **Cancel a download**
+   - Tap a build to download it, then its X
+   - [ ] It stops, and Install starts it again
+```
+
+Steps are numbered, what to do is a bullet, what should happen is a
+`- [ ]`. Nothing else goes between or after the steps, or the section
+shows as plain text.
+
 **"Add to TODO" means plan it, not build it.** It goes on the to-do list
 with enough detail for someone else to pick it up.
 
@@ -353,7 +370,9 @@ secrets, so it can't sign or publish anything.
   `test-ios` (one, sooner). Adding the label builds it; taking it off
   removes it. A PR whose title says "manual testing" gets the APK (not
   the IPA) when it is opened or reopened, and on every push after, with no
-  label to add.
+  label to add. After a release they're all built again at its version, so
+  they still install on a phone that updated
+  (`tools/rebuild-test-builds.sh`); nothing is committed to the branch.
 - On `main`, when `APP_VERSION` has no release yet and the signing secrets
   are set, the Android workflow publishes the release `app-v<version>`
   with `Waypage.apk`, and the iOS workflow attaches an unsigned

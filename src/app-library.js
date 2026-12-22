@@ -2355,6 +2355,7 @@ const MENUS = {
   inkNote: { label: t("Note"), build: () => inkNoteSheet() },
   inkMark: { label: t("Highlight"), build: () => inkNoteSheet(true) },
   noteParts: { label: t("Make a note"), build: () => notePartsSheet() },
+  testBuild: { label: t("Test build"), build: () => testSheet(state.menu.page) },
   statsGone: { label: t("Deleted"), build: () => statsGoneSheet(state.menu.page) },
 };
 let menuUnder = [];
