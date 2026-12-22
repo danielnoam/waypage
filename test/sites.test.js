@@ -665,6 +665,20 @@ async function wwRoute(ctx, asked) {
       assert.deepStrictEqual([less.links, less.partial], [chapterUrls(21, 30), true]);
     });
 
+    await test("Find chapters: a list whose sharing title is the site's own name is named after the story", async () => {
+      const named = async (title, h1, og = "Lists — Read Free Novels") => (await findIn(() => listPage(chapterUrls(1, 10), "")
+        .replace("<title>A Tale</title>", `<title>${title}</title><meta property="og:title" content="${og}"><meta property="og:site_name" content="Lists">`)
+        .replace("<h1>A Tale</h1>", h1))).got.title;
+      const got = await Promise.all([
+        named("All Chapters — A Tale | Lists", "<h1>A Tale<!-- --> — Chapters</h1>"),
+        named("All Chapters — A Tale | Lists", ""),
+        named("Table of Contents | Lists", "<h1>Table of Contents</h1>"),
+        named("A Tale | Lists", "<h1>Something else</h1>", "A Tale: Chapters"),
+      ]);
+      // Nothing better: the title as it was. A title that isn't the site's is left alone.
+      assert.deepStrictEqual(got, ["A Tale", "A Tale", "Lists — Read Free Novels", "A Tale: Chapters"]);
+    });
+
     await test("Find chapters: page numbers, a drop-down, an icon, Load more and /page/2 all lead on", async () => {
       const three = [1, 2, 3];
       const next = (n, a) => (n < 3 ? a(n + 1) : "");

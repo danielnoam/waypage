@@ -391,7 +391,7 @@
     // through in the hidden browser.
     let links = chaptersOnPage(doc, at);
     // Only the cover, tags and status are wanted: they're on this page.
-    if (opts.coverOnly && links.length) return { title: readTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status };
+    if (opts.coverOnly && links.length) return { title: storyTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status };
     const here = links.length;
     const read = { partial: false };
     const archived = await archiveChapters(doc, at, opts);
@@ -403,7 +403,7 @@
     if (whole) {
       try {
         const found = await findChapters(whole, true, opts);
-        if (found.links.length > links.length) return { ...found, title: readTitle(doc) || found.title, cover: cover || found.cover, siteTags: siteTags || found.siteTags, status: status || found.status };
+        if (found.links.length > links.length) return { ...found, title: storyTitle(doc) || found.title, cover: cover || found.cover, siteTags: siteTags || found.siteTags, status: status || found.status };
       } catch (e) { read.partial = true; }
     }
     if (!links.length && !led) {
@@ -416,7 +416,7 @@
       }
     }
     if (!links.length) links = namedChapters(doc, at);
-    return { title: readTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status, partial: read.partial };
+    return { title: storyTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status, partial: read.partial };
   }
 
   // Where a story stands, as its site says: "completed", "ongoing",
@@ -935,6 +935,28 @@
     const og = doc.querySelector('meta[property="og:title"]');
     const h1s = doc.querySelectorAll("h1");
     return ((og && og.content) || (h1s.length === 1 ? h1s[0].textContent : "") || (doc.querySelector("title") || {}).textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  // The story's name from its chapter list. Some sites give every such page
+  // the site's own name to share by (NovelNice's og:title), so then it's the
+  // heading, or the tab's title, without its "Chapters" and the site.
+  const LIST_WORDS = "(?:all |full )?(?:chapters?(?: list| index)?|table of contents|contents)";
+  const LIST_ENDS = new RegExp("^" + LIST_WORDS + "(?:\\s*[-–—|:·]\\s*|$)|\\s*[-–—|:·]\\s*" + LIST_WORDS + "$", "gi");
+  function storyTitle(doc) {
+    const title = readTitle(doc);
+    const meta = doc.querySelector('meta[property="og:site_name"]');
+    const site = ((meta && meta.content) || "").trim().toLowerCase();
+    const isSite = (x) => x.toLowerCase().startsWith(site) && /^\s*(?:[-–—|:·]|$)/.test(x.slice(site.length));
+    if (!site || !isSite(title)) return title;
+    const h1s = doc.querySelectorAll("h1");
+    for (const n of [h1s.length === 1 ? h1s[0] : null, doc.querySelector("title")]) {
+      let name = n ? n.textContent.replace(/\s+/g, " ").trim() : "";
+      const tail = /\s*[-–—|:·]\s*([^-–—|:·]+)$/.exec(name);
+      if (tail && tail[1].trim().toLowerCase() === site) name = name.slice(0, tail.index);
+      name = name.replace(LIST_ENDS, "").trim();
+      if (name && !isSite(name)) return name;
+    }
+    return title;
   }
 
   // ---- Sites with rules of their own (0.25.0) ----
@@ -3564,7 +3586,7 @@
     // A site that says which of its pages are comics (WEBTOON) still names
     // the episode, the series and the next one.
     const own = site && site.chapter && (!comic || site.comic) ? site.chapter(doc, finalUrl, html) : null;
-    const contents = !comic && !asPage && !own && !site && contentsOf(doc, finalUrl, (headline || docTitle).replace(/\s+/g, " ").trim());
+    const contents = !comic && !asPage && !own && !site && contentsOf(doc, finalUrl, storyTitle(doc));
     if (contents) return { contents };
     let next = nextLink(doc, finalUrl);
     let prev = nextLink(doc, finalUrl, true);
