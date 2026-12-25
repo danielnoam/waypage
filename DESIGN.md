@@ -453,10 +453,15 @@ picture viewer's fallback only, never for a menu, bar or dialog.
   Collection", the name in the serif at `--fs-screen`, "12 of 42 read ·
   4 h 10 min left" and a 4 px progress bar. Then Continue as the primary
   button, "Save N new chapters" as a quiet button when the check found
-  some, and a 44 px line "31 MB · pictures as previews · What's saved"
+  some, a row "1 chapter didn't save" in `--warn` with "Chapter 5 · why"
+  under it and Try again when one failed (2026-12), and a 44 px line "31 MB · pictures as previews · What's saved"
   (the last words in the accent) that opens the What's saved sheet. Then
   "Chapters · N" over the numbered group, each row ending in a tick
   (`--ok`) once read or an accent ring filled as far as it's read.
+- **A missing chapter (2026-12):** when the next chapter isn't here, the
+  card at the end of the page says "Chapter 5 is missing" over "Save it
+  and read on", with "Skip to chapter 6" under it as a quiet 44 px line in
+  `--muted`. Narrate and Auto-scroll stop there and say so.
 - **Next in a collection (Now):** at the end of the page, after the licence,
   a bordered block "Next in Novel" over the title in the accent serif. In
   ⋯, Previous and Next side by side, dimmed when there's none.
@@ -536,7 +541,8 @@ picture viewer's fallback only, never for a menu, bar or dialog.
 - **Website sync (Now, was Story page, and the Chapters panel before
   that):** Edit's second tab (2026-11), no longer in the ⋯ menu: "Synced
   with" first (the link field with Refresh, Status from the site), then
-  the check row with "Save N" when there are new chapters, Keep and
+  the check row with "Save N" when there are new chapters, "1 missing in
+  between" with Save when the list has a gap (2026-12), Keep and
   Translate, then Save previous and Save next.
 - **Edit's Collection tab (2026-11):** the tabs on top, the name field the
   full width (no cover, no progress), Cover's choices (Automatic, Your

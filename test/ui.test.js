@@ -1306,6 +1306,218 @@ function zipOf(files) {
       await q.context().close();
     });
 
+    // Chapters that didn't save (2026-12). The site is stood in for by
+    // `plan`: what each address does, try by try ("ok", "drop", "slow",
+    // "404"; the last one repeats). A listed chapter lands at another
+    // address (`to`), as Novel Bin's do.
+    const missingSetup = async (q, plan, more = {}) => {
+      await q.evaluate(([plan, more]) => {
+        const E = window.Waypage.save.SaveError;
+        window.asked = [];
+        Object.assign(SLOW, { waits: [40, 40, 40], pace: 5, later: 0 });
+        window.Waypage.save.save = async (url) => {
+          const n = window.asked.filter((u) => u === url).length;
+          window.asked.push(url);
+          const does = plan[url.split("/").pop()] || ["ok"], act = does[Math.min(n, does.length - 1)];
+          if (act === "drop") throw new E("The site didn't answer.", true);
+          if (act === "slow") throw Object.assign(new E("The site asked to slow down."), { slow: true });
+          if (act === "404") throw new E("That page doesn't exist any more.", false, true);
+          const no = url.split("/").pop().slice(2);
+          return { id: "new" + no, url: more.to ? url.replace("example.com", more.to) : url, title: "Chapter " + no, site: "example.com", savedAt: Date.now(), minutes: 3, mode: "links", at: 0, finished: false, prev: "", next: "" };
+        };
+      }, [plan, more]);
+    };
+    const chapterUrls = (n) => Array.from({ length: n }, (_, i) => "https://example.com/saga/ch" + (i + 1));
+    const sagaWith = async (q, nums, n = 6, more = {}) => {
+      const all = chapterUrls(n);
+      // The story's page is looked at for its cover: an empty one, here.
+      await q.context().route((u) => /(^|\.)example\.(com|org)$|\.workers\.dev$/.test(u.hostname), (r) => r.fulfill({ status: 200, contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: "<!doctype html><title>Saga</title>" }));
+      await q.evaluate(async ([nums, all, more]) => {
+        const list = nums.map((i) => ({ id: "sg" + i, url: all[i - 1], title: "Chapter " + i, site: "example.com", savedAt: 1000 + i, minutes: 3, mode: "links", at: 0, finished: false, folder: "Saga", folderAt: i, folderNo: i, source: "https://example.com/saga", ...more }));
+        await window.Waypage.store.writeIndex(list);
+        for (const p of list) await window.Waypage.store.writePage(p.id, "<!doctype html><html><head><title>x</title></head><body><h1>" + p.title + "</h1><p>Words of " + p.title + ".</p></body></html>", p);
+        localStorage.setItem("waypage.newChapters", JSON.stringify({ saga: { count: 0, at: Date.now(), all } }));
+        localStorage.setItem("waypage.checkDaily", "false");
+      }, [nums, all, more]);
+      await q.reload();
+      await until(q, (n) => state.pages.length === n, nums.length);
+      return all;
+    };
+    const nosOf = (q) => q.evaluate(() => folderPages("Saga").map((p) => p.folderNo));
+
+    await test("a chapter that fails in a run goes again at its end and lands at its own number", async () => {
+      const q = await page(browser, 390);
+      const all = await sagaWith(q, [1]);
+      await missingSetup(q, { ch3: ["drop", "drop", "ok"] });
+      await q.evaluate((all) => saveAll(all, "Saga", [], undefined, true, undefined, "https://example.com/saga"), all);
+      assert.deepStrictEqual(await nosOf(q), [1, 2, 3, 4, 5, 6]);
+      assert.deepStrictEqual(await q.evaluate(() => folderPages("Saga").map((p) => p.url.split("/").pop())), ["ch1", "ch2", "ch3", "ch4", "ch5", "ch6"]);
+      assert.deepStrictEqual(await q.evaluate(() => [failedSaves().length, state.saving.length, state.finished[0].run.saved, state.finished[0].run.failed]), [0, 0, 5, 0]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a site asking to slow down gets the same chapter asked again, a slower run, then a pause", async () => {
+      const q = await page(browser, 390);
+      const all = await sagaWith(q, [1]);
+      await missingSetup(q, { ch2: ["slow", "slow", "ok"], ch4: ["slow"] });
+      await q.evaluate((all) => { window.run = saveAll(all, "Saga", [], undefined, true, undefined, "https://example.com/saga"); }, all);
+      await until(q, () => [...runs].some((r) => r.paused));
+      assert.deepStrictEqual(await nosOf(q), [1, 2, 3]);
+      assert.deepStrictEqual(await q.evaluate(() => [window.asked.map((u) => u.split("/").pop()), paceOf([...runs][0])]),
+        [["ch2", "ch2", "ch2", "ch3", "ch4", "ch4", "ch4", "ch4"], 5], "ch5 was asked for though the site said to slow down");
+      // Resumed once the site is willing: the rest, then the one it refused.
+      await missingSetup(q, {});
+      await q.evaluate(async () => { pauseRun([...runs][0], false); await window.run; });
+      assert.deepStrictEqual(await nosOf(q), [1, 2, 3, 4, 5, 6]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("Stop ends a run that is waiting for a site to be asked again, and the chapter stays to try", async () => {
+      const q = await page(browser, 390);
+      const all = await sagaWith(q, [1]);
+      await missingSetup(q, { ch2: ["slow"] });
+      await q.evaluate((all) => { SLOW.waits = [60000]; window.run = saveAll(all, "Saga", [], undefined, true, undefined, "https://example.com/saga"); }, all);
+      await until(q, () => state.saving.some((s) => s.slowUntil));
+      assert.ok(/asked to slow down\. Trying again in \d+ s/.test(await q.evaluate(() => savingStatus(state.saving.find((s) => s.slowUntil)))));
+      await q.evaluate(async () => { stopRun([...runs][0]); await window.run; });
+      assert.deepStrictEqual(await q.evaluate(() => [window.asked.length, state.saving.map((s) => [s.url.split("/").pop(), !!s.error])]), [1, [["ch2", true]]]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a chapter that didn't save is still there after Waypage closes: in Downloads and its collection, and Try again puts it back between its neighbours", async () => {
+      const q = await page(browser, 390);
+      const all = await sagaWith(q, [1]);
+      await missingSetup(q, { ch3: ["drop"] });
+      await q.evaluate((all) => saveAll(all.slice(0, 5), "Saga", [], undefined, true, undefined, "https://example.com/saga"), all);
+      await q.evaluate(() => { keepFailed(failedSaves().map((r) => ({ ...r, autoAt: Date.now() }))); return window.Waypage.store.writeIndex(state.pages); });
+      await q.reload();
+      await until(q, () => state.pages.length === 4 && state.saving.length === 1);
+      await q.evaluate(() => openDownloads());
+      const card = q.locator("#downloads .card.failed");
+      await card.waitFor();
+      assert.strictEqual(await card.locator(".card-title").textContent(), "Saga · Chapter 3");
+      assert.ok(/The site didn't answer\. Tried 4 times, last just now\./.test(await card.textContent()), await card.textContent());
+      await q.goBack();
+      await q.evaluate(() => openFolder("Saga"));
+      const row = q.locator(".book-failed");
+      await row.waitFor();
+      assert.ok(/1 chapter didn't save/.test(await row.textContent()) && /Chapter 3 · The site didn't answer/.test(await row.textContent()), await row.textContent());
+      assert.ok(/Didn't save:\n.*chapter 3: The site didn't answer/.test(await q.evaluate(() => reportText())));
+      await missingSetup(q, {});
+      await row.locator("button").click();
+      await until(q, () => state.pages.length === 5);
+      assert.deepStrictEqual(await nosOf(q), [1, 2, 3, 4, 5]);
+      await row.waitFor({ state: "detached" });
+      assert.strictEqual(await q.evaluate(() => localStorage.getItem("waypage.failedSaves")), "[]");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a failed chapter is tried by itself once a day and three times at most, never one that's gone, and Remove forgets it", async () => {
+      const q = await page(browser, 390);
+      const all = await sagaWith(q, [1]);
+      await missingSetup(q, { ch3: ["drop"], ch4: ["404"] });
+      await q.evaluate((all) => saveAll(all, "Saga", [], undefined, true, undefined, "https://example.com/saga"), all);
+      const tries = () => q.evaluate(async () => { window.asked = []; await retryFailed(); return window.asked.map((u) => u.split("/").pop()); });
+      const nextDay = () => q.evaluate(() => keepFailed(failedSaves().map((r) => ({ ...r, autoAt: r.autoAt - 2 * DAY }))));
+      // Each try is the save and its own one more.
+      assert.deepStrictEqual(await tries(), ["ch3", "ch3"]);
+      assert.deepStrictEqual(await tries(), [], "twice in one day");
+      await nextDay(); assert.deepStrictEqual(await tries(), ["ch3", "ch3"]);
+      await nextDay(); assert.deepStrictEqual(await tries(), ["ch3", "ch3"]);
+      await nextDay(); assert.deepStrictEqual(await tries(), [], "a fourth time");
+      await q.evaluate(() => { state.saving.slice().forEach(dropFailed); });
+      assert.deepStrictEqual(await q.evaluate(() => [failedSaves().length, state.saving.length]), [0, 0]);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("failed chapters follow a renamed collection and go with a deleted one", async () => {
+      const q = await page(browser, 390);
+      await sagaWith(q, [1, 2]);
+      await missingSetup(q, { ch3: ["drop"] });
+      await q.evaluate(async (u) => { await runJob(Object.assign(newJob(u, "Saga"), { folderNo: 3 })); }, chapterUrls(3)[2]);
+      await q.evaluate(() => { state.saving = [failedJob(failedSaves()[0])]; moveChapterNotes("Saga", "Epic"); });
+      assert.deepStrictEqual(await q.evaluate(() => [failedSaves()[0].folder, state.saving[0].folder]), ["Epic", "Epic"]);
+      await q.evaluate(() => moveChapterNotes("Epic", null));
+      assert.deepStrictEqual(await q.evaluate(() => [failedSaves().length, state.saving.length]), [0, 0]);
+      await q.context().close();
+    });
+
+    await test("Website sync shows chapters missing in between, saves them on a tap, and never counts deleted ones, listed at another address too", async () => {
+      const q = await page(browser, 390);
+      q.on("dialog", (d) => d.accept());
+      await sagaWith(q, [2, 3, 5, 6], 8);
+      await missingSetup(q, {});
+      // Chapter 5 was saved from another address than the list's.
+      await q.evaluate(async () => {
+        const p = state.pages.find((x) => x.id === "sg5"); p.requested = p.url; p.url = p.url.replace("example.com", "example.org");
+        await window.Waypage.store.writeIndex(state.pages);
+        openFolder("Saga"); setFolderMode("chapters");
+      });
+      const row = q.locator(".gap-row");
+      await row.waitFor();
+      assert.ok(/1 missing in between/.test(await row.textContent()) && /Chapter 4/.test(await row.textContent()), "chapter 1, before the first saved, isn't a gap: " + await row.textContent());
+      await row.locator("button").click();
+      await until(q, () => state.pages.length === 5);
+      assert.deepStrictEqual(await q.evaluate(() => [window.asked.map((u) => u.split("/").pop()), folderPages("Saga").map((p) => p.folderNo)]), [["ch4"], [2, 3, 4, 5, 6]]);
+      await q.evaluate(() => deletePage(state.pages.find((p) => p.id === "sg5"), "keys"));
+      await until(q, () => state.pages.length === 4);
+      assert.deepStrictEqual(await q.evaluate(() => gapChapters("Saga")), [], "the deleted chapter shows as missing");
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("the end of a chapter says the next one is missing: saved and read on, or skipped, and Narrate stops there", async () => {
+      const q = await page(browser, 390);
+      await sagaWith(q, [4, 6]);
+      await missingSetup(q, {});
+      const next = q.frameLocator("#readerFrame").locator(".co-next.co-after"), skip = q.frameLocator("#readerFrame").locator(".co-skip");
+      await q.evaluate(() => openPage("sg4"));
+      await next.waitFor();
+      assert.strictEqual(await next.textContent(), "Chapter 5 is missingSave it and read on");
+      await screensStill(q);
+      await skip.click();
+      await until(q, () => state.open && state.open.id === "sg6");
+      await q.evaluate(() => goTo(state.pages.find((p) => p.id === "sg4"), -1));
+      await until(q, () => state.open.id === "sg4");
+      // Narrate, with Go on to the next clip on, says so and stays.
+      const said = await q.evaluate(async () => {
+        const said = [], was = toast; toast = (s, ...a) => { said.push(s); return was(s, ...a); };
+        localStorage.setItem("waypage.aloudGoOn", "true");
+        aloud.key = "sg4"; setAloud("playing", 0); setAloud("ended", -1);
+        await new Promise((r) => setTimeout(r, 1200));
+        toast = was;
+        const at = state.open.id; stopAloud();
+        return { said, at };
+      });
+      assert.deepStrictEqual(said, { said: ["Chapter 5 is missing, so Narrate stopped here."], at: "sg4" });
+      // The stand-in site gives no page to open, so where it goes is noted.
+      const got = await q.evaluate(async () => { let to = null; goTo = async (p) => { to = p.id; }; await endLink(state.open).go(); return { to, nos: folderPages("Saga").map((p) => p.folderNo), left: missingAfter(state.pages.find((p) => p.id === "sg4")) }; });
+      assert.deepStrictEqual(got, { to: "new5", nos: [4, 5, 6], left: null });
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a missing chapter is known from the clips' own links when the collection isn't linked to its site", async () => {
+      const q = await page(browser, 390);
+      await sagaWith(q, [1, 2, 4], 4, { source: undefined });
+      await missingSetup(q, {});
+      const got = await q.evaluate(async (all) => {
+        setNewFor("Saga", null);
+        const by = (id) => state.pages.find((p) => p.id === id);
+        by("sg2").next = all[2]; by("sg4").prev = all[2];
+        const miss = missingAfter(by("sg2")), none = missingAfter(by("sg1"));
+        await saveMissing(by("sg2"));
+        return { miss, none, nos: folderPages("Saga").map((p) => [p.id, p.folderNo]) };
+      }, chapterUrls(4));
+      assert.deepStrictEqual(got, { miss: { url: chapterUrls(4)[2], no: 3 }, none: null, nos: [["sg1", 1], ["sg2", 2], ["new3", 3], ["sg4", 4]] });
+      await q.context().close();
+    });
+
     await test("the sidebar shows the favourites, Favourites, then Collections and Clips (1.14.0)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {

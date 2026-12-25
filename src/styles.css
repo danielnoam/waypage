@@ -2352,6 +2352,8 @@ span.update-text { cursor: default; }
 .folder-starts > :last-child:nth-child(odd) { grid-column: span 2; }
 .quick-start .chip-icon { display: flex; color: var(--accent); }
 .book-new { display: flex; align-items: center; justify-content: center; gap: var(--s-2); width: 100%; margin-bottom: var(--s-2); }
+.book-failed { margin-bottom: var(--s-2); }
+.book-failed .btn-small { flex-shrink: 0; }
 .book-saved {
   display: block; width: 100%; min-height: var(--tap); margin-bottom: var(--s-3); padding: 0 var(--s-1);
   border: 0; background: transparent; color: var(--muted); text-align: start;
