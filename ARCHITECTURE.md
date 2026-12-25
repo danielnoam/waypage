@@ -122,6 +122,8 @@ src/keel/errlog.js  the errors this device hit, for Report a problem; loaded fir
 src/keel/platform.js  where it runs (phone, browser), app-build.json, links out to the phone's browser (from keel, below); src/platform.js builds on it
 src/keel/releases.js  the app's releases on GitHub: the update check, the Test builds list, opening one in the browser (from keel, below)
 src/keel/update.js    the APK download and Android's installer behind platform.js's downloadUpdate (from keel, below)
+src/keel/place.js   the wheel and mouse drag on sideways rows (Keel.place.sideRows), and menus clear of the phone's bars (from keel, below)
+src/keel/syncguard.js  Waypage's sync guards made for the other apps (from keel); not loaded, Waypage keeps its own
 src/keel/motion.js  the motion engine: springs sampled into CSS linear(), every move, reduced motion and Animations off (from keel, below); src/motion.js gives it Waypage's springs
 src/keel/sw-preview.js  sw.js's half of a test build in the browser (from keel, below)
 src/keel/i18n.js    translations: t() and tn() with plurals, dir, dates and numbers in the chosen language (from keel, below)
@@ -144,7 +146,7 @@ tools/sign-apk.sh   signs the APK with the release key in CI, and one APK per CP
 tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into the Android build, pinned and checked
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
-tools/rebuild-test-builds.sh  builds the open pull requests' test builds again after a minor or major release
+tools/rebuild-test-builds.js  builds the open pull requests' test builds again after a minor or major release
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -1045,7 +1047,7 @@ offers any version higher than its own. A merge without a bump only
 refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
-`src/keel/github.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
+`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
 `tools/release.js`, `tools/android-version.js`, `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
 `test/keel.test.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
@@ -1098,7 +1100,7 @@ address (keel README, "Moving an app").
   higher than theirs, so Android would refuse them on a phone that
   updated. `android.yml`'s last job, only when it published a minor or major
   release (`x.y.0`, not a patch, where a push or the label put on again does it),
-  runs `tools/rebuild-test-builds.sh`, which starts the builds of every
+  runs `tools/rebuild-test-builds.js`, which starts the builds of every
   open pull request with an APK. Those take the release's version from
   `tools/match-release.js`, which edits `APP_VERSION` on the runner, not in
   the branch. A run uses its branch's own workflow files, so a branch from
