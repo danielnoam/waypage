@@ -6201,6 +6201,42 @@ c("bk1", { at: 0.01 })]);
       await q.context().close();
     });
 
+    await test("Reader settings: with every tab on, the tab row scrolls sideways and the sheet doesn't, the open tab in view, in Hebrew too (fix/reader-settings-tabs)", async () => {
+      for (const width of [320, 360, 390]) for (const lang of ["en", "he"]) {
+        const q = await page(browser, width);
+        await q.evaluate(async (lang) => {
+          document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+          await Waypage.store.writePage("tabs1", '<!doctype html><html><body><div class="co-body"><p>Story text.</p></div></body></html>', {});
+          state.pages.unshift({ id: "tabs1", title: "Tabs", url: "https://x.test/t", site: "x.test", bytes: 100, savedAt: Date.now() });
+          await Waypage.store.writeIndex(state.pages);
+          // Every tab a clip can have, whatever this one is.
+          store("waypage.scrollButton", { clip: true });
+          speech.available = true;
+          await openPage("tabs1");
+          store(SHEET_TAB_KEY, "scroll");
+          openSheet("reading");
+        }, lang);
+        assert.strictEqual(await q.locator(".sheet-tabs .seg-item").count(), 6);
+        const look = () => q.evaluate(() => {
+          const b = document.getElementById("readingBody"), row = b.querySelector(".sheet-tabs"), r = row.getBoundingClientRect();
+          const f = row.querySelector("input:checked + .seg-face").getBoundingClientRect();
+          b.scrollLeft = document.documentElement.dir === "rtl" ? -50 : 50;
+          return { side: b.scrollLeft, over: b.scrollWidth - b.clientWidth, inView: f.left >= r.left - 1 && f.right <= r.right + 1, rowIn: r.left >= 0 && r.right <= innerWidth };
+        });
+        const good = { side: 0, over: 0, inView: true, rowIn: true };
+        await q.waitForTimeout(700);
+        assert.deepStrictEqual(await look(), good, width + " " + lang + " opened");
+        for (const v of ["filter", "layout", "scroll"]) {
+          await q.locator('.sheet-tabs .seg-item:has(input[value="' + v + '"])').click();
+          await until(q, () => !document.querySelector(".sheet-tabs.seg-moving"));
+          await q.waitForTimeout(50);
+          assert.deepStrictEqual(await look(), good, width + " " + lang + " " + v);
+        }
+        assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+        await q.context().close();
+      }
+    });
+
     await test("Filter: a cut collapses into a ⋯ sign that opens what it hides and closes it again, read by Narrate only while open, kept open through a repaint, closed when the clip opens again (2026-12)", async () => {
       const q = await page(browser, 390);
       await q.evaluate(async () => {
