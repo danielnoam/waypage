@@ -123,6 +123,8 @@ src/keel/errlog.js  the errors this device hit, for Report a problem; loaded fir
 src/keel/platform.js  where it runs (phone, browser), app-build.json, links out to the phone's browser (from keel, below); src/platform.js builds on it
 src/keel/releases.js  the app's releases on GitHub: the update check, the Test builds list, opening one in the browser (from keel, below)
 src/keel/update.js    the APK download and Android's installer behind platform.js's downloadUpdate (from keel, below)
+src/keel/place.js   the wheel and mouse drag on sideways rows (Keel.place.sideRows), and menus clear of the phone's bars (from keel, below)
+src/keel/syncguard.js  Waypage's sync guards made for the other apps (from keel); not loaded, Waypage keeps its own
 src/keel/motion.js  the motion engine: springs sampled into CSS linear(), every move, reduced motion and Animations off (from keel, below); src/motion.js gives it Waypage's springs
 src/keel/sw-preview.js  sw.js's half of a test build in the browser (from keel, below)
 src/keel/i18n.js    translations: t() and tn() with plurals, dir, dates and numbers in the chosen language (from keel, below)
@@ -145,7 +147,7 @@ tools/sign-apk.sh   signs the APK with the release key in CI, and one APK per CP
 tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into the Android build, pinned and checked
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
-tools/rebuild-test-builds.sh  builds the open pull requests' test builds again after a minor or major release
+tools/rebuild-test-builds.js  builds the open pull requests' test builds again after a minor or major release
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -227,9 +229,9 @@ block around it while what it adds is mostly numbered too (books or arcs
 marked up each their own way). The page buttons (`chaptersAcrossPages`):
 the list's pager (`pagerOf`, one sharing a block with the chapters short
 of the whole page, so a comments pager isn't taken) followed to its end,
-40 pages at most, each page read as the first was and the pages turned
-around when the list is newest first (`pageOrder`); by its Next link
-where the pager has links (`linkedPages`), else, when its Next or
+each page read as the first was and the pages turned
+around when the list is newest first (`pageOrder`); by its links
+where it has them (`linkedPages`, 200 pages at most), else, when its Next or
 numbers are buttons only a script answers (no href, `#`,
 `javascript:`), by drawing the page in the hidden browser and clicking
 through (`drawnPages`): `PAGER_WALK`, run by PageRender's `collect`
@@ -239,6 +241,17 @@ shows new links, clicks Next (else the number after the active one) by
 script, and is done when Next is gone or turned off, the list stays the
 same 8 s after a click, or 40 pages are kept; each walk has its own `run`
 id so a WebView's sessionStorage never carries one walk into the next.
+The next page's link (`nextListPage`) is a Next link in something marked
+as a pager; else, in any box (NovelNice's is a plain `div`), a Next link,
+a page number or a drop-down's choice that is this same list with the page
+number one higher. Links that only turn the list's page or order are left
+out of the chapters, and a last page of one or two chapters is read by the
+first page's markup (`chaptersOnNextPage`). A page that fails is tried
+again after 2, 5 and 15 s (5, 10 and 20 when the site asks to slow down);
+one that never comes, or a list past 200 pages, sets `partial` in the
+answer, which the app says (`partialNote`). A story's page that shows only
+its newest chapters leads on to its whole list, one of its own pages
+(`fullListLink`: `/chapters`, "Full index"), taken when it has more.
 Both say "Reading the list's page 3 of about 12" (the pager's highest
 number, no total) and Stop keeps the pages read. Without the hidden
 browser (iOS, the web copy) a pager of buttons isn't walked: the first
@@ -1035,7 +1048,7 @@ offers any version higher than its own. A merge without a bump only
 refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
-`src/keel/github.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
+`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
 `tools/release.js`, `tools/android-version.js`, `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
 `test/keel.test.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
@@ -1088,7 +1101,7 @@ address (keel README, "Moving an app").
   higher than theirs, so Android would refuse them on a phone that
   updated. `android.yml`'s last job, only when it published a minor or major
   release (`x.y.0`, not a patch, where a push or the label put on again does it),
-  runs `tools/rebuild-test-builds.sh`, which starts the builds of every
+  runs `tools/rebuild-test-builds.js`, which starts the builds of every
   open pull request with an APK. Those take the release's version from
   `tools/match-release.js`, which edits `APP_VERSION` on the runner, not in
   the branch. A run uses its branch's own workflow files, so a branch from
@@ -1334,6 +1347,9 @@ for back, forward, previous and next flip.
 What the app gives up on purpose, said plainly. A change that adds one
 adds a line here.
 
+- Website sync reads a linked list whole, up to 200 pages (40 until
+  2026-12), a page after the other: a very long list costs that many
+  requests a check, where stopping sooner lost its newest chapters.
 - Narrate's Mark: Sentence is reckoned, not heard: the speech engines
   say only which piece (up to 600 letters) they're on, so the sentence
   inside it comes from the time spent there at a pace learned per voice

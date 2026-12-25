@@ -1,4 +1,4 @@
-// Where a change stands on GitHub, in one read:
+// keel: where a change stands on GitHub, in one read:
 //
 //   node tools/status.js            this branch
 //   node tools/status.js 436        a pull request

@@ -1,8 +1,8 @@
-// Release and Small release in one command: picks the next free version
+// keel: a release in one command: picks the next free version
 // and runs tools/release.js's bump with it.
 //
-//   node tools/cut-release.js minor     Release (new features)
-//   node tools/cut-release.js patch     Small release, or fixes only
+//   node tools/cut-release.js minor     new features
+//   node tools/cut-release.js patch     a small release, or fixes only
 //   node tools/cut-release.js 1.80.0    a number you chose, still checked
 //   add --dry to only print the pick
 //

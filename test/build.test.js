@@ -292,7 +292,7 @@ function withGh(script, args, env, answers) {
   fs.writeFileSync(path.join(dir, "pulls.json"), JSON.stringify(answers.pulls || []));
   fs.writeFileSync(path.join(dir, "gh"), '#!/bin/bash\necho "$*" | head -1 >> "$D/log"\n' + answers.sh, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
-  const r = spawnSync("bash", [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", cwd: dir, env: { ...process.env, D: dir, PATH: dir + ":" + process.env.PATH, GITHUB_REPOSITORY: "o/r", ...env } });
+  const r = spawnSync(script.endsWith(".js") ? process.execPath : "bash", [path.join(ROOT, "tools", script), ...args], { encoding: "utf8", cwd: dir, env: { ...process.env, D: dir, PATH: dir + ":" + process.env.PATH, GITHUB_REPOSITORY: "o/r", ...env } });
   const log = fs.existsSync(path.join(dir, "log")) ? fs.readFileSync(path.join(dir, "log"), "utf8") : "";
   fs.rmSync(dir, { recursive: true });
   return { code: r.status, out: r.stdout + r.stderr, log };
@@ -301,17 +301,17 @@ test("after a release, every open pull request's APK test build is built again",
   const pr = (number, ref, labels, title = "x", from = "o/r") => ({ number, title, labels: labels.map((name) => ({ name })), head: { ref, repo: from && { full_name: from } }, base: { repo: { full_name: "o/r" } } });
   const pulls = [pr(1, "a", ["test-android"]), pr(2, "b", ["test"]), pr(3, "c", ["test-ios"]), pr(4, "d", []), pr(5, "e", [], "Manual Testing: y"),
     pr(6, "f", ["test"], "x", "z/r"), pr(7, "g", ["test"], "x", null), pr(8, "h", ["test-android", "test-ios"])];
-  const sh = 'if [ "$1" = api ]; then jq -r "${@: -1}" "$D/pulls.json"; exit; fi\n[ "$5" != "$BAD" ]\n';
+  const sh = 'if [ "$1" = api ]; then cat "$D/pulls.json"; exit; fi\n[ "$5" != "$BAD" ]\n';
   const runs = (r) => r.log.split("\n").filter((l) => l.startsWith("workflow")).map((l) => l.split(" ")[2] + " " + l.split(" ")[4]);
   const want = ["android.yml a", "android.yml b", "ios.yml b", "android.yml e", "android.yml h", "ios.yml h"];
-  const ok = withGh("rebuild-test-builds.sh", [], {}, { pulls, sh });
+  const ok = withGh("rebuild-test-builds.js", [], {}, { pulls, sh });
   assert.deepStrictEqual([ok.code, runs(ok)], [0, want], ok.out);
   // One that can't start doesn't stop the rest, and the job says so.
-  const bad = withGh("rebuild-test-builds.sh", [], { BAD: "a" }, { pulls, sh });
+  const bad = withGh("rebuild-test-builds.js", [], { BAD: "a" }, { pulls, sh });
   assert.deepStrictEqual([bad.code, runs(bad)], [1, want], bad.out);
   assert.ok(/::warning::.*#1 /.test(bad.out));
-  assert.deepStrictEqual(runs(withGh("rebuild-test-builds.sh", ["--dry-run"], {}, { pulls, sh })), []);
-  assert.strictEqual(withGh("rebuild-test-builds.sh", [], {}, { pulls: [pulls[3]], sh }).code, 0);
+  assert.deepStrictEqual(runs(withGh("rebuild-test-builds.js", ["--dry-run"], {}, { pulls, sh })), []);
+  assert.strictEqual(withGh("rebuild-test-builds.js", [], {}, { pulls: [pulls[3]], sh }).code, 0);
   const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
   assert.ok(yml.includes("rebuild: ${{ steps.release.outputs.rebuild }}") && yml.includes("if: needs.apk.outputs.rebuild == 'true'"));
   // Only after a minor or major release, and only one published just now:

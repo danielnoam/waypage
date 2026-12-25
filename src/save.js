@@ -357,7 +357,8 @@
   // `opts`: `coverOnly` (a site whose list is slow to read, comix.to's, gives
   // only the page's cover, tags and status: it's the cover that's wanted);
   // `known` (the links found last time: a site that can, reads only what is
-  // newer); `onProgress({ text, share })`: how the read stands.
+  // newer); `onProgress({ text, share })`: how the read stands. `partial` in
+  // the answer: some of the list's pages couldn't be read.
   async function findChapters(url, led, opts = {}) {
     const site = siteRule(url);
     // A site whose list comes from its API (Wuxiaworld) needs no page.
@@ -389,9 +390,22 @@
     // or, where they are buttons a script answers, drawn and clicked
     // through in the hidden browser.
     let links = chaptersOnPage(doc, at);
+    // Only the cover, tags and status are wanted: they're on this page.
+    if (opts.coverOnly && links.length) return { title: storyTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status };
+    const here = links.length;
+    const read = { partial: false };
     const archived = await archiveChapters(doc, at, opts);
     if (archived.length > links.length) links = archived;
-    else links = await chaptersAcrossPages(doc, at, links, opts);
+    else links = await chaptersAcrossPages(doc, at, links, opts, read);
+    // A story's own page often shows its newest chapters only, and links to
+    // the whole list: that one is taken when it has more.
+    const whole = !led && here && links.length === here && !(opts.signal && opts.signal.stopped) ? fullListLink(doc, at) : null;
+    if (whole) {
+      try {
+        const found = await findChapters(whole, true, opts);
+        if (found.links.length > links.length) return { ...found, title: storyTitle(doc) || found.title, cover: cover || found.cover, siteTags: siteTags || found.siteTags, status: status || found.status };
+      } catch (e) { read.partial = true; }
+    }
     if (!links.length && !led) {
       const toc = contentsLink(doc, at);
       if (toc) {
@@ -402,7 +416,7 @@
       }
     }
     if (!links.length) links = namedChapters(doc, at);
-    return { title: readTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status };
+    return { title: storyTitle(doc), links: links.map((l) => l.url), cover, page: url, siteTags, status, partial: read.partial };
   }
 
   // Where a story stands, as its site says: "completed", "ongoing",
@@ -549,11 +563,43 @@
     return null;
   }
 
-  // A chapter list split over pages (?page=2, /page/2/): the address of
-  // its next page, from the Next link in the page's pagination or
-  // rel="next"; null when there's none. A list is read to TOC_PAGES at most.
+  // A story page's link to its whole chapter list: one of its own pages
+  // (under its address), by its address (/chapters) or its words.
+  const FULL_TEXT = /^(?:(?:view|see|show|read|browse)\s+)?(?:(?:all|full|complete|whole)\s+(?:the\s+)?)?(?:chapters?(?:\s+(?:list|index))?|table of contents|contents|toc|index|list)\s*[›»>→]?$/i;
+  const FULL_PATH = /^\/(?:all-?)?(?:chapters?(?:-?(?:list|index))?|table-of-contents|contents|toc)\/?$/i;
+  function fullListLink(doc, at) {
+    const here = new URL(at);
+    const base = here.pathname.replace(/\/+$/, "");
+    if (!base) return null;
+    let worded = null;
+    for (const a of doc.querySelectorAll("body a[href]")) {
+      let x;
+      try { x = new URL(absolute(a.getAttribute("href"), at)); } catch (e) { continue; }
+      if (x.host !== here.host || !x.pathname.startsWith(base + "/")) continue;
+      const u = x.href.split("#")[0];
+      if (FULL_PATH.test(x.pathname.slice(base.length))) return u;
+      const text = a.textContent.replace(/\s+/g, " ").trim();
+      if (!worded && FULL_TEXT.test(text) && chapterNumber(text, u) == null) worded = u;
+    }
+    return worded;
+  }
+
+  // A chapter list split over pages (?page=2, /page/2/): the address of its
+  // next page, null when there's none. From rel="next" or a Next link in the
+  // page's pagination; else, whatever it sits in, a link or a drop-down's
+  // choice that is this same list with the page number one higher.
+  // LINK_PAGES is the most pages read by their links, TOC_PAGES the most
+  // clicked through in the hidden browser.
   const TOC_PAGES = 40;
+  const LINK_PAGES = 200;
   const NEXT_TEXT = /^(?:next(?: page)?|more|older|›|»|>|→)\s*[›»>→]?$/i;
+  // A link may say more than a button: following one costs a page read, not
+  // a click on something else.
+  const NEXT_LINK = /^(?:next(?: (?:page|chapters|\d+(?: chapters)?))?|(?:(?:load|show|view|see) )?more(?: chapters)?|older(?: chapters)?|›|»|>|→)\s*[›»>→]?$/i;
+  const PAGE_PATH = /\/page\/(\d+)\/?$/i;
+  const pageNo = (x) => { const m = /[?&](?:page|paged|p|pg)=(\d+)(?=&|$)/i.exec(x.search) || PAGE_PATH.exec(x.pathname); return m ? Number(m[1]) : null; };
+  const listPath = (x) => x.host + x.pathname.replace(PAGE_PATH, "").replace(/\/+$/, "");
+  const sameList = (x, y) => listPath(x) === listPath(y);
   function nextListPage(doc, at) {
     const here = new URL(at);
     const ok = (u) => {
@@ -563,13 +609,19 @@
           && (x.pathname === here.pathname || /(?:\/page\/|[?&](?:page|p|pg)=|[/_-]p(?:age)?-?)\d+/i.test(x.pathname + x.search));
       } catch (e) { return false; }
     };
+    const follows = (u) => { try { const x = new URL(u); return sameList(x, here) && pageNo(x) === (pageNo(here) || 1) + 1; } catch (e) { return false; } };
     const rel = doc.querySelector('link[rel~="next"][href], a[rel~="next"][href]');
     if (rel) { const u = absolute(rel.getAttribute("href"), at); if (ok(u)) return u; }
-    for (const a of doc.querySelectorAll("body a[href]")) {
-      if (!NEXT_TEXT.test(a.textContent.replace(/\s+/g, " ").trim()) && !/next/i.test(a.getAttribute("aria-label") || "")) continue;
-      if (!a.closest('[class*="pag" i], [id*="pag" i], nav, [role=navigation]')) continue;
-      const u = absolute(a.getAttribute("href"), at);
-      if (ok(u)) return u;
+    const links = [...doc.querySelectorAll("body a[href]")].map((a) => ({ a, u: absolute(a.getAttribute("href"), at), text: a.textContent.replace(/\s+/g, " ").trim() }));
+    for (const { a, u, text } of links) {
+      if (!NEXT_LINK.test(text) && !/next/i.test(a.getAttribute("aria-label") || "") && !/^next\b/i.test(a.getAttribute("title") || "")) continue;
+      if (a.closest('[class*="pag" i], [id*="pag" i], nav, [role=navigation]') ? ok(u) : follows(u)) return u;
+    }
+    const numbered = links.find(({ u, text }) => /^\d{1,4}$/.test(text) && follows(u) && Number(text) === pageNo(new URL(u)));
+    if (numbered) return numbered.u;
+    for (const o of doc.querySelectorAll("body select option[value]")) {
+      const v = o.getAttribute("value").trim();
+      if (/[/?]/.test(v) && follows(absolute(v, at))) return absolute(v, at);
     }
     return null;
   }
@@ -596,7 +648,29 @@
 
   // Mode 1, this page: the chapter links on the page given.
   function chaptersOnPage(doc, at) {
-    return widen(pickChapters(linkGroups(doc, at)), doc, at);
+    const links = widen(pickChapters(linkGroups(doc, at)), doc, at);
+    // The list's own controls (its other pages, its order, the link to the
+    // whole list) aren't chapters, unless they are what the list is made of
+    // (a comic's ?page=12).
+    const here = new URL(at), whole = fullListLink(doc, at);
+    const chapters = links.filter((l) => {
+      if (l.url === whole) return false;
+      const x = new URL(l.url);
+      return !sameList(x, here) || (pageNo(x) == null && !/[?&](?:sort|order|orderby|dir)=/i.test(x.search));
+    });
+    return chapters.length >= links.length / 2 ? chapters : links;
+  }
+
+  // A later page of the list: read as the first was, but a last page may
+  // hold a chapter or two, too few to be told as a list by themselves. Links
+  // numbered and marked up as the first page's chapters (`first`) are.
+  function chaptersOnNextPage(doc, at, first) {
+    const got = chaptersOnPage(doc, at);
+    const known = first.find((l) => l.a && chapterNumber(l.text, l.url) != null);
+    if (!known) return got;
+    const shape = linkShape(known.a, known.a.ownerDocument.body);
+    const like = linkGroups(doc, at).flat().filter((l, i, all) => chapterNumber(l.text, l.url) != null && linkShape(l.a, doc.body) === shape && all.findIndex((x) => x.url === l.url) === i);
+    return !like.length || got.some((l) => l.url === like[0].url) ? got : readingOrder(like, like.map((l) => chapterNumber(l.text, l.url)));
   }
 
   // The list's pager: `next`, the address of its next page when that is a
@@ -650,9 +724,9 @@
   // browser and clicked through (Android; nothing more is read without it).
   // A list the page's script builds (no chapter links in the page as
   // fetched) is drawn too when it has a pager of buttons.
-  async function chaptersAcrossPages(doc, at, links, opts = {}) {
+  async function chaptersAcrossPages(doc, at, links, opts = {}, read = {}) {
     const pager = pagerOf(doc, at, links);
-    if (links.length && pager.next) return linkedPages(doc, at, links, pager, opts);
+    if (links.length && pager.next) return linkedPages(doc, at, links, pager, opts, read);
     if (pager.button && C.platform.canRender) {
       const drawn = await drawnPages(at, links, pager, opts);
       if (drawn.length > links.length) return drawn;
@@ -665,22 +739,42 @@
     : t("Reading the list's page {page}, {n} chapters", { page: n, n: count });
   const pageShare = (n, total) => Math.min(0.95, total >= n ? n / total : 1 - 1 / (n + 1));
 
+  // A list page read again when it fails: after 2, 5 and 15 s, or 5, 10 and
+  // 20 s when the site asked to slow down. null when it can't be read; Stop
+  // ends the wait.
+  const PAGE_WAITS = [2, 5, 15], SLOW_WAITS = [5, 10, 20];
+  async function getListPage(url, n, opts) {
+    const stopped = () => !!(opts.signal && opts.signal.stopped);
+    for (let tries = 0; ; tries++) {
+      try { return await get(url); } catch (e) {
+        if (e.gone || tries >= PAGE_WAITS.length || stopped()) return null;
+        const s = (e.slow ? SLOW_WAITS : PAGE_WAITS)[tries];
+        if (opts.onProgress) opts.onProgress({ text: e.slow ? t("The site asked to slow down. Trying page {page} again in {s} s", { page: n, s }) : t("Page {page} didn't load. Trying again in {s} s", { page: n, s }), share: null });
+        for (const end = Date.now() + s * 1000; Date.now() < end && !stopped();) await new Promise((go) => setTimeout(go, 200));
+        if (stopped()) return null;
+      }
+    }
+  }
+
   // The list over pages by their links (?page=2, /page/2/), each read in
-  // turn by its Next link, up to TOC_PAGES; Stop keeps what was read.
-  async function linkedPages(doc, at, links, pager, opts) {
+  // turn by its Next link, up to LINK_PAGES; Stop keeps what was read.
+  // `read.partial` is set when pages are left that couldn't be read.
+  async function linkedPages(doc, at, links, pager, opts, read) {
     const seen = new Set([at.split("#")[0]]);
     const urls = new Set(links.map((l) => l.url));
     const pages = [links];
     let total = pager.total;
-    for (let next = pager.next; next && !seen.has(next) && seen.size < TOC_PAGES;) {
+    let next = pager.next;
+    while (next && !seen.has(next)) {
       if (opts.signal && opts.signal.stopped) break;
+      if (seen.size >= LINK_PAGES) { read.partial = true; break; }
       seen.add(next);
       if (opts.onProgress) opts.onProgress({ text: pageNote(seen.size, total, urls.size), share: pageShare(seen.size, total) });
-      let res;
-      try { res = await get(next); } catch (e) { break; }
+      const res = await getListPage(next, seen.size, opts);
       if (opts.signal && opts.signal.stopped) break;
+      if (!res) { read.partial = true; break; }
       const d = parse(res.text, res.url || next);
-      const more = chaptersOnPage(d, res.url || next).filter((l) => !urls.has(l.url));
+      const more = chaptersOnNextPage(d, res.url || next, links).filter((l) => !urls.has(l.url));
       if (!more.length) break;
       more.forEach((l) => urls.add(l.url));
       pages.push(more);
@@ -841,6 +935,28 @@
     const og = doc.querySelector('meta[property="og:title"]');
     const h1s = doc.querySelectorAll("h1");
     return ((og && og.content) || (h1s.length === 1 ? h1s[0].textContent : "") || (doc.querySelector("title") || {}).textContent || "").replace(/\s+/g, " ").trim();
+  }
+
+  // The story's name from its chapter list. Some sites give every such page
+  // the site's own name to share by (NovelNice's og:title), so then it's the
+  // heading, or the tab's title, without its "Chapters" and the site.
+  const LIST_WORDS = "(?:all |full )?(?:chapters?(?: list| index)?|table of contents|contents)";
+  const LIST_ENDS = new RegExp("^" + LIST_WORDS + "(?:\\s*[-–—|:·]\\s*|$)|\\s*[-–—|:·]\\s*" + LIST_WORDS + "$", "gi");
+  function storyTitle(doc) {
+    const title = readTitle(doc);
+    const meta = doc.querySelector('meta[property="og:site_name"]');
+    const site = ((meta && meta.content) || "").trim().toLowerCase();
+    const isSite = (x) => x.toLowerCase().startsWith(site) && /^\s*(?:[-–—|:·]|$)/.test(x.slice(site.length));
+    if (!site || !isSite(title)) return title;
+    const h1s = doc.querySelectorAll("h1");
+    for (const n of [h1s.length === 1 ? h1s[0] : null, doc.querySelector("title")]) {
+      let name = n ? n.textContent.replace(/\s+/g, " ").trim() : "";
+      const tail = /\s*[-–—|:·]\s*([^-–—|:·]+)$/.exec(name);
+      if (tail && tail[1].trim().toLowerCase() === site) name = name.slice(0, tail.index);
+      name = name.replace(LIST_ENDS, "").trim();
+      if (name && !isSite(name)) return name;
+    }
+    return title;
   }
 
   // ---- Sites with rules of their own (0.25.0) ----
@@ -3474,7 +3590,7 @@
     // A site that says which of its pages are comics (WEBTOON) still names
     // the episode, the series and the next one.
     const own = site && site.chapter && (!comic || site.comic) ? site.chapter(doc, finalUrl, html) : null;
-    const contents = !comic && !asPage && !own && !site && contentsOf(doc, finalUrl, (headline || docTitle).replace(/\s+/g, " ").trim());
+    const contents = !comic && !asPage && !own && !site && contentsOf(doc, finalUrl, storyTitle(doc));
     if (contents) return { contents };
     let next = nextLink(doc, finalUrl);
     let prev = nextLink(doc, finalUrl, true);
