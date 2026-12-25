@@ -372,7 +372,7 @@ secrets, so it can't sign or publish anything.
   the IPA) when it is opened or reopened, and on every push after, with no
   label to add. After a minor or major release they're all built again at its version, so
   they still install on a phone that updated
-  (`tools/rebuild-test-builds.sh`); nothing is committed to the branch.
+  (`tools/rebuild-test-builds.js`); nothing is committed to the branch.
   After a patch release they aren't: push to the branch, or take the label
   off and put it on again, to build one that installs over it.
 - On `main`, when `APP_VERSION` has no release yet and the signing secrets

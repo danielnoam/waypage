@@ -208,4 +208,4 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: bash tools/rebuild-test-builds.sh
+        run: node tools/rebuild-test-builds.js

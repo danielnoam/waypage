@@ -22,8 +22,8 @@
   });
   window.Waypage.motion = M;
 
-  // Waypage's own moves (2026-12, Daniel's visual rework), kept here
-  // until they go to keel.
+  // Waypage's own moves (2026-12, Daniel's visual rework). Its drop-downs
+  // (M.dropIn, M.dropOut) went to keel.
   const hasLinear = !!(window.CSS && CSS.supports && CSS.supports("transition-timing-function", "linear(0, 1)"));
   const deskQ = window.matchMedia ? matchMedia(DESK) : { matches: false };
   const curve = (s) => ({ duration: s.ms, easing: hasLinear ? s.curve : "cubic-bezier(0.2, 0.9, 0.3, 1)" });
@@ -70,33 +70,4 @@
     const k = el.offsetWidth ? 1 + M.x(from) / el.offsetWidth : 1;
     return many([[el, [tx(from + "px"), tx(M.x(-100) + "%")]], ...unders(under, [tx(sidePx(el, k)), { transform: "none" }])], from ? dragT() : riseT(), false);
   };
-
-  // A drop-down grows out of its button as Android's own menus do
-  // (Daniel's pick, 2026-12-16): from 80% toward the button, on Material
-  // 3's fast spatial spring (stiffness 1400, damping ratio 0.9), as it
-  // fades in on the fast effects spring (3800, critically damped). It
-  // goes back the same way.
-  const dropScale = curve(K.spring(1400, 0.9 * 2 * Math.sqrt(1400)));
-  const dropFade = curve(K.spring(3800, "critical"));
-  function dropOrigin(el, anchor) {
-    const P = el.getBoundingClientRect();
-    if (!anchor || !anchor.width || !P.width) return "50% 0";
-    const up = anchor.top >= P.bottom - 1;
-    return Math.max(0, Math.min(P.width, anchor.left + anchor.width / 2 - P.left)) + "px" + (up ? " 100%" : " 0");
-  }
-  function drop(el, anchor, open) {
-    if (!el || !el.animate || M.still()) return Promise.resolve();
-    if (M.reduced()) return play(el, [], null, open);
-    const o = dropOrigin(el, anchor);
-    const f = [{ transform: "scale(0.8)", transformOrigin: o }, { transform: "none", transformOrigin: o }];
-    const a = [el.animate(open ? f : f.slice().reverse(), { ...dropScale, fill: "both" }),
-      el.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], { ...dropFade, fill: "both" })];
-    moving++;
-    return Promise.all(a.map((x) => x.finished)).then(() => a.forEach((x) => x.cancel()), () => {}).finally(() => { moving--; });
-  }
-  // The fast springs, for small quick moves (the feed chips' pill).
-  M.fast = () => ({ ...dropScale });
-  M.fastFade = () => ({ ...dropFade });
-  M.dropIn = (el, anchor) => drop(el, anchor, true);
-  M.dropOut = (el, anchor) => drop(el, anchor, false);
 })();

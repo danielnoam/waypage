@@ -1,4 +1,4 @@
-// Gives a branch's test build the latest release's version, when the
+// keel: gives a branch's test build the latest release's version, when the
 // branch still has an older one: `node tools/match-release.js app-v1.79.0`.
 //
 // Android refuses an APK with a lower version than the app on the phone,

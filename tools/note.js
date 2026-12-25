@@ -1,4 +1,4 @@
-// This branch's lines for the next release, in changes/<branch>.md (the
+// keel: this branch's lines for the next release, in changes/<branch>.md (the
 // file every non-release pull request writes instead of CHANGELOG.md):
 //
 //   node tools/note.js fixed "Translate's percent stops at 100%."
