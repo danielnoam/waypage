@@ -522,6 +522,28 @@ at any zoom or width. Show as text finds it by its words (`locate`'s
 fallback); one made in Show as text is found on the printed pages the
 same way (`findRects`, and `files.findPage` for Go to it). Comics and
 scans have no words, so the reader hides Highlights for them.
+Each word is set in the kind of type the page has (`f` from `pdf.text`:
+serif, monospace, else sans-serif) and stands on the page's own line
+(`standOf`), so a highlight covers its letters to the last one (2026-12).
+Older highlights kept boxes that sat too high: `paintMarks` measures them
+again from the page's words (`boxesOn`) and leaves the stored `rects` be.
+
+A note's sheets that are a PDF's pages have the same words (2026-12):
+`notes.js handle().text(n)` asks the PDF kept beside the note, so nothing
+new is stored and a note made by an older version has them too. The layers
+lie under the drawings; Draw on, the ink layer takes every touch, Draw off,
+the words can be selected. `notes.js layout` writes a book's words behind
+its pages, so only notes made since have them. Highlights are kept by sheet
+number: Page view moves them with the sheets (`app-sheets.js marksIn`), and
+its Undo puts them back.
+
+Find on printed pages and notes (`reader.js findInPages`) looks in every
+page's words (`files.allPlain`), since only pages near the screen have a
+layer, and paints a match as a box (`.co-fp`) once its page is drawn. The
+same words are a note's `text.txt`, for the library's search
+(`keepNoteWords`), read while the note is open; `worded` on the entry, this
+device's own, says which sheets they are of. A note never opened since
+2026-12 isn't found by its words yet.
 
 A highlight can carry `tags` (2026-11): its own list, never the clips' tags
 (`allMarkTags` in app-library.js, `markTagsEditor` in app-reader.js). A tag
@@ -1709,6 +1731,7 @@ area.
 - A site's tags (`siteTags`, { site, tags }) are read in `readArticle` before Readability runs: Readability takes the `<script>` tags out, and the schema.org keywords with them. A collection's clips carry the story page's tags, never a chapter page's own (`runJob`).
 - On a big screen the route steps back out of Settings by itself when it lands on the menu with a section open, so leaving Settings from deep inside (`outOfSettings`) waits a moment after each step instead of reading `history.state`: two backs at once leave the app.
 
+- **A note's highlights are kept by sheet number too** (2026-12), and a version from before that moves the sheets without them. `settleNoteMarks` looks for each by its words when the note opens and moves it to the sheet that has them; one found nowhere isn't painted, and is kept. So a highlight's place (`start`, `end`) must go on counting in `reader.js pageText`: change how its spaces are put in and every kept one is lost.
 - A note's strokes are kept by sheet number, so any change to its sheets (Page view) goes through `ink.js arrange` and `notes.js arrange` together, and the reader's slots are made again by `files.js resheet`; arranging clears undo. Nothing new may be added to `note.json`, to `meta.note` or to a note's file names: older versions strip unknown fields from the first two (`clean`, `backup.cleanNote`) and sync drops and deletes file names that aren't `note.json`, `ink.json`, `base.pdf` or `img-<id>.txt`. A sheet's own paper and a PDF page pasted into another note are therefore picture items in `ink.json` with an id starting `bgp-<paper>-` or `bg-` (older versions show the picture; this one draws real paper for `bgp-` and doesn't select, move, erase or count either).
 
 - The reduced-motion rule in src/styles.css sets every CSS animation to 1 ms. An infinite one (a spinner's breathing) then runs a thousand times a second and flickers, so each gets its own duration back in that same block; a new looping animation does too.

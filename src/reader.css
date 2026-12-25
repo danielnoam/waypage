@@ -359,6 +359,9 @@ mark.co-mark.co-noted { text-decoration: underline dotted var(--muted); text-und
 /* Find in this clip (1.14.0): every match underlined, the one being
    looked at marked and outlined. */
 mark.co-find { background: none; color: inherit; box-shadow: inset 0 -2px var(--accent); }
+/* A match on a printed page: a box over the page's own words. */
+mark.co-fp { position: absolute; padding: 0; background: none; box-shadow: inset 0 -2px var(--accent); pointer-events: none; }
+mark.co-fp.co-here { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: 0 0 0 2px var(--accent); border-radius: 2px; }
 mark.co-find.co-here { background: var(--mark); box-shadow: 0 0 0 2px var(--accent); border-radius: 2px; }
 
 /* Pages (0.29.0): the text in screen-wide columns, one column a page,

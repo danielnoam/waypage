@@ -240,11 +240,16 @@ function pageViewSheet() {
     busy = true;
     try {
       await C.ink.flush();
-      const snap = undo ? null : { ink: C.ink.sheetsNow(), sheets: held().data.sheets.map((s) => ({ ...s })) };
+      const marks = p.marks;
+      const snap = undo ? null : { ink: C.ink.sheetsNow(), sheets: held().data.sheets.map((s) => ({ ...s })), marks: (marks || []).map((m) => ({ ...m })) };
       const out = await work();
       if (snap && out) undos.push(snap);
       await C.ink.flush();
       C.files.resheet();
+      if (snap) snap.after = new Set((p.marks || []).map((m) => m.id));
+      if (p.marks !== marks) await saveMarks(p);
+      if (state.finding) runFind();
+      keepNoteWords(p).catch(() => {});
       if (typeof fitRail === "function") fitRail();
       redraw(keepAt !== false);
       return out;
@@ -255,6 +260,41 @@ function pageViewSheet() {
       return false;
     } finally { busy = false; }
   }
+  // The sheets in a new order: drawings, highlights and note.json together.
+  async function arrange(h, order) {
+    const marks = await marksIn(h, order);
+    C.ink.arrange(order);
+    await C.notes.arrange(p.id, h.data, order);
+    if (marks) p.marks = marks;
+    return true;
+  }
+  // The note's highlights once its sheets are in `order` (2026-12): each goes
+  // with its sheet, and goes when the sheet does. One over two sheets that
+  // aren't together any more is one on each. null when none change.
+  async function marksIn(h, order) {
+    const to = new Map(), out = [];
+    order.forEach((o, i) => { if (o.from && !(o.sheet && o.sheet.bg !== h.data.sheets[o.from - 1].bg)) to.set(o.from, i + 1); });
+    for (const m of p.marks || []) {
+      if (!m.page) { out.push(m); continue; }
+      const on = [];
+      for (let n = m.page; n <= m.endPage; n++) on.push(n);
+      if (on.every((n) => to.get(n) === to.get(m.page) + n - m.page)) { out.push(to.get(m.page) === m.page ? m : movedMark(m, to.get(m.page))); continue; }
+      let first = true;
+      for (const n of on.filter((x) => to.has(x))) {
+        const words = await C.files.pagePlain(n), start = n === m.page ? m.start : 0, end = n === m.endPage ? m.end : words.length;
+        const text = C.reader.pageWords(words.slice(start, end));
+        if (!text) continue;
+        const part = { ...m, page: n, endPage: n, start, end, text, rects: (m.rects || []).filter((r) => r[0] === n) };
+        if (!first) { part.id = C.save.newId(); delete part.note; }
+        first = false;
+        out.push(movedMark(part, to.get(n)));
+      }
+    }
+    // A sheet pasted into its own note brings copies of its highlights.
+    order.forEach((o, i) => { for (const m of (!o.from && o.marks) || []) out.push({ ...movedMark(m, i + 1), id: C.save.newId() }); });
+    const was = p.marks || [];
+    return out.length === was.length && out.every((m, i) => m === was[i]) ? null : out.sort(byPlace);
+  }
   const all = () => Array.from({ length: count() }, (_, i) => i + 1);
 
   async function pvCopy() {
@@ -264,7 +304,8 @@ function pageViewSheet() {
       const out = [];
       for (const n of ns) {
         const s = h.handle.sheets[n - 1], one = C.ink.sheetCopy(n);
-        const e = { sheet: { ...s }, strokes: one.strokes, images: one.images };
+        const e = { sheet: { ...s }, strokes: one.strokes, images: one.images,
+          marks: (p.marks || []).filter((m) => m.page === n && m.endPage === n).map((m) => ({ ...m })) };
         // Into another note a PDF's page can only go as a picture of it.
         if (s.bg === "pdf") {
           const [w, hh] = sizeOf(n), url = await pvToUrl(await h.handle.draw(n, 1240), "image/jpeg");
@@ -284,9 +325,9 @@ function pageViewSheet() {
     const h = held(), items = pvBoard.list, same = pvBoard.from === p.id;
     if (count() + items.length > C.notes.MAX_SHEETS) { toast(t("A note holds {n} pages at most.", { n: C.notes.MAX_SHEETS })); return; }
     const order = [...all().slice(0, n).map((i) => ({ from: i })),
-      ...items.map((x) => (x.flat && !same ? { sheet: { bg: "paper" }, strokes: x.flat.strokes, images: x.flat.images } : { sheet: x.sheet, strokes: x.strokes, images: x.images })),
+      ...items.map((x) => (x.flat && !same ? { sheet: { bg: "paper" }, strokes: x.flat.strokes, images: x.flat.images } : { sheet: x.sheet, strokes: x.strokes, images: x.images, marks: same ? x.marks : null })),
       ...all().slice(n).map((i) => ({ from: i }))];
-    const ok = await change(async () => { C.ink.arrange(order); await C.notes.arrange(p.id, h.data, order); return true; });
+    const ok = await change(async () => { return arrange(h, order); });
     if (ok) {
       sel.clear();
       for (let i = 0; i < items.length; i++) sel.add(n + 1 + i);
@@ -297,7 +338,7 @@ function pageViewSheet() {
   async function pvDelete() {
     const h = held(), gone = [...sel].sort((a, b) => a - b);
     const order = all().filter((n) => !sel.has(n)).map((n) => ({ from: n }));
-    const ok = await change(async () => { C.ink.arrange(order); await C.notes.arrange(p.id, h.data, order); return true; });
+    const ok = await change(async () => { return arrange(h, order); });
     if (!ok) return;
     sel.clear();
     paint();
@@ -311,7 +352,7 @@ function pageViewSheet() {
     mode = "";
     if (nums.every((n, k) => n === k + 1)) { paint(); return; }
     const was = at;
-    const ok = await change(async () => { C.ink.arrange(nums.map((n) => ({ from: n }))); await C.notes.arrange(p.id, h.data, nums.map((n) => ({ from: n }))); return true; });
+    const ok = await change(async () => { return arrange(h, nums.map((n) => ({ from: n }))); });
     if (!ok) return;
     at = nums.indexOf(was) + 1 || at;
     sel.clear();
@@ -325,7 +366,15 @@ function pageViewSheet() {
   async function pvUndo() {
     const snap = undos[undos.length - 1], h = held();
     if (!snap || !h || busy) return;
-    const ok = await change(async () => { C.ink.unarrange(snap.ink); h.data.sheets.splice(0, h.data.sheets.length, ...snap.sheets); await C.notes.keep(p.id, h.data); return true; }, true, true);
+    const ok = await change(async () => {
+      C.ink.unarrange(snap.ink);
+      h.data.sheets.splice(0, h.data.sheets.length, ...snap.sheets);
+      await C.notes.keep(p.id, h.data);
+      // The highlights as they were, and any that came by sync since.
+      const were = new Set(snap.marks.map((m) => m.id)), since = (p.marks || []).filter((m) => !were.has(m.id) && !snap.after.has(m.id));
+      if ((p.marks || []).length || snap.marks.length) p.marks = [...snap.marks.map((m) => ({ ...m, at: Date.now() })), ...since].sort(byPlace);
+      return true;
+    }, true, true);
     if (ok) { undos.pop(); sel.clear(); paint(); }
   }
   async function pvPaper(kind) {
@@ -336,7 +385,10 @@ function pageViewSheet() {
       const order = all().map((n) => (sel.has(n) && h.handle.sheets[n - 1].bg === "pdf" ? { from: n, sheet: { bg: "paper" } } : { from: n }));
       for (const n of ns) C.ink.setBack(n, kind === own ? "" : kind, pic, C.notes.H / C.notes.W);
       C.ink.backsDone();
+      // A PDF's page made paper has no words, so no highlights either.
+      const marks = await marksIn(h, order);
       await C.notes.arrange(p.id, h.data, order);
+      if (marks) p.marks = marks;
       return true;
     });
   }

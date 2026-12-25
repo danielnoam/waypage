@@ -5127,6 +5127,293 @@ c("bk1", { at: 0.01 })]);
       await ctx.close();
     });
 
+    // ---- A note's PDF pages have their words (2026-12) ----
+    // A note made from a PDF of `pages` (HTML each), open in the reader with
+    // Draw off; `box(n, words)` is where the words were on page n when the PDF
+    // was made, in fractions of the page: what a highlight has to cover.
+    const wordNote = async (pages, { touch = false, dir = "ltr", width = 390 } = {}) => {
+      const maker = await browser.newPage({ viewport: { width: 794, height: 1123 } });
+      await maker.setContent('<html dir="' + dir + '"><style>@page{size:A4;margin:0} body{margin:0} div{box-sizing:border-box;width:794px;height:1122px;padding:60px;font:24px/1.5 serif;overflow:hidden;break-after:page}</style>' + pages.map((h) => "<div>" + h + "</div>").join("") + "</html>");
+      const box = (n, words) => maker.evaluate(([n, words]) => {
+        const d = document.querySelectorAll("div")[n - 1], o = d.getBoundingClientRect(), w = document.createTreeWalker(d, 4);
+        for (let t = w.nextNode(); t; t = w.nextNode()) {
+          const i = t.data.indexOf(words);
+          if (i < 0) continue;
+          const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + words.length);
+          const b = r.getBoundingClientRect();
+          return { x: (b.left - o.left) / 794, r: (b.right - o.left) / 794, y: (b.top - o.top) / 1123, b: (b.bottom - o.top) / 1123 };
+        }
+      }, [n, words]);
+      const bytes = [...await maker.pdf({ format: "A4", printBackground: true })];
+      const ctx = await browser.newContext({ viewport: { width, height: 844 }, ...(touch ? { isMobile: true, hasTouch: true } : {}), serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => { if (!/sandboxed and lacks the 'allow-same-origin'/.test(String(e))) q.errors.push(String(e)); });
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.evaluate(async (b) => {
+        const meta = await C.notes.fromPdf({ title: "Harbour" }, new File([new Uint8Array(b)], "harbour.pdf", { type: "application/pdf" }));
+        state.pages.unshift(meta);
+        await C.store.writeIndex(state.pages);
+        openPage(meta.id);
+      }, bytes);
+      await until(q, () => !!state.open && !!C.reader.frameDoc && !!C.reader.frameDoc.querySelector(".co-tl[data-page='1'] span"), null, 20000);
+      await q.waitForTimeout(500);
+      await q.evaluate(() => inkSet(false));
+      return { q, box, done: async () => { assert.deepStrictEqual(q.errors, [], q.errors.join(" | ")); await maker.close(); await ctx.close(); } };
+    };
+    const selectWords = (q, n, words) => q.evaluate(([n, words]) => {
+      const d = C.reader.frameDoc, walk = d.createTreeWalker(d.querySelector(".co-tl[data-page='" + n + "']"), 4), nodes = [];
+      let text = "";
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) { nodes.push([t, text.length]); text += t.data; }
+      const at = text.indexOf(words);
+      if (at < 0) throw new Error("not on the page: " + text);
+      const point = (off) => { for (const [t, k] of nodes) if (off <= k + t.length) return [t, off - k]; };
+      const r = d.createRange(); r.setStart(...point(at)); r.setEnd(...point(at + words.length));
+      const sel = d.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    }, [n, words]);
+    const markWords = async (q, n, words) => {
+      const had = await q.evaluate(() => (state.open.marks || []).length);
+      await selectWords(q, n, words);
+      await q.locator(".read-here .sel-mark:not([hidden])").click();
+      await until(q, (k) => (state.open.marks || []).length === k + 1, had);
+      // The bar stays away for a moment after a highlight.
+      await q.waitForTimeout(800);
+    };
+    const marksNow = (q) => q.evaluate(() => (state.open.marks || []).map((m) => m.page + (m.endPage > m.page ? "-" + m.endPage : "") + ":" + m.text));
+    const pageSpot = (q, n, x, y) => q.evaluate(([n, x, y]) => { const r = C.reader.frameDoc.querySelector("img[data-page='" + n + "']").getBoundingClientRect(), f = document.getElementById("readerFrame").getBoundingClientRect(); return [f.left + r.left + r.width * x, f.top + r.top + r.height * y]; }, [n, x, y]);
+    const strokes = (q) => q.evaluate(() => C.ink.strokes(1).length);
+    const chosen = (q) => q.evaluate(() => String(C.reader.frameDoc.getSelection()));
+    const HARBOUR = "<p>We watched the marmalade harbour lights come on, a slow and quiet evening by the jetty.</p>";
+
+    await test("a note's PDF page has its words with Draw off: selected, highlighted right over them, listed and gone to, in Hebrew too (2026-12)", async () => {
+      for (const [dir, page1, words] of [["ltr", HARBOUR, "marmalade harbour lights"], ["rtl", "<p>ראינו את אורות הנמל נדלקים לאט, ערב שקט על המזח ליד הסירות.</p>", "אורות הנמל נדלקים"]]) {
+        const { q, box, done } = await wordNote([page1, "<p>Second page.</p>"], { dir });
+        await selectWords(q, 1, words);
+        await q.locator(".read-here:not([hidden])").waitFor();
+        assert.deepStrictEqual(await q.evaluate(() => ["mark", "copy", "share", "search"].map((k) => document.querySelector(".read-here .sel-" + k).hidden)), [false, false, false, false]);
+        await q.locator(".read-here .sel-mark").click();
+        await until(q, () => !!C.reader.frameDoc.querySelector(".co-pm"));
+        assert.deepStrictEqual(await marksNow(q), ["1:" + words]);
+        const want = await box(1, words), [, x, y, w, h] = await q.evaluate(() => state.open.marks[0].rects[0]);
+        assert.ok(Math.abs(x - want.x) < 0.006 && Math.abs(x + w - want.r) < 0.006, dir + " across: " + JSON.stringify([x, x + w, want]));
+        // The letters' own box: 24 px type, its line 1.5 as tall.
+        assert.ok(y > want.y - 0.004 && y + h > want.b - 0.004 && y + h < want.b + 0.006, dir + " down: " + JSON.stringify([y, y + h, want]));
+        await q.evaluate(() => document.getElementById("readerMarks").click());
+        await q.locator("#readingSheet .mark-quote", { hasText: words }).waitFor();
+        await q.evaluate(() => C.reader.frameDoc.defaultView.scrollTo(0, 9999));
+        await q.locator("#readingSheet .mark-row").click();
+        await until(q, () => { const m = C.reader.frameDoc.querySelector(".co-pm"); if (!m) return false; const r = m.getBoundingClientRect(); return r.top >= 0 && r.bottom < 800; });
+        await done();
+      }
+    });
+
+    await test("Draw on over a note's words: a mouse, a finger and a pen draw and select nothing; Draw off gives the words back (2026-12)", async () => {
+      const { q, done } = await wordNote([HARBOUR.repeat(6), "<p>Second page.</p>"], { touch: true });
+      const cdp = await q.context().newCDPSession(q);
+      await markWords(q, 1, "harbour lights");
+      // Words still chosen as Draw comes on: the bar goes, and a stroke isn't a selection.
+      await selectWords(q, 1, "marmalade");
+      await q.locator(".read-here:not([hidden])").waitFor();
+      await q.evaluate(() => { inkSet(true); C.ink.setting({ finger: true, tool: "pen" }); });
+      assert.ok(await q.evaluate(() => document.querySelector(".read-here").hidden), "no selection bar over Draw's");
+      await q.evaluate(() => C.reader.clearSelection());
+      const from = await pageSpot(q, 1, 0.15, 0.1), to = await pageSpot(q, 1, 0.8, 0.12);
+      const at = (i) => [from[0] + (to[0] - from[0]) * i / 12, from[1] + (to[1] - from[1]) * i / 12];
+      await q.mouse.move(...from); await q.mouse.down();
+      for (let i = 1; i <= 12; i++) await q.mouse.move(...at(i));
+      await q.mouse.up();
+      await until(q, () => C.ink.strokes(1).length === 1);
+      const touch = async (hold) => {
+        const p = (i) => [{ x: at(i)[0], y: at(i)[1] }];
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p(0) });
+        if (hold) await q.waitForTimeout(900);
+        for (let i = 1; i <= 12; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: p(i) });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await q.waitForTimeout(150);
+      };
+      await touch(false);
+      assert.strictEqual(await strokes(q), 2, "a finger draws with Finger on");
+      const pen = async () => {
+        const send = (type, i, buttons) => cdp.send("Input.dispatchMouseEvent", { type, x: at(i)[0], y: at(i)[1], button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: 1, pointerType: "pen", force: 0.5 });
+        await send("mouseMoved", 0, 0); await send("mousePressed", 0, 1);
+        for (let i = 1; i <= 12; i++) await send("mouseMoved", i, 1);
+        await send("mouseReleased", 12, 0);
+        await q.waitForTimeout(150);
+      };
+      await pen();
+      assert.strictEqual(await strokes(q), 3, "a pen draws");
+      // Pen only: a finger, held or not, neither draws nor chooses words.
+      await q.evaluate(() => C.ink.setting({ finger: false }));
+      await touch(true);
+      assert.strictEqual(await strokes(q), 3, "a finger doesn't draw with Finger off");
+      await q.evaluate(() => C.reader.frameDoc.defaultView.scrollTo(0, 0));
+      await pen();
+      assert.strictEqual(await strokes(q), 4, "the pen does");
+      assert.strictEqual(await chosen(q), "", "nothing was selected");
+      assert.deepStrictEqual(await marksNow(q), ["1:harbour lights"], "the highlight is as it was");
+      // Draw off: a finger held on a word chooses it, and no stroke comes of it.
+      await q.evaluate(() => inkSet(false));
+      const word = await q.evaluate(() => { const s = [...C.reader.frameDoc.querySelectorAll(".co-tl[data-page='1'] span")].find((x) => x.textContent.includes("marmalade")), i = s.textContent.indexOf("marmalade"), g = C.reader.frameDoc.createRange(); g.setStart(s.firstChild, i); g.setEnd(s.firstChild, i + 9); const r = g.getBoundingClientRect(), f = document.getElementById("readerFrame").getBoundingClientRect(); return { x: f.left + r.left + r.width * 0.4, y: f.top + r.top + r.height / 2 }; });
+      // Headless Chromium has no hold-to-select for a finger, on any page, so
+      // that is for a phone to show: here the touch reaches the words with
+      // nothing stopping it, and a double click chooses one.
+      await q.evaluate(() => { window.stopped = []; for (const k of ["touchstart", "touchend", "contextmenu"]) C.reader.frameDoc.defaultView.addEventListener(k, (e) => stopped.push(k + " " + !!e.target.closest(".co-tl") + " " + e.defaultPrevented)); });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [word] });
+      await q.waitForTimeout(700);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      assert.deepStrictEqual((await q.evaluate(() => stopped)).filter((x) => /^touch/.test(x)), ["touchstart true false", "touchend true false"]);
+      assert.ok(!(await q.evaluate(() => stopped)).some((x) => /contextmenu.* true$/.test(x)), "the hold isn't stopped");
+      await q.mouse.dblclick(word.x, word.y);
+      await until(q, () => /^\w+\s*$/.test(String(C.reader.frameDoc.getSelection())));
+      await q.locator(".read-here:not([hidden])").waitFor();
+      assert.strictEqual(await strokes(q), 4, "selecting draws nothing");
+      await done();
+    });
+
+    await test("a comment bubble over a note's words is still held and moved, with no words selected (2026-12)", async () => {
+      const { q, done } = await wordNote([HARBOUR.repeat(8)], { touch: true });
+      const cdp = await q.context().newCDPSession(q);
+      await q.evaluate(() => { inkSet(true); C.ink.addNote(); });
+      await until(q, () => C.ink.strokes(1).some((s) => s.t === "n"));
+      await q.evaluate(() => { inkSet(false); C.reader.frameDoc.defaultView.scrollTo(0, 0); });
+      await q.waitForTimeout(300);
+      const was = await q.evaluate(() => { const s = C.ink.strokes(1).find((x) => x.t === "n"); return [s.x, s.y]; });
+      const b = await q.evaluate(() => { const r = C.reader.frameDoc.querySelector(".co-ink .note").getBoundingClientRect(), f = document.getElementById("readerFrame").getBoundingClientRect(); return { x: f.left + r.left + r.width / 2, y: f.top + r.top + r.height / 2 }; });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [b] });
+      await q.waitForTimeout(700);
+      for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: b.x - i * 8, y: b.y - i * 8 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await q.waitForTimeout(300);
+      const now = await q.evaluate(() => { const s = C.ink.strokes(1).find((x) => x.t === "n"); return [s.x, s.y]; });
+      assert.ok(now[0] < was[0] - 0.05 && now[1] < was[1] - 0.05, "it moved: " + was + " -> " + now);
+      assert.strictEqual(await chosen(q), "");
+      await done();
+    });
+
+    await test("Page view takes a note's highlights along: moved, pasted, made paper, deleted and undone, and one over two pages (2026-12)", async () => {
+      const { q, done } = await wordNote(["<p>Alpha words here.</p>", "<p>Bravo words here.</p>", "<p>Charlie words here.</p>"]);
+      await markWords(q, 1, "Alpha words");
+      await q.evaluate(() => C.reader.toPrinted(2));
+      await until(q, () => !!C.reader.frameDoc.querySelector(".co-tl[data-page='2'] span"));
+      await markWords(q, 2, "Bravo");
+      await q.evaluate(() => openPageView());
+      // A press held on the sheet, and the click that ends it.
+      const select = (n) => q.evaluate((n) => { const b = document.querySelector('.pv-sheet[data-n="' + n + '"]'); for (const k of ["contextmenu", "click"]) b.dispatchEvent(new MouseEvent(k, { bubbles: true, cancelable: true })); }, n);
+      const tool = (name) => q.click('.pv-tool:has-text("' + name + '")');
+      const are = async (list, why) => { await until(q, (l) => JSON.stringify((state.open.marks || []).map((m) => m.page + ":" + m.text)) === l, JSON.stringify(list)).catch(() => {}); assert.deepStrictEqual(await marksNow(q), list, why); };
+      const idle = () => q.waitForTimeout(500);
+      await select(1); await tool("Move");
+      await q.click(".pv-item:nth-child(3) .pv-spot");
+      await are(["1:Bravo", "3:Alpha words"], "moved"); await idle();
+      // The words went too: the first sheet's layer is the page now there.
+      await until(q, () => /Bravo/.test((C.reader.frameDoc.querySelector(".co-tl[data-page='1']") || {}).textContent || ""));
+      await q.click(".pv-undo");
+      await are(["1:Alpha words", "2:Bravo"], "move undone"); await idle();
+      await select(2); await tool("Delete");
+      await are(["1:Alpha words"], "deleted"); await idle();
+      await q.click(".pv-undo");
+      await are(["1:Alpha words", "2:Bravo"], "delete undone"); await idle();
+      await select(1); await tool("Copy");
+      if (!await q.locator('.pv-tool:has-text("Paste")').count()) await select(1);
+      await tool("Paste");
+      await are(["1:Alpha words", "2:Alpha words", "3:Bravo"], "pasted"); await idle();
+      assert.strictEqual(await q.evaluate(() => new Set(state.open.marks.map((m) => m.id)).size), 3, "an id each");
+      await q.click(".pv-undo");
+      await are(["1:Alpha words", "2:Bravo"], "paste undone"); await idle();
+      await select(1); await tool("Background");
+      await q.click('.pv-bar .pv-choice:nth-child(2)');
+      await are(["2:Bravo"], "made paper"); await idle();
+      await q.click(".pv-undo");
+      await are(["1:Alpha words", "2:Bravo"], "paper undone"); await idle();
+      // One highlight over two pages, which are then parted.
+      await q.evaluate(async () => {
+        const a = await C.files.pagePlain(1), b = await C.files.pagePlain(2);
+        state.open.marks = [{ id: "both1", page: 1, start: a.indexOf("words"), endPage: 2, end: b.indexOf("Bravo") + 5, rects: [], text: "words here. Bravo", note: "mine", at: 1 }];
+      });
+      await select(1); await tool("Move");
+      await q.click(".pv-item:nth-child(3) .pv-spot");
+      await are(["1:Bravo", "3:words here."], "parted");
+      assert.deepStrictEqual(await q.evaluate(() => state.open.marks.filter((m) => m.note).map((m) => m.text)), ["words here."], "its note is on one");
+      const kept = await q.evaluate(async () => (await C.store.readIndex()).find((p) => p.id === state.open.id).marks.length);
+      assert.strictEqual(kept, 2, "and kept");
+      await done();
+    });
+
+    await test("a note's highlight left behind by an older version's Page view is found again by its words, or not painted (2026-12)", async () => {
+      const { q, done } = await wordNote(["<p>Alpha words here.</p>", "<p>Bravo words here.</p>", "<p>Charlie words here.</p>"]);
+      await markWords(q, 1, "Alpha words");
+      // What an older version does: the sheets move, the highlights don't.
+      const id = await q.evaluate(async () => {
+        const p = state.open;
+        p.marks.push({ id: "gone1", page: 2, start: 0, endPage: 2, end: 9, rects: [[2, 0.1, 0.1, 0.2, 0.02]], text: "Not in it", at: 1 });
+        await C.store.writeIndex(state.pages);
+        await C.store.writeNote(p.id, { v: 1, sheets: [{ bg: "pdf", n: 2 }, { bg: "pdf", n: 3 }, { bg: "pdf", n: 1 }] });
+        await back();
+        return p.id;
+      });
+      await until(q, () => !state.open);
+      await q.evaluate((id) => openPage(id), id);
+      await until(q, () => !!state.open && (state.open.marks || []).some((m) => m.page === 3 && m.text === "Alpha words"), null, 15000);
+      assert.deepStrictEqual((await marksNow(q)).sort(), ["2:Not in it", "3:Alpha words"], "the lost one is kept");
+      assert.strictEqual(await q.evaluate(() => C.reader.frameDoc.querySelectorAll('.co-pm[data-mark="gone1"]').length), 0, "but not painted on words that aren't its own");
+      await done();
+    });
+
+    await test("Find in this note goes over every page, and the library's search finds a note by its words (2026-12)", async () => {
+      const { q, done } = await wordNote(["<p>The Marmalade pot.</p>", "<p>x</p>", "<p>x</p>", "<p>x</p>", "<p>x</p>", "<p>x</p>", "<p>x</p>", "<p>x</p>", "<p>More marmalade at last.</p>"]);
+      await q.click("#readerMore");
+      await q.locator(".row", { hasText: "Find in this note" }).click();
+      await q.locator("#findBar:not([hidden])").waitFor();
+      await q.fill("#findInput", "marmalade");
+      await until(q, () => document.getElementById("findCount").textContent === "1 of 2");
+      const seen = () => q.evaluate(() => { const b = C.reader.frameDoc.querySelector(".co-fp.co-here"); if (!b) return null; const r = b.getBoundingClientRect(); return [Number(b.closest(".co-tl").dataset.page), r.top > 0 && r.bottom < 844, r.width > 5]; });
+      assert.deepStrictEqual(await seen(), [1, true, true]);
+      await q.click("#findNext");
+      await until(q, () => { const b = C.reader.frameDoc.querySelector(".co-fp.co-here"); return !!b && b.closest(".co-tl").dataset.page === "9"; });
+      assert.deepStrictEqual(await seen(), [9, true, true], "the last page, drawn only now");
+      await q.fill("#findInput", "zebra");
+      await until(q, () => document.getElementById("findCount").textContent === "None");
+      assert.strictEqual(await q.evaluate(() => C.reader.frameDoc.querySelectorAll(".co-fp").length), 0);
+      await q.click("#findDone");
+      await until(q, () => !!state.open.worded, null, 15000);
+      await q.evaluate(() => back());
+      await until(q, () => !state.open);
+      await q.fill("#librarySearch", "marmalade last");
+      await until(q, () => [...document.querySelectorAll("#library .page-card")].some((c) => /Harbour/.test(c.textContent) && /marmalade/i.test(c.textContent)));
+      await q.fill("#librarySearch", "zebra");
+      await until(q, () => !document.querySelector("#library .page-card"));
+      await done();
+    });
+
+    await test("Save as PDF keeps the words of a note's PDF pages, and a note made from a book has the book's words (2026-12)", async () => {
+      const { q, done } = await wordNote([HARBOUR, "<p dir='rtl'>הרכבת יוצאת ב-10 בערב מרציף 24.</p>", "<p>Third.</p>"]);
+      const read = await q.evaluate(async () => {
+        const words = async (blob) => { const d = await C.pdf.open(blob), out = []; for (let n = 1; n <= d.count; n++) out.push(await d.text(n)); d.close(); return out; };
+        const src = []; for (let n = 1; n <= 3; n++) src.push(await C.files.heldPdf().text(n));
+        const { blob } = await C.notes.toPdf(state.open, C.files.heldPdf(), C.ink.strokes);
+        const part = await C.notes.toPdf(state.open, C.files.heldPdf(), C.ink.strokes, null, null, [1]);
+        const root = document.createElement("div");
+        root.innerHTML = "<h1>The book</h1><p>Chapter words to keep.</p><p>הרכבת יוצאת ב-10 בערב.</p>";
+        const book = await C.notes.layout(root, false, async () => null, null, "The book");
+        await C.files.closeHeld();
+        return { src, all: await words(blob), part: await words(part.blob), book: await words(book) };
+      });
+      const said = (items) => items.map((i) => i.s).join("").replace(/\s+/g, " ").trim();
+      const flat = (items) => said(items).replace(/\s/g, "");
+      assert.ok(said(read.src[0]).includes("marmalade harbour lights"));
+      assert.strictEqual(flat(read.all[0]), flat(read.src[0]));
+      assert.ok(/10/.test(flat(read.src[1])) && /24/.test(flat(read.src[1])), flat(read.src[1]));
+      assert.ok(/ב-10בערבמרציף24/.test(flat(read.all[1])), "Hebrew with numbers in it: " + flat(read.all[1]));
+      const a = read.src[0][0], b = read.all[0][0];
+      assert.ok(Math.abs(a.x - b.x) < 0.003 && Math.abs(a.y + a.h - b.y - b.h) < 0.003 && Math.abs(a.w - b.w) < 0.01, "where it was: " + JSON.stringify([a, b]));
+      assert.strictEqual(read.part.length, 1);
+      assert.ok(said(read.part[0]).includes("harbour"));
+      assert.ok(/The book/.test(said(read.book[0])) && /Chapter words to keep\./.test(said(read.book[0])), said(read.book[0]));
+      assert.ok(/ב-10בערב/.test(flat(read.book[0])), flat(read.book[0]));
+      await done();
+    });
+
     await test("a linked PDF is made into a note to draw on with a pen, kept, undone, and saved as a PDF (1.56.0, 2.0.0)", async () => {
       const maker = await browser.newPage();
       let html = "<style>@page{size:A4;margin:0} div{padding:60px;font:24px sans-serif;page-break-after:always}</style>";

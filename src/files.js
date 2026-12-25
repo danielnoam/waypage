@@ -927,15 +927,15 @@
   }
 
   // A note's page, ready to write on (2.0.0): one slot per sheet, drawn as
-  // a PDF's printed pages are, from the note's own handle (notes.js). It
-  // has no words, so nothing is laid over a sheet but what is drawn.
+  // a PDF's printed pages are, from the note's own handle (notes.js). A
+  // sheet that is a PDF's page has that page's words over it (2026-12).
   async function openNoteItem(meta) {
     closeHeld();
     const { data, handle } = await C.notes.open(meta);
     const doc = new DOMParser().parseFromString(await S().readPage(meta.id), "text/html");
     for (const x of doc.querySelectorAll(".co-head, .co-licence")) x.remove();
     const html = await fillPdf(doc, [], handle, meta, doc.querySelector(".co-body"));
-    if (held) { held.words = false; held.note = { id: meta.id, data, handle }; }
+    if (held) { held.words = true; held.note = { id: meta.id, data, handle }; }
     return html;
   }
   // The sheet after the last, once a stroke lands on the last (2.0.0).
@@ -951,7 +951,9 @@
     img.setAttribute("height", H);
     img.setAttribute("src", blank(W, H));
     img.setAttribute("data-page", n);
-    body.append(img);
+    // After the last sheet, not after the layers of words and drawings that follow the sheets.
+    const last = [...body.querySelectorAll(":scope > img")].pop();
+    if (last) last.after(img); else body.append(img);
     C.notes.keep(h.note.id, h.note.data).catch(() => {});
     // In Pages the new sheet is laid out like the others, a screen of its own.
     C.reader.repage();
@@ -972,8 +974,10 @@
     for (const u of (h.thumbs || new Map()).values()) u.then((x) => x && URL.revokeObjectURL(x));
     h.thumbs = new Map();
     const sizes = h.note.handle.sizes;
-    // The drawings' layers went with the slots.
+    // The drawings' and the words' layers went with the slots.
     C.ink.relayer();
+    C.reader.dropText();
+    h.texts = new Map(); h.plain = new Map(); h.asking = new Set();
     body.replaceChildren(...sizes.map((size, i) => {
       const img = doc.createElement("img");
       img.setAttribute("alt", "Page " + (i + 1));
@@ -1080,7 +1084,7 @@
       throw new FileError(t("Waypage can't read {name} any more.", { name: meta.file.name }));
     }
     // `words`: its pages get a layer of their words, to select (1.56.0).
-    const h = held = { pdf, urls: new Map(), busy: false, frame: null, words: !!into, texts: new Map(), asking: new Set(), token: "h" + (++heldSeq) };
+    const h = held = { pdf, urls: new Map(), busy: false, frame: null, words: !!into, texts: new Map(), plain: new Map(), asking: new Set(), token: "h" + (++heldSeq) };
     // A PDF from before 1.2.1 has no card picture: its first page, once
     // the reader is up (1.2.4), so the open isn't held for it.
     if (!meta.thumb) {
@@ -1147,11 +1151,37 @@
   }
   function wordsOn(h, n) {
     if (!h.words || C.reader.hasText(n) || h.asking.has(n)) return;
-    h.asking.add(n);
+    const asking = h.asking;
+    asking.add(n);
     pageWords(h, n).then((items) => {
-      h.asking.delete(n);
-      if (held === h && h.urls.has(String(n))) C.reader.textLayer(n, items);
+      asking.delete(n);
+      // A note's sheets moved while these came: they may be another sheet's.
+      if (held === h && h.asking === asking && h.urls.has(String(n))) C.reader.textLayer(n, items);
     });
+  }
+  // A page's words as its layer holds them (reader.js pageText), the text a
+  // highlight's or a match's place counts in. Kept while the PDF is open.
+  async function plainOf(h, n) {
+    const plain = h.plain;
+    if (!plain.has(n)) {
+      const items = await (h.texts.get(n) || h.pdf.text(n).catch(() => []));
+      plain.set(n, C.reader.pageText(items, h.pdf.sizes[n - 1]));
+    }
+    return plain.get(n);
+  }
+  const hasWords = () => !!(held && held.words);
+  const pagePlain = async (n) => (hasWords() && n >= 1 && n <= (held.pdf.count || held.pdf.pages) ? plainOf(held, n) : "");
+  // Every page's words, [[page, words]]; null when the PDF was closed or a
+  // note's sheets changed while they were read.
+  async function allPlain() {
+    const h = held, plain = h && h.plain, out = [];
+    if (!hasWords()) return null;
+    for (let n = 1; n <= (h.pdf.count || h.pdf.pages); n++) {
+      const s = await plainOf(h, n);
+      if (held !== h || h.plain !== plain) return null;
+      if (s.trim()) out.push([n, s]);
+    }
+    return out;
   }
   // The page a highlight made in Show as text is on, by its words; 0
   // when no page has them.
@@ -1786,5 +1816,5 @@
     return native ? { uri: await file.uri(), name } : { blob: new Blob(parts, { type: CBZ_MIME }), name };
   }
 
-  C.files = { bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
+  C.files = { hasWords, pagePlain, allPlain, bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
 })();
