@@ -2,6 +2,37 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.79.0] - 2026-12-25
+
+### Added
+- While Narrate plays, double tap a sentence to read on from its start.
+- Narrate can mark the sentence being read instead of its paragraph: pick Mark › Sentence in Narrate's settings. The page follows the sentence down a long paragraph, and a double tap reads from the sentence as it's marked. The phone's voices say only which few sentences they're on, so the sentence is worked out from the time, at a pace each voice learns as it reads; it can be a moment early or late.
+- Search on the selection bar looks the selected words up on Google, in the browser.
+- Test builds: tap a build to see its version and what to test, with a box to tick for each result. The list shows each APK's size.
+- Android: an app download can be cancelled, in Test builds and in Downloads, and a notification says when it's ready to install, even if Android closed the app.
+
+### Changed
+- While Narrate is paused, a double tap on a sentence moves the reading there and it stays paused; Play reads on from that sentence. A single tap on the text now waits a moment while paused too, as it does while playing.
+- The selection bar is one panel, each button an icon over its word, and it scrolls sideways when there are more than fit. It now has Copy and Share, and in the reader the phone's own Copy and Share menu no longer shows above it.
+- Test builds are built again after each minor or major release, so they still install once you've updated. A pull request from before this needs main merged into it once.
+
+### Fixed
+- Tapping a second test build while one downloads says so, instead of marking it paused while the first went on unseen.
+- Android: pausing an app download works at once even when nothing is coming in.
+- A chapter number typed in a collection's Custom order just as the list was drawn again (a cover landing, a sync) kept the old order underneath, so an older copy of the app showed the chapters in the wrong order.
+- Hold at the end of a comic: a hold begun just before you open another volume no longer skips on to the one after it, and scrolling on while the next volume loads no longer causes an error.
+- Start and Continue in a collection keep round corners when the Narrate button beside them is hidden, while selecting or narrating.
+- Find chapters and Website sync read the whole chapter list on more sites, such as NovelNice: lists whose pages are plain links, numbers or a drop-down, story pages that show only their newest chapters, and lists of up to 200 pages (was 40).
+- A chapter list's page that doesn't load is tried again, and Waypage says when some of the list couldn't be read.
+- A chapter list's Next and Order links are no longer saved as chapters, and a last page with one or two chapters is no longer missed.
+- A collection made from a chapter list is named after the story, not the site, when the site gives the page its own name (NovelNice).
+- The last choices in a long drop-down, like New series… in Save with options, no longer sit under Android's navigation buttons where they couldn't be tapped. The menus of clips and collections stay clear of them too.
+- Narrate's light no longer cuts off the bottoms of letters (g, p, y) in the line above when the line spacing is tight.
+- The reader's bar shows a clip's new name as soon as it changes elsewhere (a sync from another device, Sync history, Edit clips, or Rename in the library beside the reader), instead of only after leaving the clip. A name you're typing in the bar is never replaced.
+- A story added from a collection's + with Find chapters is saved as a series inside that collection, not as loose chapters in it. The collection itself can still be picked.
+- Select in a collection or a series shows what you tap again: the ticks and the count had stopped appearing.
+- Selecting in a collection: the ticks no longer sit on top of the titles, seen most in Hebrew.
+
 ## [1.78.1] - 2026-12-17
 
 ### Fixed
