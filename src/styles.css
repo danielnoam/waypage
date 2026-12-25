@@ -1400,8 +1400,12 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
 .reader-settings .rc-part[hidden] { display: flex; visibility: hidden; }
 /* The Aa sheet's tabs (2026-12-15): icons, the open one wider with its
    name. The others' names are there for screen readers only. */
-.sheet-tabs .seg-item { flex: 0 1 auto; }
-.sheet-tabs .seg-item:has(input:checked) { flex: 1 1 auto; }
+/* Where they don't fit (a narrow phone, big text, six tabs), the row
+   scrolls sideways rather than running out of its box. */
+.sheet-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.sheet-tabs::-webkit-scrollbar { display: none; }
+.sheet-tabs .seg-item { flex: 0 0 auto; }
+.sheet-tabs .seg-item:has(input:checked) { flex: 1 0 auto; }
 .sheet-tabs .seg-face { min-height: 44px; padding: 0 var(--s-3); gap: 6px; white-space: nowrap; }
 .sheet-tabs .svg-icon { display: flex; flex: none; }
 .sheet-tabs .seg-item:not(:has(input:checked)):not(.seg-leaving) .tab-name {

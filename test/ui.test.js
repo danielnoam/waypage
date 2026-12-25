@@ -6197,6 +6197,13 @@ c("bk1", { at: 0.01 })]);
       assert.ok(await q.locator("#readerAloud").isVisible());
       // Icons, with only the open tab's name in view.
       assert.deepStrictEqual(await q.locator(".sheet-tabs .tab-name").evaluateAll((n) => n.filter((x) => x.getBoundingClientRect().width > 2).length), 1);
+      // Too narrow for them all (big text, a small phone): the row scrolls
+      // inside its box, and the picked tab is brought into view.
+      await q.setViewportSize({ width: 260, height: 700 });
+      const row = await q.locator(".sheet-tabs").evaluate((s) => ({ over: s.scrollWidth > s.clientWidth, out: s.getBoundingClientRect().right > document.documentElement.clientWidth + 1 }));
+      assert.ok(row.over && !row.out, JSON.stringify(row));
+      await q.locator(".sheet-tabs .seg-item").last().click();
+      await until(q, () => { const s = document.querySelector(".sheet-tabs"); const a = s.getBoundingClientRect(), b = s.querySelector("input:checked").parentElement.getBoundingClientRect(); return s.scrollLeft > 0 && b.right <= a.right + 1; });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
