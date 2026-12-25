@@ -3454,7 +3454,19 @@ function syncThemeInputs() {
 function sheetTabs(parts, names, tab, show, audio) {
   const icons = { filter: "hide", layout: "layout", text: "text", aloud: audio ? "listen" : "narrate", scroll: "scroll", draw: "draw" };
   const face = (v) => { const f = document.createDocumentFragment(); f.append(svgIcon(icons[v], 22), el("span", { class: "tab-name" }, names[v])); return f; };
-  return seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: face(x.dataset.part) })), tab, show, "sheet-tabs");
+  // When the row scrolls, the open tab is brought into view: on opening,
+  // and on a pick once its tab has finished growing.
+  const reveal = (smooth) => {
+    const on = bar.querySelector("input:checked");
+    const item = on && on.parentElement;
+    if (item && bar.scrollWidth > bar.clientWidth) item.scrollIntoView({ block: "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto" });
+  };
+  const bar = seg("sheet-tab", t("Settings"), parts.map((x) => ({ value: x.dataset.part, label: face(x.dataset.part) })), tab, (v) => {
+    show(v);
+    requestAnimationFrame(() => Promise.all(bar.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => reveal(!M.reduced()), () => {}));
+  }, "sheet-tabs");
+  requestAnimationFrame(() => reveal(false));
+  return bar;
 }
 
 // The reader's settings (0.34.0): Layout, Text and Read aloud, one at a
