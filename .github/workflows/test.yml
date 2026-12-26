@@ -14,14 +14,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # pages.yml runs it before a deploy.
+  # pages.yml runs it before a deploy, android.yml before main's APK.
   workflow_call:
 
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run. main's never cancel:
+# called from android.yml, that would stop a release being built.
 concurrency:
-  group: tests-${{ github.workflow }}-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

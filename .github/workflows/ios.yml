@@ -21,8 +21,10 @@ permissions:
   contents: write
   pull-requests: read
 
+# As android.yml: a merge never cancels main's build, which may be a
+# release's IPA.
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
