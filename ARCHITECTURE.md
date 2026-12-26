@@ -1408,8 +1408,8 @@ adds a line here.
   site sign-ins. So a new phone starts with the library and no lock, and
   sync and servers are signed in to again. The library itself, feeds and
   newsletter addresses included, does go to Google, encrypted with the
-  phone's screen lock when it has one. A phone-to-phone move (Android 12
-  on) isn't Google's backup and still carries everything.
+  phone's screen lock when it has one. Android's phone-to-phone move carries
+  the same and no more.
 - Google keeps 25 MB per app. A library over that isn't backed up at all,
   and Android doesn't say so: GitHub sync or a Drive backup is the one to
   count on. A library kept in Documents or a picked folder isn't in it

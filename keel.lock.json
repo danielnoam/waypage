@@ -25,7 +25,7 @@
     "tools/rebuild-test-builds.js": "371639ea8311cc840420d4f8ba22a16185ff3baf3077af1276fa6d55c01fa7f6",
     "tools/app-config.js": "491599758201257f8632ed761d3fc5d559cdae3ac8d2e822fb0a9cffcb9df026",
     "tools/build-www.js": "a478044be24c69c5042d396c432410f27bdb5ad435cc94796034363441c7d0c8",
-    "tools/android-manifest.js": "de037ccadfaf75607a6926787f4d5cf01b6786c7cadfa0b9660373deb4e37bf3",
+    "tools/android-manifest.js": "58b85d613701753b8533336ab1fcf0eaa5ae1dd230f2c0add2b97fe1d5189f11",
     "tools/android-version.js": "70f2cb0950e023cb33301f39012f5c9aaa96ad0695a01e0150751bc8a41c5ce1",
     "tools/ios-project.js": "68c65faae8fe3ffa86c51db48a8a25ba5862cb95e03f956b76bb1bc2c9e22e74",
     "tools/desktop-files.js": "f0c6283340758c90cc5100c3b59e08dbaea8f30c721d31b0fa4b88d801f77005",

@@ -15,8 +15,8 @@
 //     files, and keel-backup/, where src/keel/phonebackup.js writes a copy
 //     with no secrets in it. Rules that name something leave out all the
 //     rest, and Android holds a restore to them too.
-//   A move from phone to phone (Android 12 on) isn't Google's and isn't
-//   limited: there the app comes over whole.
+//   A move from phone to phone (Android 12 on) has a section of its own,
+//   and carries everything when that's left out, so it gets the same list.
 //
 // The rest is the app's own, from tools/app-build.js's android:
 //   entries  { inside: "manifest" | "application" | "activity", xml }
@@ -94,7 +94,7 @@ function backupRules(paths) {
   const head = '<?xml version="1.0" encoding="utf-8"?>\n';
   return {
     "keel_backup.xml": head + "<full-backup-content>\n" + list("    ") + "</full-backup-content>\n",
-    "keel_backup_rules.xml": head + "<data-extraction-rules>\n    <cloud-backup>\n" + list("        ") + "    </cloud-backup>\n</data-extraction-rules>\n",
+    "keel_backup_rules.xml": head + "<data-extraction-rules>\n" + ["cloud-backup", "device-transfer"].map((t) => `    <${t}>\n${list("        ")}    </${t}>\n`).join("") + "</data-extraction-rules>\n",
   };
 }
 
