@@ -136,6 +136,8 @@ assets/             icon and splash sources for the apps
 icons/, icon.svg    app icons
 worker/             the web copy's fetch proxy, a Cloudflare Worker (worker.js, wrangler.toml, README.md has the setup)
 native/share/       the Capacitor plugin package (Android Java, iOS Swift): share target, Files, Speech, Downloads, Feeds, Widgets, SignIn, Translate, Drive, VolumeKeys, Pen, Brightness, AppLock, Kokoro (voices for Narrate, with the com/k2fsa/sherpa/onnx mirror of sherpa-onnx's JNI classes; on iOS KokoroVoice plays them for SpeechPlugin, and ios/Sherpa/bz2 is libbz2's module map for unpacking), Look (the theme's colour on the window and WebView at the next start), Audiobook (AudiobookService plays with the screen off, AVPlayer on iOS; Listen writes transcripts with sherpa-onnx's offline recognizer; Voicing speaks text into an audiobook, Voicing.swift on iOS), Car (Android Auto: CarService, Car's one shared media session), Dav (a WebDAV PROPFIND written over a socket, for Files' davList), PageRender, FileSave, Print, Connection, and the iOS share extension and widgets
+tools/app-build.js  what Waypage adds to its builds: Android manifest entries, iOS Info.plist keys and the changes to its two delegates
+tools/app-config.js  what the build tools ask about the app: keel.config.json's values and app-build.js (from keel)
 tools/build-www.js  copies sw.js's ASSETS into www/ for the apps, writes app-build.json
 tools/android-manifest.js, tools/android-version.js, tools/android-size.js, tools/ios-project.js, tools/ios-extensions.rb   patch the generated native projects
 tools/release.js    bumps the three version places and dates CHANGELOG.md's Unreleased entry
@@ -1048,11 +1050,14 @@ refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
 `src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
-`tools/release.js`, `tools/android-version.js`, `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
+`tools/release.js`, the build tools (`tools/app-config.js`, `build-www.js`, `android-manifest.js`, `android-version.js`, `ios-project.js`, `sign-apk.sh`, `test-build.sh`, and `tools/desktop-files.js`, unused here), `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
 `test/keel.test.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
 `keel.test.js` fails. Change them in keel, tag a release there, then run
 `node tools/keel-sync.js v<version>` in a PR here.
+What's Waypage's own in a build is in `keel.config.json` (the key's alias,
+an APK per CPU type, what the `test` label builds) and `tools/app-build.js`,
+which keel reads and never writes.
 
 The app's home is index.html's `keel-site` and `keel-repo` metas: where
 installed copies look for unreleased builds and the web address they
