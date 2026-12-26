@@ -5,13 +5,10 @@
 // on the phone) and plays it in Waypage's own player, read-along and all;
 // where you are goes back to the server. Its page in Settings ›
 // Extensions lists the servers. Shell file, loaded only once the
-// extension is on (src/extensions.js).
+// extension is on, after app-shelves.js, which has what it shares with
+// the other places of books.
 
 const ab = { key: "", places: new Map(), libs: null, lib: load("waypage.abs.lib", ""), sort: load("waypage.abs.sort", "added"), books: [], total: 0, page: 0, going: [], busy: false, error: "", found: null };
-let abPick = load("waypage.abs.pick", "");
-let abHead = null, abRun = 0;
-const absNow = () => C.abs.list().find((s) => s.id === abPick) || C.abs.list()[0] || null;
-
 function absWhy(e) {
   const m = (e && e.message) || "";
   if (m === "password") return t("The username or password isn't right.");
@@ -21,10 +18,19 @@ function absWhy(e) {
   if (m === "busy") return t("Too many tries. Wait a few minutes, then try again.");
   if (m === "forbidden") return t("Your Audiobookshelf user can't open that.");
   if (m === "gone") return t("Audiobookshelf doesn't have that book any more.");
+  if (m === "no library") return t("There are no audiobook libraries on this server.");
   if (m === "no audio") return t("That book has no sound to play.");
   return t("Couldn't reach your server. Check your connection and try again.");
 }
 const absLost = (e) => e instanceof C.abs.AbsError && e.message === "login";
+
+const abShelf = serverShelf({ id: "audiobookshelf", at: ab, why: absWhy, draw: absDraw,
+  api: C.abs, pick: "waypage.abs.pick", menu: "absServer",
+  label: t("Server"), add: t("Add a server"), yours: t("Your servers"),
+  says: (s) => [C.abs.host(s.url), s.user, s.signed ? t("Signed in") : t("Needs signing in")].filter(Boolean).join(" · "),
+  search: { label: t("Search Audiobookshelf"), hint: () => t("Search {label}", { label: abShelf.now().title }) },
+  typed: (words) => { if (!words) { ab.found = null; absDraw(); } },
+  asked: (words) => { const s = abShelf.now(); if (s && ab.lib) absSearch(s, words); } });
 
 // ---- Reading the server ----
 
@@ -34,149 +40,86 @@ async function absLibraries(s) {
   if (!ab.libs.some((l) => l.id === ab.lib)) ab.lib = (ab.libs[0] || {}).id || "";
   return ab.libs;
 }
-async function absLoad(s, more) {
-  const mine = ++abRun;
+function absLoad(s, more) {
   if (!more) Object.assign(ab, { books: [], total: 0, page: 0 });
-  ab.busy = true;
-  ab.error = "";
-  ab.lost = false;
-  absDraw();
-  try {
+  return abShelf.read(async () => {
     await absLibraries(s);
     if (!ab.lib) throw new C.abs.AbsError("no library");
     const [got, going, places] = await Promise.all([C.abs.books(s, ab.lib, { page: more ? ab.page + 1 : 0, sort: ab.sort }),
       more ? null : C.abs.going(s).catch(() => []), more ? ab.places : C.abs.places(s).catch(() => new Map())]);
-    if (abRun !== mine) return;
-    if (more) ab.page += 1;
-    ab.places = places;
-    const placed = (b) => ({ ...b, place: places.get(b.id) || b.place });
-    const seen = new Set(ab.books.map((b) => b.id));
-    ab.books.push(...got.books.filter((b) => !seen.has(b.id)).map(placed));
-    ab.total = got.total;
-    if (going) ab.going = going.filter((b) => (b.lib === ab.lib || !b.lib)).map(placed).filter((b) => !(b.place && (b.place.hide || b.place.done)));
-  } catch (e) {
-    if (abRun !== mine) return;
-    ab.error = e.message === "no library" ? t("There are no audiobook libraries on this server.") : absWhy(e);
-    ab.lost = absLost(e);
-  }
-  ab.busy = false;
-  absDraw();
+    return () => {
+      if (more) ab.page += 1;
+      ab.places = places;
+      const placed = (b) => ({ ...b, place: places.get(b.id) || b.place });
+      const seen = new Set(ab.books.map((b) => b.id));
+      ab.books.push(...got.books.filter((b) => !seen.has(b.id)).map(placed));
+      ab.total = got.total;
+      if (going) ab.going = going.filter((b) => (b.lib === ab.lib || !b.lib)).map(placed).filter((b) => !(b.place && (b.place.hide || b.place.done)));
+    };
+  });
 }
-async function absSearch(s, words) {
-  const f = ab.found = { words, books: [], busy: true, error: "" };
-  absDraw();
-  try { f.books = (await C.abs.search(s, ab.lib, words)).map((b) => ({ ...b, place: (ab.places && ab.places.get(b.id)) || b.place })); } catch (e) { f.error = absWhy(e); }
-  f.busy = false;
-  if (ab.found === f) absDraw();
-}
+const absSearch = (s, words) => abShelf.find(words, async () => (await C.abs.search(s, ab.lib, words))
+  .map((b) => ({ ...b, place: (ab.places && ab.places.get(b.id)) || b.place })));
 
 // ---- The place ----
 
 // A book that's in the Library already, streaming from this server.
 const absHas = (b) => state.pages.find((p) => p.remote && p.remote.kind === "audiobookshelf" && p.remote.server === b.server && p.remote.item === b.id) || null;
 
-function absSearchHead() {
-  const input = el("input", { type: "search", "aria-label": t("Search Audiobookshelf"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", dir: "auto" });
-  input.addEventListener("input", () => { if (!input.value.trim()) { ab.found = null; absDraw(); } });
-  input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || !input.value.trim()) return;
-    e.preventDefault();
-    input.blur();
-    const s = absNow();
-    if (s && ab.lib) absSearch(s, input.value.trim());
-  });
-  const box = el("div", { class: "search dz-search", role: "search" }, input);
-  box.insertAdjacentHTML("afterbegin", '<svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>');
-  return el("div", { class: "dz-head" }, box);
-}
-
 const absShare = (b) => (b.place && b.dur ? (b.place.done ? 1 : Math.min(1, b.place.t / b.dur)) : 0);
-function absBook(b) {
-  const had = absHas(b);
-  const art = el("span", { class: "dz-cover", "aria-hidden": "true" }, el("span", { class: "dz-cover-t", dir: "auto" }, b.title));
-  if (b.cover) {
-    const img = el("img", { src: b.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
-    img.addEventListener("load", () => art.classList.add("has-img"));
-    img.addEventListener("error", () => dzCoverAgain(img, b));
-    art.prepend(img);
-  }
-  const share = absShare(b);
-  const meta = [b.by, b.dur ? L.lengthText(b.dur) : ""].filter(Boolean).join(" · ");
-  return el("button", { class: "dz-book", type: "button", role: "listitem", "data-key": "abs:" + b.id,
-    "aria-label": had ? t("{title}, in your library", { title: b.title }) : b.title, onclick: () => openMenu("absBook", b) },
-    el("span", { class: "dz-art" }, art, had ? el("span", { class: "dz-mark on" }, dzIcon("check", 16)) : null,
-      share > 0.01 ? el("span", { class: "abs-bar", "aria-hidden": "true" }, el("span", { style: "inline-size:" + Math.round(share * 100) + "%" })) : null),
-    el("span", { class: "dz-bt", dir: "auto" }, b.title),
-    meta ? el("span", { class: "dz-bm", dir: "auto" }, meta) : null);
+function absCover(b, sheet) {
+  const art = sheet ? shelfSheetCover(b.title) : shelfCover(b.title);
+  if (b.cover) dzCoverImg(art, b, !sheet);
+  return art;
 }
-const absCovers = (list) => el("div", { class: "dz-covers dz-grid", role: "list" }, ...list.map(absBook));
+function absBook(b) {
+  const share = absShare(b);
+  return shelfBook({ key: "abs:" + b.id, title: b.title, art: absCover(b), had: absHas(b),
+    bar: share > 0.01 ? el("span", { class: "abs-bar", "aria-hidden": "true" }, el("span", { style: "inline-size:" + Math.round(share * 100) + "%" })) : null,
+    by: [b.by, b.dur ? L.lengthText(b.dur) : ""].filter(Boolean).join(" · "), onclick: () => openMenu("absBook", b) });
+}
+const absCovers = (list) => shelfGrid(list.map(absBook));
 
 const AB_SORTS = [["added", t("Recently added")], ["title", t("Title")], ["author", t("Author")]];
-function absPickers(s, input) {
-  const servers = C.abs.list();
-  const server = servers.length > 1 ? dropdown({ label: t("Server"), cls: "field-pick dz-pick", value: s.id,
-    options: servers.map((x) => ({ value: x.id, label: x.title })),
-    onpick: (v) => { abPick = v; store("waypage.abs.pick", v); ab.key = ""; ab.libs = null; if (input) input.value = ""; absDraw(); } }) : null;
+function absPickers(s) {
   const libs = ab.libs || [];
-  const lib = libs.length > 1 ? dropdown({ label: t("Library"), cls: "field-pick dz-pick", value: ab.lib,
-    options: libs.map((l) => ({ value: l.id, label: l.name })),
-    onpick: (v) => { ab.lib = v; store("waypage.abs.lib", v); ab.found = null; if (input) input.value = ""; absLoad(s); } }) : null;
-  const sort = dropdown({ label: t("Sort"), cls: "field-pick dz-pick", value: ab.sort, options: AB_SORTS.map(([v, l]) => ({ value: v, label: l })),
-    onpick: (v) => { ab.sort = v; store("waypage.abs.sort", v); absLoad(s); } });
-  return el("div", { class: "dz-tools" }, server, lib, sort);
+  return shelfTools(
+    C.abs.list().length > 1 ? abShelf.picker(s) : null,
+    libs.length > 1 ? shelfPick({ label: t("Library"), value: ab.lib, options: libs.map((l) => ({ value: l.id, label: l.name })),
+      onpick: (v) => { ab.lib = v; store("waypage.abs.lib", v); ab.found = null; abShelf.clear(); absLoad(s); } }) : null,
+    shelfPick({ label: t("Sort"), value: ab.sort, options: AB_SORTS.map(([v, l]) => ({ value: v, label: l })),
+      onpick: (v) => { ab.sort = v; store("waypage.abs.sort", v); absLoad(s); } }));
 }
 
 function absDraw() {
   if (state.place !== "audiobookshelf") return;
-  const root = $("audiobookshelf");
-  const s = absNow();
+  const S = abShelf, s = S.now();
   if (!s) {
-    abHead = null;
-    fill(root, el("div", { class: "empty" },
-      el("h2", { class: "empty-title" }, t("Sign in to Audiobookshelf")),
-      el("p", { class: "empty-text" }, t("Your own Audiobookshelf server. Its audiobooks stream here, and where you are goes back to it. The password isn't kept.")),
-      el("button", { class: "btn-primary", type: "button", onclick: () => openMenu("absServer") }, t("Sign in"))));
+    S.bare(shelfEmpty(t("Sign in to Audiobookshelf"), t("Your own Audiobookshelf server. Its audiobooks stream here, and where you are goes back to it. The password isn't kept."), t("Sign in"), () => openMenu("absServer")));
     return;
   }
   // One that came by sync, or whose sign-in ran out, signs in here.
   if (!s.signed) {
-    abHead = null;
-    fill(root, el("div", { class: "empty" },
-      el("h2", { class: "empty-title" }, t("Sign in to {title}", { title: s.title })),
-      el("p", { class: "empty-text" }, t("Each device signs in once. The password isn't kept.")),
-      el("button", { class: "btn-primary", type: "button", onclick: () => openMenu("absServer", s) }, t("Sign in"))));
+    S.bare(shelfEmpty(t("Sign in to {title}", { title: s.title }), t("Each device signs in once. The password isn't kept."), t("Sign in"), () => openMenu("absServer", s)));
     return;
   }
   if (ab.key !== s.id) {
     Object.assign(ab, { key: s.id, libs: null, books: [], going: [], total: 0, page: 0, busy: false, error: "", found: null });
     setTimeout(() => absLoad(s), 0);
   }
-  if (!abHead) abHead = absSearchHead();
-  const input = abHead.querySelector("input");
-  input.placeholder = t("Search {label}", { label: s.title });
-  let body;
-  if (ab.found) {
-    const f = ab.found;
-    body = [sectionHead(t("Results for “{words}”", { words: f.words }), el("button", { class: "btn-text", type: "button", onclick: () => { ab.found = null; input.value = ""; absDraw(); } }, t("Clear"))),
-      f.busy ? el("p", { class: "footnote dz-src" }, t("Searching {label}…", { label: s.title }))
-        : f.books.length ? absCovers(f.books) : el("p", { class: "footnote" + (f.error ? " warn" : "") }, f.error || t("Nothing here matches that."))];
-  } else {
-    const line = ab.busy ? (ab.books.length ? t("Reading more…") : t("Reading {site}…", { site: s.title })) : ab.error;
-    const going = ab.going.filter((b) => !b.place || !b.place.done);
-    body = [
-      going.length ? sectionHead(t("Continue listening")) : null,
-      going.length ? absCovers(going) : null,
-      going.length && ab.books.length ? sectionHead(t("Audiobooks")) : null,
-      ab.books.length ? absCovers(ab.books) : null,
-      line ? el("p", { class: "footnote dz-src" + (ab.error && !ab.busy ? " warn" : "") }, line) : null,
-      ab.error && !ab.busy ? el("button", { class: "btn-quiet dz-more", type: "button", onclick: () => (ab.lost ? openMenu("absServer", s) : absLoad(s)) }, ab.lost ? t("Sign in") : t("Try again")) : null,
-      !ab.busy && !ab.error && ab.books.length < ab.total ? el("button", { class: "btn-quiet dz-more", type: "button", onclick: () => absLoad(s, true) }, t("More audiobooks")) : null,
-      !ab.busy && !ab.error && !ab.books.length ? el("p", { class: "empty-text dz-none" }, t("This library has no audiobooks yet.")) : null,
-      ab.total ? el("p", { class: "footnote dz-foot" }, tn(ab.total, "1 audiobook on {name}", "{n} audiobooks on {name}", { name: s.title })) : null,
-    ];
-  }
-  if (abHead.parentNode !== root) root.replaceChildren(abHead, el("div", { class: "dz-body" }));
-  fill(root.querySelector(".dz-body"), absPickers(s, input), ...body.filter(Boolean));
+  if (ab.found) { S.paint(absPickers(s), ...S.results(s.title, absCovers)); return; }
+  const going = ab.going.filter((b) => !b.place || !b.place.done);
+  const lost = absLost(ab.failed);
+  S.paint(absPickers(s),
+    going.length ? sectionHead(t("Continue listening")) : null,
+    going.length ? absCovers(going) : null,
+    going.length && ab.books.length ? sectionHead(t("Audiobooks")) : null,
+    ab.books.length ? absCovers(ab.books) : null,
+    S.line(ab.books.length ? t("Reading more…") : t("Reading {site}…", { site: s.title })),
+    S.failed ? shelfMore(lost ? t("Sign in") : t("Try again"), () => (lost ? openMenu("absServer", s) : absLoad(s))) : null,
+    S.idle && ab.books.length < ab.total ? shelfMore(t("More audiobooks"), () => absLoad(s, true)) : null,
+    S.idle && !ab.books.length ? shelfNone(t("This library has no audiobooks yet.")) : null,
+    ab.total ? el("p", { class: "footnote dz-foot" }, tn(ab.total, "1 audiobook on {name}", "{n} audiobooks on {name}", { name: s.title })) : null);
 }
 
 // ---- A book's sheet ----
@@ -185,27 +128,12 @@ function absSheet() {
   const b = state.menu.page;
   const had = absHas(b);
   const s = C.abs.get(b.server);
-  const art = el("span", { class: "dz-cover dz-sheet-cover", "aria-hidden": "true" }, el("span", { class: "dz-cover-t", dir: "auto" }, b.title));
-  if (b.cover) {
-    const img = el("img", { src: b.cover, alt: "", referrerpolicy: "no-referrer" });
-    img.addEventListener("load", () => art.classList.add("has-img"));
-    img.addEventListener("error", () => dzCoverAgain(img, b));
-    art.prepend(img);
-  }
   const share = absShare(b);
   const where = b.place && b.place.done ? t("Finished") : share > 0.01 ? t("{n}% heard", { n: Math.round(share * 100) }) : "";
   const facts = [b.dur ? L.lengthText(b.dur) : "", b.chapters.length > 1 ? tn(b.chapters.length, "1 chapter", "{n} chapters") : "", where].filter(Boolean).join(" · ");
   const play = el("button", { class: "btn-primary", type: "button", onclick: async () => { await back(); absPlay(b); } },
     share > 0.01 && !(b.place && b.place.done) ? t("Go on listening") : t("Play"));
-  return el("div", { class: "page-controls dz-story" },
-    el("div", { class: "dz-sheethead" }, art,
-      el("div", { class: "dz-sheet-text" },
-        el("h2", { class: "menu-title dz-sheet-title", dir: "auto" }, b.title),
-        b.by ? el("p", { class: "meta", dir: "auto" }, b.by) : null,
-        b.narrator ? el("p", { class: "meta", dir: "auto" }, t("Read by {name}", { name: b.narrator })) : null,
-        b.series ? el("p", { class: "meta", dir: "auto" }, b.series) : null,
-        facts ? el("p", { class: "meta" }, facts) : null)),
-    b.about ? el("p", { class: "dz-blurb", dir: "auto" }, b.about.slice(0, 600)) : null,
+  return shelfSheet({ art: absCover(b, true), title: b.title, lines: [b.by, b.narrator && t("Read by {name}", { name: b.narrator }), b.series], facts: facts || null, about: b.about },
     play,
     el("p", { class: "footnote" }, had ? t("It's in your library already. It streams from your server, so it needs a connection to it.")
       : t("It joins your Library as an audiobook that streams from your server, so it needs a connection to it. Where you are goes back to Audiobookshelf.")),
@@ -326,76 +254,29 @@ REMOTE_AUDIO.audiobookshelf = {
 
 // ---- Signing in, and the servers ----
 
-// A server at home (an address on the local network) is usually plain http.
-const absHome = (url) => { try { return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^.]+$|.*\.(local|lan|home|internal)$)/i.test(new URL(url).hostname); } catch (e) { return false; } };
 function absServerSheet() {
   const had = state.menu && state.menu.page && state.menu.page.id ? C.abs.get(state.menu.page.id) : null;
-  const field = (attrs) => el("input", { class: "feed-input", autocomplete: "off", autocapitalize: "off", spellcheck: "false", ...attrs });
-  const addr = field({ type: "url", inputmode: "url", placeholder: t("Server address"), "aria-label": t("Server address"), enterkeyhint: "next" });
-  const user = field({ type: "text", placeholder: t("Username"), "aria-label": t("Username"), enterkeyhint: "next" });
-  const pass = field({ type: "password", placeholder: t("Password"), "aria-label": t("Password"), autocomplete: "current-password", enterkeyhint: "go" });
-  if (had) { addr.value = had.url; user.value = had.user; }
-  const help = el("p", { class: "footnote" }, t("The address you open Audiobookshelf at. The password goes to your server once and isn't kept."));
-  const label = t("Sign in");
-  const go = el("button", { class: "btn-primary", type: "button" }, label);
-  const signIn = async () => {
-    let url = addr.value.trim();
-    if (!url) { addr.focus(); return; }
-    if (!user.value.trim()) { user.focus(); return; }
-    if (!/^https?:\/\//i.test(url)) url = (absHome("http://" + url) ? "http://" : "https://") + url;
-    url = url.replace(/\/+$/, "").replace(/\/login$/i, "");
-    go.disabled = true;
-    go.textContent = t("Signing in…");
-    try {
-      const was = had && (had.url !== url || had.user !== user.value.trim());
-      if (had && was) C.abs.update({ id: had.id, url, user: user.value.trim(), title: had.title });
-      const kept = await C.abs.login({ id: had ? had.id : "", url, user: user.value.trim(), title: had ? had.title : "" }, pass.value);
-      pass.value = "";
+  return serverSheet({ had, title: t("Sign in to Audiobookshelf"), addr: t("Server address"), addrKey: "next", user: { enterkeyhint: "next" },
+    pass: { autocomplete: "current-password", enterkeyhint: "go" }, needsUser: true,
+    help: t("The address you open Audiobookshelf at. The password goes to your server once and isn't kept."),
+    go: t("Sign in"), busy: t("Signing in…"), why: absWhy,
+    address: (url) => url.replace(/\/+$/, "").replace(/\/login$/i, ""),
+    async save({ url, user, pass }, wipe) {
+      if (had && (had.url !== url || had.user !== user)) C.abs.update({ id: had.id, url, user, title: had.title });
+      const kept = await C.abs.login({ id: had ? had.id : "", url, user, title: had ? had.title : "" }, pass);
+      wipe();
       ab.key = "";
       if (kept.library && !ab.lib) { ab.lib = kept.library; store("waypage.abs.lib", kept.library); }
-      abPick = kept.id;
-      store("waypage.abs.pick", kept.id);
+      abShelf.choose(kept.id);
       await back();
       if (state.place !== "audiobookshelf") await goPlace("audiobookshelf"); else absDraw();
       toast(t("Signed in to {title}", { title: kept.title }));
-    } catch (e) {
-      help.className = "footnote warn";
-      help.textContent = absWhy(e);
-      go.disabled = false;
-      go.textContent = label;
-    }
-  };
-  go.addEventListener("click", signIn);
-  for (const i of [addr, user, pass]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); signIn(); } });
-  setTimeout(() => (had ? pass : addr).focus({ preventScroll: true }), 50);
-  const out = had && had.signed ? el("button", { class: "btn-quiet", type: "button", onclick: async () => { await back(); await C.abs.signOut(had.id); toast(t("Signed out")); } }, t("Sign out")) : null;
-  const drop = had ? el("button", { class: "btn-quiet", type: "button", onclick: async () => {
-    if (!confirm(t("Remove {title}? Its audiobooks in your Library stay there, but can't play until you add it again.", { title: had.title }))) return;
-    await back();
-    C.abs.remove(had.id);
-  } }, t("Remove this server")) : null;
-  return el("div", { class: "page-controls add-feed add-catalog" },
-    el("h2", { class: "menu-title" }, had ? had.title : t("Sign in to Audiobookshelf")),
-    el("div", { class: "feed-field" }, addr, user, pass, help), go, out, drop);
+    },
+    more: had && had.signed ? el("button", { class: "btn-quiet", type: "button", onclick: async () => { await back(); await C.abs.signOut(had.id); toast(t("Signed out")); } }, t("Sign out")) : null,
+    remove: had && { label: t("Remove this server"), ask: t("Remove {title}? Its audiobooks in your Library stay there, but can't play until you add it again.", { title: had.title }), run: C.abs.remove } });
 }
 MENUS.absServer = { label: t("Audiobookshelf"), build: () => absServerSheet() };
 
-// The extension's page in Settings: each server (a tap signs in again,
-// signs out or removes it), then Add a server under Actions.
 EXT_PLACES.audiobookshelf = absDraw;
-EXT_PAGES.audiobookshelf = () => {
-  const list = C.abs.list();
-  return [
-    list.length ? section(t("Your servers"), null, el("div", { class: "group" },
-      ...list.map((s) => navRow(s.title, [C.abs.host(s.url), s.user, s.signed ? t("Signed in") : t("Needs signing in")].filter(Boolean).join(" · "), () => openMenu("absServer", s))))) : null,
-    section(t("Actions"), null, el("div", { class: "group" }, navRow(t("Add a server"), null, () => openMenu("absServer")))),
-  ].filter(Boolean);
-};
-
-C.abs.changed(() => {
-  ab.key = "";
-  if (state.section === "audiobookshelf") renderSection();
-  absDraw();
-  if (sideShown()) renderSide();
-});
+EXT_PAGES.audiobookshelf = abShelf.page;
 absDraw();
