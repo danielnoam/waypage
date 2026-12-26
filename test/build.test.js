@@ -174,12 +174,13 @@ test("android.yml patches the manifest and the updater's plugin is installed", (
 // updater asks for the phone's own with Waypage.apk as the fallback.
 test("releases carry the per-CPU APKs the updater fetches", () => {
   const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
-  const sign = fs.readFileSync(path.join(ROOT, "tools", "sign-apk.sh"), "utf8");
+  // keel's sign-apk.sh makes them, for the alias the key was made under.
+  const { config } = require(path.join(ROOT, "tools", "app-config.js"));
+  assert.deepStrictEqual([config().file, config().keyAlias, config().perCpuApks], ["Waypage", "carryon", true]);
   const plat = fs.readFileSync(path.join(ROOT, "src", "platform.js"), "utf8");
   const size = require(path.join(ROOT, "tools", "android-size.js"));
   assert.ok(/node tools\/android-size\.js/.test(yml));
   assert.ok(/gh release create "app-v\$V" Waypage\.apk Waypage-\*\.apk/.test(yml));
-  assert.ok(/--out "Waypage-\$ABI\.apk"|"Waypage-\$ABI\.apk"/.test(sign));
   assert.ok(/fallback: url/.test(plat) && /D\.abi\(\)/.test(plat));
   const once = size.apply("android {\n}\n");
   assert.strictEqual(size.apply(once), once);
@@ -376,7 +377,7 @@ test("the IPA joins the pre-release of its own version, not the one about to be 
 // The iOS project (1.6.0): what tools/ios-project.js and ios-extensions.rb
 // edit, checked against the template Capacitor writes, and the names the
 // extensions and the App Group go by kept in step across their files.
-const iosProject = require("../tools/ios-project.js");
+const iosProject = { ...require("../tools/ios-project.js"), ...require("../tools/app-build.js") };
 
 test("the AppDelegate registers the feed check at launch, once", () => {
   // Capacitor's own template, as `npx cap add ios` writes it.
@@ -432,7 +433,7 @@ test("the feed check's task id, the App Group and the link schemes agree everywh
   const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
   const feeds = read("native/share/ios/Sources/FeedsPlugin/FeedsPlugin.swift");
   assert.ok(feeds.includes('"io.github.danielnoam.waypage.feeds"'));
-  assert.ok(read("tools/ios-project.js").includes('"io.github.danielnoam.waypage.feeds"'));
+  assert.ok(read("tools/app-build.js").includes('"io.github.danielnoam.waypage.feeds"'));
   const group = "group.io.github.danielnoam.waypage";
   assert.ok(read("native/share/ios/Shared/WaypageShared.swift").includes('"' + group + '"'));
   for (const f of ["App.entitlements", "Widgets/WaypageWidgets.entitlements", "ShareExtension/WaypageShare.entitlements", "Widgets/Info.plist", "ShareExtension/Info.plist"]) {
