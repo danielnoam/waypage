@@ -166,7 +166,7 @@ keel.config.json, keel.lock.json  the files shared with LifeLog through keel (se
 design/             the design canvas's artboards, for the exact markup
 docs/PROPOSAL.md    the original architecture, storage, legal and store reasoning
 docs/shots/         the README's screenshots
-.github/workflows/  test.yml (every PR), pages.yml (the web copy after the tests, with unreleased/), android.yml and ios.yml (builds, releases, test builds), test-builds.yml (test labels: build on, remove off), worker.yml (deploys worker/ to Cloudflare), discover-check.yml (Discover's list, weekly), auto-merge.yml (turns on auto-merge for Daniel's PRs)
+.github/workflows/  tests.yml (every PR), pages.yml (the web copy after the tests, with unreleased/), android.yml and ios.yml (when the apps build), keel-android.yml, keel-ios.yml and keel-pages.yml (how, from keel; keel-desktop.yml comes along unused), test-builds.yml (test labels: build on, remove off), worker.yml (deploys worker/ to Cloudflare), discover-check.yml (Discover's list, weekly), auto-merge.yml (turns on auto-merge for Daniel's PRs)
 ```
 
 ## Load order and the one scope
@@ -1069,7 +1069,9 @@ address (keel README, "Moving an app").
 
 ## The phone apps
 
-- **Android:** `.github/workflows/android.yml` generates the Capacitor
+- **Android:** `.github/workflows/android.yml` says when, keel's
+  `keel-android.yml` how, and `steps` in `keel.config.json` what Waypage
+  adds (`tools/app-config.js` lists the places). It generates the Capacitor
   project, patches it (`tools/android-manifest.js`,
   `tools/android-version.js`), builds an APK on every push to `main`
   (a branch only with a test label), signs it with the release key (secrets
@@ -1086,7 +1088,7 @@ address (keel README, "Moving an app").
   Every signed build of `main` is also the unreleased channel's: the
   artifact `unreleased-android`, which `pages.yml` serves from the site's
   `unreleased/` for About → Unreleased builds (2026-11-18).
-  `main`'s APK waits for the tests, and a later merge never cancels a
+  `main`'s APK and IPA wait for the tests (a test build doesn't), and a later merge never cancels a
   build of `main`, which may be a release. The release key signs `main`
   and test builds only: a run by hand on another branch gets a throwaway
   key and publishes nothing.
@@ -1148,7 +1150,8 @@ address (keel README, "Moving an app").
   older name `waypage-preview`, and the app still reads `preview-` tags.)
 - **iOS:** `.github/workflows/ios.yml` builds an unsigned `Waypage.ipa`
   on a Mac runner (`tools/ios-project.js`, `tools/ios-extensions.rb` add
-  the share extension and widgets) and attaches it to the same release.
+  the share extension and widgets, `tools/sign-ipa.sh` signs each with its
+  entitlements) and attaches it to the same release.
   Install it with AltStore or SideStore.
 - **Locally:** `npm install`, `npm run android:sync`, then open `android/`
   in Android Studio. `android/`, `ios/` and `www/` are generated and

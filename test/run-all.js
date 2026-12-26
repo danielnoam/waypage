@@ -11,7 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-// TEST_SHARD=i/n runs one slice, for CI's machines (test.yml). ui.test.js
+// TEST_SHARD=i/n runs one slice, for CI's machines (tests.yml). ui.test.js
 // runs in every slice and picks its own tests (UI_SHARD); slice 1 has its
 // long chain on one page, so the other files are dealt round the rest,
 // biggest first.

@@ -14,7 +14,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  # pages.yml runs it before a deploy, android.yml before main's APK.
+  # pages.yml runs it before a deploy, android.yml and ios.yml before main's
+  # builds.
   workflow_call:
 
 permissions:
