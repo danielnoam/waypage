@@ -960,6 +960,30 @@
     return true;
   }
 
+  // Sheet `n` of a note taken off again (Undo of one just added), open or
+  // not. False when it isn't the last any more or something is on it.
+  async function dropSheet(id, n) {
+    const h = held && held.note && held.note.id === id ? held : null;
+    const data = h ? h.note.data : await C.store.readNote(id);
+    const ink = h ? null : await C.store.readInk(id);
+    const on = h ? C.ink.strokes(n) : (ink && ink.pages && ink.pages[n]) || [];
+    if (!data || n < 2 || data.sheets.length !== n || on.length) return false;
+    data.sheets.pop();
+    const doc = h && C.reader.frameDoc;
+    const img = doc && doc.querySelector('.co-body.co-comic > img[data-page="' + n + '"]');
+    if (img) {
+      C.reader.pageGone(n);
+      img.remove();
+      const u = h.urls.get(String(n));
+      if (u) { URL.revokeObjectURL(u.url); h.urls.delete(String(n)); }
+      if (h.thumbs) h.thumbs.delete(n);
+      C.reader.repage();
+      C.reader.placeText();
+    }
+    await C.notes.keep(id, data);
+    return true;
+  }
+
   // The open note's sheets changed (Page view): the slots are made again from
   // its list, every picture drawn again, the drawings' layers put back as the
   // pictures come in.
@@ -1786,5 +1810,5 @@
     return native ? { uri: await file.uri(), name } : { blob: new Blob(parts, { type: CBZ_MIME }), name };
   }
 
-  C.files = { bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
+  C.files = { bookClips, openZim, zimLink, zimSearch, zimSave, forgetPack, KINDS, LINKABLE, canLink, kindOf, bring, openLinked, openNoteItem, noteSheets, addSheet, dropSheet, resheet, printed, drawable, convertible, fingerprint, fingerprintOf, thumbnail, pictureSource, comicExportable, exportComic, CBZ_MIME, drawNear, findPage, noteHeld: () => (held && held.note) || null, heldPdf: () => (held && held.pdf) || null, pageThumb, closeHeld, markdown, plain, FileError, set onCover(f) { onCover = f; } };
 })();

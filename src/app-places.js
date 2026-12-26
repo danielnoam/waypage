@@ -1610,7 +1610,7 @@ function onKeys(e) {
   if (state.open && !state.sheet && !state.image && C.reader.paged) {
     const rtl = state.open.dir === "rtl";
     const d = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1, PageDown: 1, PageUp: -1 }[k];
-    if (d) { e.preventDefault(); C.reader.turn(d); return; }
+    if (d) { e.preventDefault(); C.reader.turn(d, false, e.repeat); return; }
   }
   const go = (fn) => { e.preventDefault(); fn(); };
   if (k === "?") { go(() => { if (state.menu && state.menu.kind === "keys") history.back(); else if (!state.menu) openMenu("keys"); }); return; }
@@ -1637,7 +1637,7 @@ function onKeys(e) {
       "+": () => size(1), "=": () => size(1), "-": () => size(-1), "−": () => size(-1),
       o: () => /^https?:/.test(p.url || "") && C.platform.openOutside(p.url),
       // In scroll, Space in the page scrolls it already.
-      " ": () => (C.reader.paged ? C.reader.turn(e.shiftKey ? -1 : 1)
+      " ": () => (C.reader.paged ? C.reader.turn(e.shiftKey ? -1 : 1, false, e.repeat)
         : !inFrame && $("readerFrame").contentWindow.scrollBy({ top: (e.shiftKey ? -0.85 : 0.85) * $("readerFrame").clientHeight, behavior: M.reduced() ? "auto" : "smooth" })),
     };
     const act = acts[k.length === 1 ? k.toLowerCase() : k];

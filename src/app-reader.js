@@ -461,6 +461,7 @@ function show(p, html) {
     pullNext: () => pictureBook() && !!load(PULL_KEY, false),
     onPinch: textPinch,
     onSwipe: clipSwipe,
+    onPast: p.note ? () => noteGrow(p) : null,
     onLink: openLink,
     onNote: openNote,
     onJump: jumped,

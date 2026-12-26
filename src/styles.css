@@ -1474,6 +1474,8 @@ html.native .find-bar { padding-top: calc(var(--s-2) + env(safe-area-inset-top))
   background: transparent; color: var(--bg); font: 600 var(--fs-label)/var(--lh-label) var(--sans);
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
+/* Over the Draw bar (two rows of buttons), not on it. */
+.reader:has(.ink-bar:not([hidden])) ~ .toast { bottom: calc(var(--s-4) + 2 * var(--tap) + 2px + var(--s-2) + env(safe-area-inset-bottom)); }
 /* With the Aa sheet or the skim up, a toast drops from under the reader
    bar instead. */
 .reader:has(.sheet:not([hidden])) ~ .toast,

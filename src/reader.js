@@ -2264,9 +2264,12 @@
     const sx = Math.abs(frame.contentWindow.scrollX), at = Math.round(sx / width());
     if (Math.abs(sx - at * width()) > 1) goPage(at, true);
   }
-  function turn(d, now) {
+  // `now` is a drawing dragged over the edge, and `held` a key held down:
+  // neither adds a sheet to a note.
+  function turn(d, now, held) {
     if (!isPaged()) return false;
     const n = page() + d;
+    if (n >= pages() && !now && !held) return growPast(0);
     if (n < 0 || n >= pages()) return false;
     goPage(n, now);
     return true;
@@ -2820,6 +2823,15 @@
   // onSwipe: { on(), move(dx, d), end(dx, d, far) }, d 1 for the next clip.
   let onSwipe = null;
   const SWIPE_EDGE = 24;
+  // Going on past the last page in Pages (a note, 2026-12): onPast adds a
+  // sheet and says whether it did, and it's turned to. Null for anything else.
+  let onPast = null;
+  function growPast(v) {
+    if (!onPast || !picsPaged() || !onPast()) return false;
+    const all = printed();
+    goPage(pageOf(all[all.length - 1]), false, v);
+    return true;
+  }
   const swipeFree = () => !!onSwipe && onSwipe.on() && !pinch && zoom === 1 && pz.s === 1 && !edging
     && !doc.documentElement.hasAttribute("data-co-inking")
     && !(frame.contentWindow.getSelection() && !frame.contentWindow.getSelection().isCollapsed);
@@ -2941,7 +2953,7 @@
       const fwd = (dx < 0) !== rtl(), next = start.n + (fwd ? 1 : -1);
       const past = next < 0 || next >= pages();
       // Past the first or last page, the clip before or after (onSwipe).
-      if (start.clip || (past && !start.give && swipeFree())) {
+      if (start.clip || (past && !(fwd && onPast) && !start.give && swipeFree())) {
         if (!start.clip) { start.clip = true; start.last = []; }
         start.dx = t.screenX - start.sx;
         start.last.push({ x: t.screenX, t: e.timeStamp });
@@ -2971,6 +2983,7 @@
       const a = s.last[0], b = s.last[s.last.length - 1], v = (b.x - a.x) / Math.max(1, b.t - a.t);
       const far = Math.abs(dx) > width() / 4 || (Math.abs(v) > 0.3 && Math.abs(dx) > 24 && Math.sign(v) === Math.sign(dx));
       const d = far ? ((dx < 0) !== rtl() ? 1 : -1) : 0;
+      if (d > 0 && s.n + 1 >= pages() && growPast(-v)) return;
       goPage(s.n + d, false, d ? -v : 0);
     }, { passive: true });
     doc.addEventListener("touchcancel", () => { pagedDrag = false; if (start && start.clip) onSwipe.end(0, 1, false); start = null; }, { passive: true });
@@ -2978,7 +2991,7 @@
       if (!isPaged() || e.altKey || e.ctrlKey || e.metaKey) return;
       const fwd = { ArrowRight: !rtl(), ArrowLeft: rtl(), PageDown: true, " ": !e.shiftKey }[e.key];
       const bwd = { ArrowLeft: !rtl(), ArrowRight: rtl(), PageUp: true, " ": e.shiftKey }[e.key];
-      if (fwd) { e.preventDefault(); turn(1); } else if (bwd) { e.preventDefault(); turn(-1); }
+      if (fwd) { e.preventDefault(); turn(1, false, e.repeat); } else if (bwd) { e.preventDefault(); turn(-1); }
     });
   }
 
@@ -3030,7 +3043,7 @@
   // `next` ({ over, title, go }) adds a link to the next page at the end;
   // `top` () gives the height the bar covers; onImage(info) opens a tapped
   // image.
-  function open(iframe, html, meta, { at = 0, spot: spotAt = "", onPosition, onScroll, next, prev, top, onImage: image, onTap: tap, onTwice: tapTwice, onMark: mark, onSelect, pages: asPages, turn: turnWay, wide: wideWay, bottom, onKey, onEdge: edge, pullNext, onPinch: pinchTo, onSwipe: swipeTo, onLink: link, onNote: note, onJump: jumped, spotWords: wordsAt, end } = {}) {
+  function open(iframe, html, meta, { at = 0, spot: spotAt = "", onPosition, onScroll, next, prev, top, onImage: image, onTap: tap, onTwice: tapTwice, onMark: mark, onSelect, pages: asPages, turn: turnWay, wide: wideWay, bottom, onKey, onEdge: edge, pullNext, onPinch: pinchTo, onSwipe: swipeTo, onPast: past, onLink: link, onNote: note, onJump: jumped, spotWords: wordsAt, end } = {}) {
     // The clip before tells where it was left before this one comes in.
     settle();
     // Not while a big book fills without knowing its blocks' numbers.
@@ -3063,6 +3076,7 @@
     pullDone = false;
     onPinch = pinchTo || null;
     onSwipe = swipeTo || null;
+    onPast = past || null;
     onLink = link || null;
     onNote = note || null;
     onJump = jumped || null;
@@ -3111,6 +3125,8 @@
           return a;
         };
         if (next) doc.body.append(nextLink = stepLink(next, "co-after"));
+        // In Pages a new sheet comes after the last, not the next note.
+        doc.documentElement.classList.toggle("co-grows", !!onPast);
         // Where it was saved from goes with the stats, last of all.
         const foot = doc.querySelector("body > .co-licence");
         if (foot) doc.body.append(foot);
