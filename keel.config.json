@@ -1,9 +1,24 @@
 {
   "name": "Waypage",
+  "use": ["workflows"],
   "keyAlias": "carryon",
   "perCpuApks": true,
   "phoneBackup": ["library.json", "pages", "_covers", "fonts", "anki"],
   "test": ["android", "ios"],
   "testTitle": "manual testing",
-  "testNote": "In the app, Settings › About › Test builds installs it over the Waypage you have and keeps your library, and Back to the release there puts the released version back."
+  "testNote": "In the app, Settings › About › Test builds installs it over the Waypage you have and keeps your library, and Back to the release there puts the released version back.",
+  "releaseNote": "**Installing:** open this page on your phone, tap **Waypage.apk**, and allow your browser to install apps the first time it asks. Updates install over the top and keep your data.\n\n**iPhone:** **Waypage.ipa** is added here a few minutes later. It's unsigned: install it with AltStore or SideStore, which sign it with your own Apple ID.",
+  "iconBackground": "#2F5D8A",
+  "splashBackground": "#F7F4EE",
+  "splashBackgroundDark": "#0F1216",
+  "steps": {
+    "androidProject": "node tools/android-size.js && bash tools/sherpa-lib.sh",
+    "iosSetup": "bash tools/sherpa-ios.sh",
+    "iosProject": "ruby -e 'require \"xcodeproj\"' 2>/dev/null || gem install --user-install --no-document xcodeproj; ruby tools/ios-extensions.rb"
+  },
+  "iosEntitlements": {
+    "App": "native/share/ios/App.entitlements",
+    "WaypageShareExtension": "native/share/ios/ShareExtension/WaypageShare.entitlements",
+    "WaypageWidgets": "native/share/ios/Widgets/WaypageWidgets.entitlements"
+  }
 }
