@@ -143,9 +143,12 @@ test("the manifest gains the updater's permission and the share target, once", (
   assert.ok(/android.intent.action.SEND"[\s\S]*android.intent.category.DEFAULT"[\s\S]*android:mimeType="text\/plain"/.test(activity));
   assert.ok(/android.intent.action.VIEW"[\s\S]*android:mimeType="application\/epub\+zip"[\s\S]*android:mimeType="application\/x-cbz"/.test(activity));
   assert.ok(activity.includes('<meta-data android:name="android.app.shortcuts" android:resource="@xml/waypage_shortcuts" />'));
-  // No cloud backup: the template's value is replaced, not joined.
+  // Google's backup takes the library and the settings' copy, and no token:
+  // never the WebView's storage (src/phone-backup.js).
   const app = /<application\b[^>]*>/.exec(once)[0];
-  assert.deepStrictEqual([app.includes('android:allowBackup="false"'), app.split("allowBackup").length, app.includes('usesCleartextTraffic="true"')], [true, 2, true]);
+  assert.deepStrictEqual([app.includes('android:allowBackup="true"'), app.includes('android:fullBackupContent="@xml/keel_backup"'), app.includes('android:dataExtractionRules="@xml/keel_backup_rules"'),
+    app.split("allowBackup").length, app.includes('usesCleartextTraffic="true"')], [true, true, true, 2, true]);
+  assert.deepStrictEqual(require("../tools/app-config.js").config().phoneBackup, ["library.json", "pages", "_covers", "fonts", "anki"]);
   assert.strictEqual(manifest.patch(once), once);
   assert.throws(() => manifest.patch("<manifest><application></application></manifest>"));
 });
