@@ -37,6 +37,11 @@
 //   for home addresses only, so it's allowed for all; ARCHITECTURE.md's
 //   Trade-offs.
 //
+// - No cloud backup (2026-12-26): allowBackup="false" on <application>. The
+//   WebView's storage holds the sync token, and Capacitor's template has
+//   allowBackup="true", which puts it in the phone's Google backup.
+//   ARCHITECTURE.md's Trade-offs.
+//
 // Idempotent, and fails loudly if a tag it needs can't be found.
 const fs = require("fs");
 const path = require("path");
@@ -75,8 +80,9 @@ const INDENT = { manifest: "    ", application: "        ", "main-activity": "  
 
 // Attributes on MainActivity's own tag.
 const ATTRS = ['android:supportsPictureInPicture="true"', 'android:resizeableActivity="true"'];
-// Attributes on the <application> tag.
-const APP_ATTRS = ['android:usesCleartextTraffic="true"'];
+// Attributes on the <application> tag. One the template already has is
+// replaced, not joined.
+const APP_ATTRS = ['android:usesCleartextTraffic="true"', 'android:allowBackup="false"'];
 
 function patch(xml) {
   let out = xml;
@@ -92,8 +98,9 @@ function patch(xml) {
     const name = attr.split("=")[0];
     const m = TAGS.application.exec(out);
     if (!m) throw new Error("no <application> tag in AndroidManifest.xml");
-    if (m[0].includes(name + "=")) continue;
-    out = out.slice(0, m.index) + m[0].replace(/<application\b/, "<application " + attr) + out.slice(m.index + m[0].length);
+    const had = new RegExp(name + '="[^"]*"');
+    const open = had.test(m[0]) ? m[0].replace(had, attr) : m[0].replace(/<application\b/, "<application " + attr);
+    out = out.slice(0, m.index) + open + out.slice(m.index + m[0].length);
   }
   for (const { inside, xml: entry } of ENTRIES) {
     const name = entry.match(/android:name="([^"]+)"/)[1];
