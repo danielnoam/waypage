@@ -2790,6 +2790,79 @@ function zipOf(files) {
       await ctx.close();
     });
 
+    await test("a note in Pages: going on past the last sheet adds a page with Undo, never the next note; a page with something on it stays", async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+      const q = await ctx.newPage();
+      q.errors = [];
+      q.on("pageerror", (e) => q.errors.push(e.message));
+      await q.goto(ROOT);
+      await q.waitForSelector("#saveUrl");
+      await q.waitForTimeout(1000);
+      // Two notes in one collection: a swipe past the end could go to the next one too.
+      await q.evaluate(async () => {
+        const a = await C.notes.create("lines"), b = await C.notes.create("lines");
+        [a, b].forEach((m, i) => { m.folder = "Mine"; m.folderAt = 1000 + i; });
+        state.pages.unshift(a, b);
+        await C.store.writeIndex(state.pages);
+        setNoteLook({ layout: "pages" });
+        openPage(a.id);
+      });
+      await until(q, () => state.open && C.reader.paged && C.reader.frameDoc && C.reader.frameDoc.querySelector("img[data-page]") && C.reader.pageInfo());
+      await q.waitForTimeout(800);
+      const id = await q.evaluate(() => state.open.id);
+      const now = () => q.evaluate(async () => ({ id: state.open.id, sheets: C.files.noteSheets(), kept: (await C.store.readNote(state.open.id)).sheets.length, page: C.reader.pageInfo().page, pages: C.reader.pageInfo().pages }));
+      const swipe = async (x0, x1) => {
+        await q.evaluate(async ([x0, x1]) => {
+          const target = C.reader.frameDoc.querySelector("img[data-page]");
+          const t = (x) => new Touch({ identifier: 1, target, clientX: x, clientY: 300, screenX: x, screenY: 300 });
+          const fire = (type, list, changed) => target.dispatchEvent(new TouchEvent(type, { touches: list, changedTouches: changed || list, bubbles: true, cancelable: true }));
+          fire("touchstart", [t(x0)]);
+          for (let i = 1; i <= 6; i++) { await new Promise((r) => setTimeout(r, 16)); fire("touchmove", [t(x0 + (x1 - x0) * i / 6)]); }
+          fire("touchend", [], [t(x1)]);
+        }, [x0, x1]);
+        await q.waitForTimeout(900);
+      };
+      const undo = async () => { await q.locator("#toast .toast-act").click(); await q.waitForTimeout(500); };
+      assert.deepStrictEqual(await now(), { id, sheets: 1, kept: 1, page: 1, pages: 1 }, "no screen for the next note");
+      await q.evaluate(() => { state.open.editedAt = 0; });
+      await swipe(300, 60);
+      assert.deepStrictEqual(await now(), { id, sheets: 2, kept: 2, page: 2, pages: 2 }, "a swipe adds a page and goes to it");
+      assert.ok(await q.evaluate(() => state.open.editedAt > 0), "an edit, so sync sends it");
+      assert.strictEqual(await q.locator("#toast").textContent(), "Page addedUndo");
+      assert.ok(await q.evaluate(() => $("toast").getBoundingClientRect().bottom <= document.querySelector(".ink-bar").getBoundingClientRect().top), "over the Draw bar, not on it");
+      await undo();
+      assert.deepStrictEqual(await now(), { id, sheets: 1, kept: 1, page: 1, pages: 1 }, "Undo takes it off");
+      // A key, a held key, and a drawing dragged over the edge.
+      await q.evaluate(() => { document.body.focus(); });
+      await q.keyboard.press("ArrowRight");
+      await q.waitForTimeout(900);
+      assert.strictEqual((await now()).sheets, 2, "a key adds one");
+      await q.evaluate(() => { C.reader.turn(1, false, true); C.reader.turnSide("right", true); });
+      assert.strictEqual((await now()).sheets, 2, "not a key held down, nor a drag");
+      // Something on it: Undo leaves it.
+      await q.evaluate(() => C.ink.addText("Hi"));
+      assert.strictEqual(await q.evaluate(() => C.ink.strokes(2).length), 1);
+      await undo();
+      assert.strictEqual((await now()).sheets, 2, "it stays");
+      assert.ok((await q.locator("#toast").textContent()).startsWith("Something is on that page"));
+      // Turning right to left, forward is the other way.
+      await q.evaluate(() => C.reader.setPicsDir("rtl"));
+      await q.waitForTimeout(400);
+      await swipe(60, 300);
+      assert.deepStrictEqual(await now(), { id, sheets: 3, kept: 3, page: 3, pages: 3 }, "right to left");
+      // Undone from the library, the note closed.
+      await q.evaluate(() => closeReader());
+      await q.waitForTimeout(600);
+      await undo();
+      assert.strictEqual(await q.evaluate(async (id) => (await C.store.readNote(id)).sheets.length, id), 2, "undone after closing");
+      // In Scroll the next note is still offered.
+      await q.evaluate((id) => { setNoteLook({ layout: "scroll" }); openPage(id); }, id);
+      await until(q, () => state.open && !C.reader.paged && C.reader.frameDoc && C.reader.frameDoc.querySelector(".co-after"));
+      assert.ok(await q.evaluate(() => C.reader.frameDoc.querySelector(".co-after").getBoundingClientRect().height > 0));
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await ctx.close();
+    });
+
     await test("a note zoomed in Pages, two up: both pages can be drawn on, and a sheet chosen in Page view is the one shown", async () => {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 752 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
       const q = await ctx.newPage();

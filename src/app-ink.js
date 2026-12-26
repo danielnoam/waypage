@@ -555,6 +555,25 @@ $("readerInk").addEventListener("click", () => inkSet(!C.ink.on));
 $("readerPages").addEventListener("click", () => openPageView());
 // A note grows as you write: a stroke on its last sheet adds one.
 C.ink.onStroke = (n) => { if (n === C.files.noteSheets()) C.files.addSheet(); };
+// And in Pages as you go on past its last sheet (reader.js onPast), with Undo.
+function noteGrow(p) {
+  if (state.open !== p || !C.files.noteHeld()) return false;
+  if (!C.files.addSheet()) { toast(t("A note holds {n} pages at most.", { n: C.notes.MAX_SHEETS })); return false; }
+  const n = C.files.noteSheets();
+  noteResized(p);
+  toast(t("Page added"), t("Undo"), async () => {
+    const did = await C.files.dropSheet(p.id, n).catch(() => null);
+    if (did) noteResized(p);
+    else toast(did === false ? t("Something is on that page now, so it stays.") : t("Couldn't do that. Try again."));
+  });
+  return true;
+}
+// Sheets added or taken off count as an edit, so sync sends the note again.
+function noteResized(p) {
+  p.editedAt = Date.now();
+  indexSoon();
+  if (state.sheet === "pageview") $("readingBody").replaceChildren(SHEETS.pageview.build());
+}
 // What the phone says of the pen: near, the eraser end, a button held.
 if (C.platform.pen.available) {
   C.platform.pen.onState((s) => { C.ink.fromPhone(s); penTestState(s); });

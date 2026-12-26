@@ -2971,6 +2971,8 @@ Keel.i18n.strings("he", {
   "Move {n} pages": { one: "הזזת עמוד אחד", other: "הזזת {n} עמודים" },
   "Moved {n} pages": { one: "עמוד אחד הוזז", other: "{n} עמודים הוזזו" },
   "A note holds {n} pages at most.": "פתק מכיל עד {n} עמודים.",
+  "Page added": "נוסף עמוד",
+  "Something is on that page now, so it stays.": "כבר יש משהו בעמוד הזה, אז הוא נשאר.",
   "Making the pictures…": "יוצר את התמונות…",
   "Couldn't make the pictures. Try again.": "לא הצלחנו ליצור את התמונות. נסו שוב.",
   "A clip for each chapter": "קליפ לכל פרק",
