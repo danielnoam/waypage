@@ -771,6 +771,10 @@
   // ---- The PDF ----
   const hex4 = (s) => { let o = ""; for (let i = 0; i < s.length; i++) o += s.charCodeAt(i).toString(16).padStart(4, "0"); return o; };
   const f2 = (v) => (Math.round(v * 100) / 100).toString();
+  // A right-to-left line in the order it is seen: turned round, but for the
+  // Latin words and the numbers in it, which still run left to right (2026-12).
+  const flip = (s) => [...s].reverse().join("");
+  const asSeen = (s) => flip(s).replace(/[A-Za-z\u00c0-\u024f](?:[^\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]*[A-Za-z\u00c0-\u024f])?|\d(?:[\d.,:/]*\d)?/g, flip);
   function writePdf(pages) {
     const parts = [];
     const at = [];
@@ -794,7 +798,7 @@
       let c = "q " + f2(p.w) + " 0 0 " + f2(p.h) + " 0 0 cm /Im0 Do Q\nBT 3 Tr\n";
       for (const t of p.texts) {
         // Right-to-left text is stored in the order it is seen; the PDF reader turns it back.
-        const s = RTL.test(t.text) ? [...t.text].reverse().join("") : t.text;
+        const s = RTL.test(t.text) ? asSeen(t.text) : t.text;
         const natural = s.length * t.size * 0.5;
         c += "/F1 " + f2(t.size) + " Tf " + f2(natural ? Math.min(400, Math.max(10, t.width / natural * 100)) : 100) + " Tz 1 0 0 1 " + f2(t.x) + " " + f2(p.h - t.y) + " Tm <" + hex4(s) + "> Tj\n";
       }

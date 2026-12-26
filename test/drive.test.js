@@ -26,7 +26,8 @@ async function test(name, fn) {
   catch (e) { console.error("  FAIL - " + name); console.error("    " + String(e.message).split("\n")[0]); process.exitCode = 1; }
 }
 
-const PORT = 5800 + Math.floor(Math.random() * 500);
+// fetch and Chromium refuse some ports (5060, 6000, 6566, 6665 to 6669...): keep them out of the range.
+const PORT = 7600 + Math.floor(Math.random() * 500);
 const ROOT = "http://localhost:" + PORT + "/";
 const ARTICLE = ROOT + "test/fixtures/article.html";
 

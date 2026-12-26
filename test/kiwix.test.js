@@ -19,7 +19,8 @@ if (!pw) {
   process.exit(0);
 }
 
-const PORT = 6300 + Math.floor(Math.random() * 500);
+// fetch and Chromium refuse some ports (5060, 6000, 6566, 6665 to 6669...): keep them out of the range.
+const PORT = 6800 + Math.floor(Math.random() * 500);
 const ROOT = "http://localhost:" + PORT + "/";
 
 let passed = 0;

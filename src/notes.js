@@ -128,6 +128,10 @@
       if (onProgress) onProgress(i, last);
       const texts = [];
       const { c, pw, ph, h } = await sheetCanvas(handle, n, w, strokesOf(n), images, texts);
+      // The words the PDF's own page has (2026-12), so they can still be found and copied.
+      for (const it of await handle.text(n).catch(() => [])) {
+        if (it.s.trim()) texts.push({ text: it.s, size: it.h * ph, x: it.x * pw, y: (it.y + it.h) * ph, width: Math.max(1, it.w * pw) });
+      }
       pages.push({ jpeg: await jpeg(c, 0.9), iw: w, ih: h, texts, w: pw, h: ph });
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -192,7 +196,8 @@
         // A sheet given another paper of its own has it first on the sheet (ink.js backKind).
         return s && s.bg === "pdf" && base ? base.draw(s.n, width) : paper((C.ink && C.ink.backKind(n)) || kind(), width);
       },
-      text: async () => [],
+      // A page of the PDF has its words (2026-12); paper has none.
+      text: async (n) => { const s = sheets[n - 1]; return s && s.bg === "pdf" && base ? base.text(s.n) : []; },
       outline: async () => [],
       close() { if (base) base.close(); },
       // One more sheet of paper at the end; the page that shows it is files.js addSheet.
@@ -329,12 +334,14 @@
     const from = range ? Math.max(0, range.from) : 0, to = range ? Math.min(all.length, range.to) : all.length;
     const list = all.slice(from, to), starts = [];
     const pages = [];
+    // The page's words, written behind its picture (2026-12) so the note keeps them.
+    let texts = [];
     let count = 0;
     const done = async (c, w, h) => {
       if (count >= MAX_SHEETS && !dry) throw new C.files.FileError(t("This is over {MAX_SHEETS} pages long, too long for a note.", { MAX_SHEETS: MAX_SHEETS }));
       count++;
       if (dry) return;
-      pages.push({ jpeg: await jpeg(c, 0.8), iw: w, ih: h, texts: [], w: W, h: Math.round(W * h / w) });
+      pages.push({ jpeg: await jpeg(c, 0.8), iw: w, ih: h, texts, w: W, h: Math.round(W * h / w) });
       if (onProgress) onProgress(pages.length);
       await new Promise((r) => setTimeout(r, 0));
     };
@@ -370,6 +377,7 @@
     const ruler = dry ? document.createElement("canvas").getContext("2d") : null;
     const fresh = () => {
       y = MARGIN;
+      texts = [];
       if (dry) { g = ruler; return; }
       c = document.createElement("canvas");
       c.width = PX; c.height = PY;
@@ -394,7 +402,9 @@
       if (cur) lines.push(cur);
       for (const l of lines) {
         await room(line);
-        if (!dry) { g.font = font; g.fillStyle = "#1c1b19"; g.fillText(l, MARGIN + indent, y + size); }
+        if (!dry) { g.font = font; g.fillStyle = "#1c1b19"; g.fillText(l, MARGIN + indent, y + size);
+          const k = W / PX;
+          texts.push({ text: l, size: size * k, x: (MARGIN + indent) * k, y: (y + size) * k, width: Math.max(1, g.measureText(l).width * k) }); }
         y += line;
       }
       y += gap;

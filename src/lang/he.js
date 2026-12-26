@@ -997,6 +997,7 @@ Keel.i18n.strings("he", {
   "In many clips and files at once": "בהרבה קטעים וקבצים בבת אחת",
   "Find chapters on this page": "חיפוש פרקים בדף הזה",
   "Find in this clip": "חיפוש בקטע הזה",
+  "Find in this note": "חיפוש בפתק הזה",
   "Find is a pattern, with $1 and so on in Replace with": "החיפוש הוא תבנית, עם $1 וכן הלאה בשדה ההחלפה",
   "Find it below": "אפשר למצוא אותו למטה",
   "Find it in Discover": "חיפוש בגילוי",

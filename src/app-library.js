@@ -1979,6 +1979,7 @@ function pageSheet(p, where) {
         typeof makeAudiobook === "function" && canVoice() && voiceable(p) ? menuRow(voicedSound(p) ? t("Save the narration again") : t("Save the narration"), () => back().then(() => makeAudiobook({ page: p }))) : null,
         typeof makeAudiobook === "function" && voicedSound(p) ? menuRow(t("Remove the saved narration"), () => back().then(() => dropVoiced(p))) : null,
         inReader && !p.note && !C.files.printed(p) ? menuRow(t("Find in this clip"), () => back().then(openFind)) : null,
+        inReader && p.note && notePdfPages() ? menuRow(t("Find in this note"), () => back().then(openFind)) : null,
         inReader && !p.note && !C.files.printed(p) && C.reader.links(p.url).length ? menuRow(t("Save linked pages"), () => back().then(() => openSheet("links"))) : null,
         p.note ? null : menuRow(p.finished ? t("Mark as unread") : t("Mark as read"), () => markRead([p], !p.finished).then(draw)),
         // The page changed since (1.38.0): fetched again in its place.
