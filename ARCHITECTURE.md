@@ -1390,8 +1390,11 @@ adds a line here.
 - The web copy shares `danielnoam.github.io`'s storage with every other
   Pages site on that account, so its sync token is as safe as the least
   safe of them.
-- Android Auto Backup stays on: Google's backup is end-to-end encrypted
-  with the screen lock, and it carries the library to a new phone.
+- Android's cloud backup is off (2026-12-26, as in LifeLog and Tripboard;
+  it was on from 1.29.1): it would put the sync token in the phone's
+  Google backup. The cost: a new phone gets the library from GitHub sync
+  or a Drive backup, not from Google's restore, and someone with neither
+  starts empty.
 - App lock is a gate, not encryption: it keeps out someone holding the
   unlocked phone, not someone with the files or developer tools.
 - Newsletters go through Kill the Newsletter, which receives and can read

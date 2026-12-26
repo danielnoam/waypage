@@ -133,7 +133,7 @@ test("versionCode goes up with every version", () => {
 
 test("the manifest gains the updater's permission and the share target, once", () => {
   const xml = '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n' +
-    '    <application android:label="Waypage">\n' +
+    '    <application android:allowBackup="true" android:label="Waypage">\n' +
     '        <activity\n            android:name=".MainActivity"\n            android:launchMode="singleTask"\n            android:exported="true">\n' +
     '            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n            </intent-filter>\n' +
     '        </activity>\n    </application>\n</manifest>\n';
@@ -143,6 +143,9 @@ test("the manifest gains the updater's permission and the share target, once", (
   assert.ok(/android.intent.action.SEND"[\s\S]*android.intent.category.DEFAULT"[\s\S]*android:mimeType="text\/plain"/.test(activity));
   assert.ok(/android.intent.action.VIEW"[\s\S]*android:mimeType="application\/epub\+zip"[\s\S]*android:mimeType="application\/x-cbz"/.test(activity));
   assert.ok(activity.includes('<meta-data android:name="android.app.shortcuts" android:resource="@xml/waypage_shortcuts" />'));
+  // No cloud backup: the template's value is replaced, not joined.
+  const app = /<application\b[^>]*>/.exec(once)[0];
+  assert.deepStrictEqual([app.includes('android:allowBackup="false"'), app.split("allowBackup").length, app.includes('usesCleartextTraffic="true"')], [true, 2, true]);
   assert.strictEqual(manifest.patch(once), once);
   assert.throws(() => manifest.patch("<manifest><application></application></manifest>"));
 });
