@@ -1967,7 +1967,7 @@ span.update-text { cursor: default; }
 .storage-pages[hidden] { display: none; }
 /* Sync history: tap a version to fold out what it would change; Put back is its own button. */
 .history-row { padding: 0; gap: 0; }
-.history-fold, .history-put { display: flex; align-items: center; align-self: stretch; min-height: 52px; background: transparent; border: 0; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.history-fold, .history-put { display: flex; align-items: center; align-self: stretch; min-height: 52px; background: transparent; border: 0; font: inherit; text-align: start; cursor: pointer; color: inherit; }
 .history-fold { flex: 1; min-width: 0; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); }
 .history-put { flex-shrink: 0; padding: var(--s-2) var(--s-4); color: var(--accent); font-size: var(--fs-meta); border-inline-start: 1px solid var(--line); }
 .history-put:disabled { color: var(--muted); cursor: default; }

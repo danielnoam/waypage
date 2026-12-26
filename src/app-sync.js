@@ -975,13 +975,15 @@ function syncShare() {
 }
 
 // Opening the web copy from a setup link (a phone's camera on the code)
-// turns sync on there. The token leaves the address bar first.
+// turns sync on there. The token leaves the address bar first. It asks,
+// and not before the app lock is open: anyone can make a link with their
+// own token in it, and this library would go to their repo.
 async function takeSetupLink() {
-  if (!C.sync.tokenIn(location.hash)) return;
-  const hash = location.hash;
-  history.replaceState(history.state, "", location.pathname + location.search);
-  if (C.sync.on) return;
-  const err = await connectSync(hash);
+  const link = window.Keel.setupLink.take();
+  if (!link || C.sync.on) return;
+  await lockOpened();
+  if (!confirm(t("Turn on sync here with this setup link? Your library would sync through the GitHub account the link was made on. Only continue if you made it yourself, on another device of yours."))) return;
+  const err = await connectSync(link.token);
   toast(err || t("Sync is on. Your library is on its way."));
 }
 

@@ -124,6 +124,10 @@ src/keel/platform.js  where it runs (phone, browser), app-build.json, links out 
 src/keel/releases.js  the app's releases on GitHub: the update check, the Test builds list, opening one in the browser (from keel, below)
 src/keel/update.js    the APK download and Android's installer behind platform.js's downloadUpdate (from keel, below)
 src/keel/place.js   the wheel and mouse drag on sideways rows (Keel.place.sideRows), and menus clear of the phone's bars (from keel, below)
+src/keel/lock.js    how the app lock's passcode is hashed and checked, and the wait after wrong tries (from keel, below); app-lock.js is the rest
+src/keel/setuplink.js  sync's setup link: made, read, and taken out of the address bar (from keel, below)
+src/keel/share.js   the share sheet for a file, a link or text (from keel, below)
+src/keel/mcp.js     an MCP server's protocol, for the other apps (from keel); not used here
 src/keel/syncguard.js  Waypage's sync guards made for the other apps (from keel); not loaded, Waypage keeps its own
 src/keel/motion.js  the motion engine: springs sampled into CSS linear(), every move, reduced motion and Animations off (from keel, below); src/motion.js gives it Waypage's springs
 src/keel/sw-preview.js  sw.js's half of a test build in the browser (from keel, below)
@@ -1051,9 +1055,9 @@ offers any version higher than its own. A merge without a bump only
 refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
-`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
+`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/lock.js`, `src/keel/setuplink.js`, `src/keel/share.js`, `src/keel/mcp.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
 `tools/release.js`, the build tools (`tools/app-config.js`, `build-www.js`, `android-manifest.js`, `android-version.js`, `ios-project.js`, `sign-apk.sh`, `test-build.sh`, `test-labels.js`, and `tools/desktop-files.js`, unused here), `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
-`test/keel.test.js`, the github-pages skill) come from keel
+`test/keel.test.js`, `test/run-all.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
 `keel.test.js` fails. Change them in keel, tag a release there, then run
 `node tools/keel-sync.js v<version>` in a PR here.

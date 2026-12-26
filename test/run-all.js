@@ -11,10 +11,10 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-// TEST_SHARD=i/n runs one slice, for CI's machines (tests.yml). ui.test.js
-// runs in every slice and picks its own tests (UI_SHARD); slice 1 has its
-// long chain on one page, so the other files are dealt round the rest,
-// biggest first.
+// TEST_SHARD=i/n runs one slice, for an app whose CI spreads them over
+// machines. ui.test.js, the long one, runs in every slice and picks its own
+// tests (UI_SHARD); slice 1 has only that, so the other files are dealt
+// round the rest, biggest first.
 const [SHARD, SHARDS] = (process.env.TEST_SHARD || "1/1").split("/").map(Number);
 let files = fs.readdirSync(__dirname)
   .filter((f) => f.endsWith(".test.js"))
@@ -23,7 +23,7 @@ if (SHARDS > 1) {
   const rest = files.filter((f) => f !== "ui.test.js")
     .sort((a, b) => fs.statSync(path.join(__dirname, b)).size - fs.statSync(path.join(__dirname, a)).size);
   const slice = rest.filter((f, i) => 2 + (i % (SHARDS - 1)) === SHARD);
-  files = ["ui.test.js", ...slice].sort();
+  files = files.filter((f) => f === "ui.test.js" || slice.includes(f));
   process.env.UI_SHARD = SHARD + "/" + SHARDS;
 }
 

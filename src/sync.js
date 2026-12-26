@@ -947,11 +947,9 @@
   // Another device joins from a link to the web copy with the token after
   // the # (which a browser never sends to the server), as LifeLog's setup
   // link does; the app takes the same link from a QR code or pasted.
-  const tokenIn = (text) => {
-    const m = /[#&]t=([^&\s]+)/.exec(String(text || ""));
-    try { return m ? decodeURIComponent(m[1]) : null; } catch (e) { return null; }
-  };
-  const setupLink = (base) => (cfg ? base + "#t=" + encodeURIComponent(cfg.token) : null);
+  // Made and read by keel's setuplink.js.
+  const tokenIn = (text) => (window.Keel.setupLink.read(text) || {}).token || null;
+  const setupLink = (base) => window.Keel.setupLink.make(base, { token: cfg && cfg.token });
 
   async function connect(token) {
     const was = cfg;
