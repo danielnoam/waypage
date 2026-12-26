@@ -46,6 +46,7 @@ server.js           zero-dependency static server for local work (start.cmd on W
 sw.js               offline cache for the web copy; its ASSETS list is also what goes into the apps
 manifest.json       the web copy as an installable app
 privacy.html, terms.html   the pages Google's OAuth branding links to
+src/phone-backup.js runs in <head>: what the phone's Google backup gets of the settings (never the sync token), and puts it back on a new phone
 src/boot.js         runs in <head>: puts the saved theme on <html> before the first frame
 src/language.js     runs in <head>: picks English or Hebrew, sets lang and dir on <html>, loads the Hebrew words; gives every script t() and tn()
 src/lang/he.js      the Hebrew for every English word the app shows, keyed by the English
@@ -101,14 +102,15 @@ src/imports.js      Pocket, Instapaper, Omnivore, Raindrop, Wallabag exports, Ki
 src/stats.js        reading stats and the reading pace
 src/activity.js     Share reading activity: builds activity/reading.json (docs/reading-activity.md)
 src/dict.js         StarDict dictionaries in IndexedDB
-src/extensions.js   extensions: the catalogue, on or off per device, loading an extension's scripts once it is on. **Adding one:** an entry here (id, title, note, scripts, and `place`: the sidebar icon's paths, its name, what to say when its code didn't load; `find`: Settings search words), a hidden `<main id="id">` in index.html, its scripts in sw.js's ASSETS, and in its own shell file `EXT_PLACES.id = draw` (and `EXT_PAGES.id` for its Settings page). The core asks `C.ext.places()` and `C.ext.place(id)` and never names an extension (`extensions.test.js` fails if it does; Anki's own sync in sync.js and its switch on the Sync screen are the listed exceptions). A list Sync should carry is a `sync` entry too, see Sync
+src/extensions.js   extensions: the catalogue, on or off per device, loading an extension's scripts once it is on. **Adding one:** an entry here (id, title, note, scripts, and `place`: the sidebar icon's paths, its name, what to say when its code didn't load; `find`: Settings search words), a hidden `<main id="id">` in index.html, its scripts in sw.js's ASSETS, and in its own shell file `EXT_PLACES.id = draw` (and `EXT_PAGES.id` for its Settings page). A place of books starts from `app-shelves.js`. The core asks `C.ext.places()` and `C.ext.place(id)` and never names an extension (`extensions.test.js` fails if it does; Anki's own sync in sync.js and its switch on the Sync screen are the listed exceptions). A list Sync should carry is a `sync` entry too, see Sync
 src/fsrs.js         the Anki extension's scheduler: FSRS-5 in plain JS; loaded only once Anki is on (as are anki.js and app-anki.js: not in index.html, but in sw.js's ASSETS)
 src/sqlite.js       a read-only SQLite reader (table b-trees and overflow pages, UTF-8), loaded with the Anki extension, for opening an Anki deck
 src/anki-import.js  reads an Anki deck (.apkg: a zip with a SQLite collection) into cards and reviews, and Anki's text export's counterpart lives in anki.js; loaded with the Anki extension
 src/anki.js         the Anki extension's engine: decks, cards and a review log (anki/ beside the library, per-device log), each card's schedule replayed from the log
 src/calibre.js      the Calibre extension's library folder: picked once (the Files plugin, or a browser's folder picker kept in IndexedDB), metadata.db read with sqlite.js into books, a book's best file and its cover read from the folder by path
 src/app-calibre.js  the Calibre extension's place: the books as covers with search, sort and tag, a book's sheet (Read it from the folder, or Copy into your Library), Settings › Extensions › Calibre
-src/servers.js      the list of servers Catalogs, WebDAV and Audiobookshelf each keep: stored with its passwords or tokens, the removed ones remembered, `shared()` without secrets for sync, `mergeIn()` from another device (a secret stays only for the same user on the same server, `servers.same`); loaded with any of the three
+src/servers.js      the list of servers Catalogs, WebDAV and Audiobookshelf each keep: stored with its passwords or tokens, the removed ones remembered, `shared()` without secrets for sync, `mergeIn()` from another device (a secret stays only for the same user on the same server, `servers.same`); what the three's code repeated about an address (`servers.host`, `home`, `basic`, `plain`); loaded with any of the three
+src/app-shelves.js  what the places of Catalogs, WebDAV, Audiobookshelf and Calibre share: `shelf()` (the search field, reading, the body, folders), `serverShelf()` (the picker, a missing password, the Settings page, following the list), `serverSheet()` (add, change, remove), a book's cover, card and sheet; loaded before any of the four
 src/opds.js         the Catalogs extension's catalogs: the list on this device, OPDS 1 (Atom) and 2 (JSON) feeds read into folders and books, search, a book's file with the catalog's login
 src/app-catalogs.js the Catalogs extension's screens: the Catalogs place in the sidebar (folders, books, search), the Add a catalog sheet, Settings › Extensions › Catalogs
 src/webdav.js       the WebDAV extension's servers: the list on this device, a PROPFIND answer read into folders and books, a book's picture found beside it, a file with the server's login
@@ -124,6 +126,10 @@ src/keel/platform.js  where it runs (phone, browser), app-build.json, links out 
 src/keel/releases.js  the app's releases on GitHub: the update check, the Test builds list, opening one in the browser (from keel, below)
 src/keel/update.js    the APK download and Android's installer behind platform.js's downloadUpdate (from keel, below)
 src/keel/place.js   the wheel and mouse drag on sideways rows (Keel.place.sideRows), and menus clear of the phone's bars (from keel, below)
+src/keel/lock.js    how the app lock's passcode is hashed and checked, and the wait after wrong tries (from keel, below); app-lock.js is the rest
+src/keel/setuplink.js  sync's setup link: made, read, and taken out of the address bar (from keel, below)
+src/keel/share.js   the share sheet for a file, a link or text (from keel, below)
+src/keel/mcp.js     an MCP server's protocol, for the other apps (from keel); not used here
 src/keel/syncguard.js  Waypage's sync guards made for the other apps (from keel); not loaded, Waypage keeps its own
 src/keel/motion.js  the motion engine: springs sampled into CSS linear(), every move, reduced motion and Animations off (from keel, below); src/motion.js gives it Waypage's springs
 src/keel/sw-preview.js  sw.js's half of a test build in the browser (from keel, below)
@@ -137,6 +143,8 @@ assets/             icon and splash sources for the apps
 icons/, icon.svg    app icons
 worker/             the web copy's fetch proxy, a Cloudflare Worker (worker.js, wrangler.toml, README.md has the setup)
 native/share/       the Capacitor plugin package (Android Java, iOS Swift): share target, Files, Speech, Downloads, Feeds, Widgets, SignIn, Translate, Drive, VolumeKeys, Pen, Brightness, AppLock, Kokoro (voices for Narrate, with the com/k2fsa/sherpa/onnx mirror of sherpa-onnx's JNI classes; on iOS KokoroVoice plays them for SpeechPlugin, and ios/Sherpa/bz2 is libbz2's module map for unpacking), Look (the theme's colour on the window and WebView at the next start), Audiobook (AudiobookService plays with the screen off, AVPlayer on iOS; Listen writes transcripts with sherpa-onnx's offline recognizer; Voicing speaks text into an audiobook, Voicing.swift on iOS), Car (Android Auto: CarService, Car's one shared media session), Dav (a WebDAV PROPFIND written over a socket, for Files' davList), PageRender, FileSave, Print, Connection, and the iOS share extension and widgets
+tools/app-build.js  what Waypage adds to its builds: Android manifest entries, iOS Info.plist keys and the changes to its two delegates
+tools/app-config.js  what the build tools ask about the app: keel.config.json's values and app-build.js (from keel)
 tools/build-www.js  copies sw.js's ASSETS into www/ for the apps, writes app-build.json
 tools/android-manifest.js, tools/android-version.js, tools/android-size.js, tools/ios-project.js, tools/ios-extensions.rb   patch the generated native projects
 tools/release.js    bumps the three version places and dates CHANGELOG.md's Unreleased entry
@@ -148,6 +156,7 @@ tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into t
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
 tools/rebuild-test-builds.js  builds the open pull requests' test builds again after a minor or major release
+tools/test-labels.js       which test builds a pull request's labels ask for (tools/test-build.sh)
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -163,7 +172,7 @@ keel.config.json, keel.lock.json  the files shared with LifeLog through keel (se
 design/             the design canvas's artboards, for the exact markup
 docs/PROPOSAL.md    the original architecture, storage, legal and store reasoning
 docs/shots/         the README's screenshots
-.github/workflows/  test.yml (every PR), pages.yml (the web copy after the tests, with unreleased/), android.yml and ios.yml (builds, releases, test builds), test-builds.yml (test labels: build on, remove off), worker.yml (deploys worker/ to Cloudflare), discover-check.yml (Discover's list, weekly), auto-merge.yml (turns on auto-merge for Daniel's PRs)
+.github/workflows/  tests.yml (every PR), pages.yml (the web copy after the tests, with unreleased/), android.yml and ios.yml (when the apps build), keel-android.yml, keel-ios.yml and keel-pages.yml (how, from keel; keel-desktop.yml comes along unused), test-builds.yml (test labels: build on, remove off), worker.yml (deploys worker/ to Cloudflare), discover-check.yml (Discover's list, weekly), auto-merge.yml (turns on auto-merge for Daniel's PRs)
 ```
 
 ## Load order and the one scope
@@ -1048,12 +1057,15 @@ offers any version higher than its own. A merge without a bump only
 refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
-`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
-`tools/release.js`, `tools/android-version.js`, `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
-`test/keel.test.js`, the github-pages skill) come from keel
+`src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/lock.js`, `src/keel/setuplink.js`, `src/keel/share.js`, `src/keel/mcp.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
+`tools/release.js`, the build tools (`tools/app-config.js`, `build-www.js`, `android-manifest.js`, `android-version.js`, `ios-project.js`, `sign-apk.sh`, `test-build.sh`, `test-labels.js`, and `tools/desktop-files.js`, unused here), `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
+`test/keel.test.js`, `test/run-all.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
 `keel.test.js` fails. Change them in keel, tag a release there, then run
 `node tools/keel-sync.js v<version>` in a PR here.
+What's Waypage's own in a build is in `keel.config.json` (the key's alias,
+an APK per CPU type, what the `test` label builds) and `tools/app-build.js`,
+which keel reads and never writes.
 
 The app's home is index.html's `keel-site` and `keel-repo` metas: where
 installed copies look for unreleased builds and the web address they
@@ -1063,7 +1075,9 @@ address (keel README, "Moving an app").
 
 ## The phone apps
 
-- **Android:** `.github/workflows/android.yml` generates the Capacitor
+- **Android:** `.github/workflows/android.yml` says when, keel's
+  `keel-android.yml` how, and `steps` in `keel.config.json` what Waypage
+  adds (`tools/app-config.js` lists the places). It generates the Capacitor
   project, patches it (`tools/android-manifest.js`,
   `tools/android-version.js`), builds an APK on every push to `main`
   (a branch only with a test label), signs it with the release key (secrets
@@ -1080,6 +1094,10 @@ address (keel README, "Moving an app").
   Every signed build of `main` is also the unreleased channel's: the
   artifact `unreleased-android`, which `pages.yml` serves from the site's
   `unreleased/` for About → Unreleased builds (2026-11-18).
+  `main`'s APK and IPA wait for the tests (a test build doesn't), and a later merge never cancels a
+  build of `main`, which may be a release. The release key signs `main`
+  and test builds only: a run by hand on another branch gets a throwaway
+  key and publishes nothing.
   Without the secrets it builds a test APK and publishes nothing.
 - **Test builds (1.48.0 as previews, by label since 1.49.1, renamed 1.50.0):** on any other branch whose
   open pull request has a test label, `tools/test-build.sh` remakes the pre-release `test-<branch>`
@@ -1138,7 +1156,8 @@ address (keel README, "Moving an app").
   older name `waypage-preview`, and the app still reads `preview-` tags.)
 - **iOS:** `.github/workflows/ios.yml` builds an unsigned `Waypage.ipa`
   on a Mac runner (`tools/ios-project.js`, `tools/ios-extensions.rb` add
-  the share extension and widgets) and attaches it to the same release.
+  the share extension and widgets, `tools/sign-ipa.sh` signs each with its
+  entitlements) and attaches it to the same release.
   Install it with AltStore or SideStore.
 - **Locally:** `npm install`, `npm run android:sync`, then open `android/`
   in Android Studio. `android/`, `ios/` and `www/` are generated and
@@ -1156,7 +1175,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `testnotes.test.js` (what to test, read from a pull request's description) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `testnotes.test.js` (what to test, read from a pull request's description) and `phonebackup.test.js` (what Google's backup gets of the settings, and a new phone getting them back) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -1393,8 +1412,19 @@ adds a line here.
 - The web copy shares `danielnoam.github.io`'s storage with every other
   Pages site on that account, so its sync token is as safe as the least
   safe of them.
-- Android Auto Backup stays on: Google's backup is end-to-end encrypted
-  with the screen lock, and it carries the library to a new phone.
+- Android's Google backup is on, without the sync token (2026-12-26; from
+  1.29.1 it took everything, token included). It gets the library's files,
+  Anki cards, added fonts and a copy of the settings from `src/phone-backup.js`, never
+  the WebView's storage: not the token, server passwords, App lock or
+  site sign-ins. So a new phone starts with the library and no lock, and
+  sync and servers are signed in to again. The library itself, feeds and
+  newsletter addresses included, does go to Google, encrypted with the
+  phone's screen lock when it has one. Android's phone-to-phone move carries
+  the same and no more.
+- Google keeps 25 MB per app. A library over that isn't backed up at all,
+  and Android doesn't say so: GitHub sync or a Drive backup is the one to
+  count on. A library kept in Documents or a picked folder isn't in it
+  either.
 - App lock is a gate, not encryption: it keeps out someone holding the
   unlocked phone, not someone with the files or developer tools.
 - Newsletters go through Kill the Newsletter, which receives and can read

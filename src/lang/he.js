@@ -2500,6 +2500,7 @@ Keel.i18n.strings("he", {
   "Try your pen": "ניסיון העט",
   "Turn off app lock": "כיבוי נעילת האפליקציה",
   "Turn on": "הפעלה",
+  "Turn on sync here with this setup link? Your library would sync through the GitHub account the link was made on. Only continue if you made it yourself, on another device of yours.": "להפעיל כאן סנכרון עם קישור ההגדרה הזה? הספרייה תסתנכרן דרך חשבון GitHub שבו הקישור נוצר. כדאי להמשיך רק אם יצרת אותו בעצמך, במכשיר אחר שלך.",
   "Turn on app lock": "הפעלת נעילת האפליקציה",
   "Turn on GitHub sync to see earlier versions of your library.": "כדי לראות גרסאות קודמות של הספרייה, מפעילים סנכרון GitHub.",
   "Turn one on to leave it out of every chapter.": "מפעילים אחד כדי להשמיט אותו מכל פרק.",

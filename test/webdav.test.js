@@ -223,8 +223,7 @@ function javaCheck() {
       await p.evaluate((base) => {
         const W = window.Waypage.webdav;
         W.mergeIn({ v: 1, list: [...W.shared().list, { id: "w2", title: "Cloud", url: base, user: "daniel", at: Date.now() + 1000 }], gone: {} });
-        store("waypage.webdav.pick", "w2");
-        wdPick = "w2";
+        wdShelf.choose("w2");
         goPlace("webdav");
       }, BASE);
       assert.strictEqual(await p.evaluate(() => window.Waypage.webdav.list().find((s) => s.title === "Home NAS").pass), "pw", "a password typed here stays");

@@ -6409,6 +6409,13 @@ c("bk1", { at: 0.01 })]);
       assert.ok(await q.locator("#readerAloud").isVisible());
       // Icons, with only the open tab's name in view.
       assert.deepStrictEqual(await q.locator(".sheet-tabs .tab-name").evaluateAll((n) => n.filter((x) => x.getBoundingClientRect().width > 2).length), 1);
+      // Too narrow for them all (big text, a small phone): the row scrolls
+      // inside its box, and the picked tab is brought into view.
+      await q.setViewportSize({ width: 260, height: 700 });
+      const row = await q.locator(".sheet-tabs").evaluate((s) => ({ over: s.scrollWidth > s.clientWidth, out: s.getBoundingClientRect().right > document.documentElement.clientWidth + 1 }));
+      assert.ok(row.over && !row.out, JSON.stringify(row));
+      await q.locator(".sheet-tabs .seg-item").last().click();
+      await until(q, () => { const s = document.querySelector(".sheet-tabs"); const a = s.getBoundingClientRect(), b = s.querySelector("input:checked").parentElement.getBoundingClientRect(); return s.scrollLeft > 0 && b.right <= a.right + 1; });
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
       await q.context().close();
     });
@@ -8122,6 +8129,55 @@ c("bk1", { at: 0.01 })]);
       assert.strictEqual(await q.evaluate(() => localStorage.getItem("waypage.theme")), null, "settings went too");
       assert.ok(!(await q.evaluate(() => lockUp())));
       assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("app lock: a passcode set before keel's lock still opens, and keeps its settings", async () => {
+      const q = await page(browser, 390);
+      // The record 1.79.0 wrote for 2580, hashed here as it did, in Node.
+      const salt = "00112233445566778899aabbccddeeff";
+      const old = { v: 1, salt, iter: 210000, hash: require("crypto").pbkdf2Sync("2580", Buffer.from(salt, "hex"), 210000, 32, "sha256").toString("hex"), len: 4, bio: true, after: 300000 };
+      await q.evaluate((c) => localStorage.setItem("waypage.lock", JSON.stringify(c)), old);
+      await q.reload();
+      await until(q, () => typeof lockUp === "function" && lockUp());
+      await q.keyboard.type("1111");
+      await until(q, () => (JSON.parse(localStorage.getItem("waypage.lockTries")) || {}).n === 1);
+      assert.ok(await q.evaluate(() => lockUp()), "a wrong one opened it");
+      await until(q, () => !document.querySelector("#lockKeys button").disabled);
+      await q.keyboard.type("2580");
+      await until(q, () => !lockUp());
+      assert.deepStrictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.lock"))), old, "the record changed");
+      assert.strictEqual(await q.evaluate(() => JSON.parse(localStorage.getItem("waypage.lockTries"))), null);
+      assert.deepStrictEqual(q.errors, [], q.errors.join(" | "));
+      await q.context().close();
+    });
+
+    await test("a setup link asks before it connects, once the app lock is open", async () => {
+      const q = await page(browser, 390);
+      const asked = [];
+      let answer = false;
+      q.on("dialog", (d) => { asked.push(d.message()); return answer ? d.accept() : d.dismiss(); });
+      const link = (token) => q.evaluate(async (token) => {
+        window.tried = [];
+        C.sync.connect = async (t) => { window.tried.push(t); throw new Error("no network here"); };
+        location.hash = "#t=" + token;
+      }, token);
+      await link("someone-elses");
+      await until(q, () => !location.hash);
+      await q.waitForTimeout(300);
+      assert.strictEqual(asked.length, 1);
+      assert.ok(/Only continue if you made it yourself/.test(asked[0]), asked[0]);
+      assert.deepStrictEqual(await q.evaluate(() => window.tried), [], "it connected without a yes");
+      await q.evaluate(async () => { await passcode.set("2580"); lockShow("unlock"); });
+      answer = true;
+      await link("mine");
+      await until(q, () => !location.hash);
+      await q.waitForTimeout(300);
+      assert.strictEqual(asked.length, 1, "asked over the lock");
+      await q.keyboard.type("2580");
+      await until(q, () => window.tried.length === 1);
+      assert.deepStrictEqual(await q.evaluate(() => window.tried), ["mine"]);
+      assert.strictEqual(asked.length, 2);
       await q.context().close();
     });
 

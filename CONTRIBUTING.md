@@ -334,7 +334,7 @@ into the GitHub release notes. Only a release PR edits CHANGELOG.md.
 
 **How a change gets in:** `main` takes only pull requests. Push a
 branch, open a PR, and merge it when the **Tests** check is green
-(`.github/workflows/test.yml` runs `node test/run-all.js` with
+(`.github/workflows/tests.yml` runs `node test/run-all.js` with
 Playwright on every PR and on `main`, split over four machines, see
 [ARCHITECTURE.md › Tests and screenshots](ARCHITECTURE.md#tests-and-screenshots); a PR that only changes Markdown
 runs just `build.test.js` and `docs.test.js`, which read it). No review is required: anyone
@@ -360,7 +360,9 @@ secrets, so it can't sign or publish anything.
   **Unreleased builds** (Android, per device) offers it. Hidden, not
   private: the repo is public. It keeps the last release's version, so
   it installs over the release and the next release installs over it.
-- `.github/workflows/android.yml` and `ios.yml` build on every push to
+- `.github/workflows/android.yml` and `ios.yml` (how they build is in keel's
+  `keel-android.yml` and `keel-ios.yml`, Waypage's own steps in
+  `keel.config.json`) build on every push to
   `main`, and on a branch push only when its open pull request has a
   test label (a quick `gate` job checks first). Pushes that only touch `**.md`, `test/**` or `.claude/**`
   don't run them. A pull request labelled for it gets its build on

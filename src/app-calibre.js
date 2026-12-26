@@ -3,10 +3,10 @@
 // title, author, series or tag. A book reads from the folder where it is,
 // or is copied into the Library; either way it becomes a File, its series
 // a collection in order and its Calibre tags Waypage's tags. Shell file,
-// loaded only once the extension is on.
+// loaded only once the extension is on, after app-shelves.js, which has
+// what it shares with the other places of books.
 
 const cb = { books: null, busy: false, error: "", sort: load("waypage.calibre.sort", "added"), tag: "", shown: 60, state: "" };
-let cbHead = null;
 
 function calibreWhy(e) {
   const m = (e && e.message) || "";
@@ -16,14 +16,17 @@ function calibreWhy(e) {
   return t("Couldn't read the folder. Pick it again in Settings › Extensions › Calibre.");
 }
 
-async function calibreRead(force) {
+const cbShelf = shelf({ id: "calibre", at: cb, why: calibreWhy, draw: calibreDraw,
+  search: { label: t("Search your Calibre library"), hint: () => t("Search your Calibre library") },
+  typed: () => { cb.shown = 60; calibreDraw(); } });
+
+function calibreRead(force) {
   if (cb.busy) return;
-  cb.busy = true;
-  cb.error = "";
-  calibreDraw();
-  try { cb.books = await C.calibre.books(force); } catch (e) { cb.books = null; cb.error = calibreWhy(e); }
-  cb.busy = false;
-  calibreDraw();
+  cbShelf.read(async () => {
+    let books = null;
+    try { books = await C.calibre.books(force); } finally { cb.books = books; }
+    return () => {};
+  });
 }
 
 // Whether a book is in the Library already: by Calibre's id for it.
@@ -64,17 +67,9 @@ async function calibreAdd(b, copy) {
   }
 }
 
-function calibreSearchHead() {
-  const input = el("input", { type: "search", "aria-label": t("Search your Calibre library"), placeholder: t("Search your Calibre library"), autocomplete: "off", spellcheck: "false", enterkeyhint: "search", dir: "auto" });
-  input.addEventListener("input", () => { cb.shown = 60; calibreDraw(); });
-  const box = el("div", { class: "search dz-search", role: "search" }, input);
-  box.insertAdjacentHTML("afterbegin", '<svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>');
-  return el("div", { class: "dz-head" }, box);
-}
-
 const CB_SORTS = [["added", t("Recently added")], ["title", t("Title")], ["author", t("Author")], ["series", t("Series")]];
 function calibreList() {
-  const q = cbHead ? cbHead.querySelector("input").value.trim().toLowerCase() : "";
+  const q = cbShelf.words().toLowerCase();
   let list = (cb.books || []).filter((b) => (!cb.tag || b.tags.includes(cb.tag))
     && (!q || [b.title, b.by, b.series, ...b.tags].some((x) => String(x).toLowerCase().includes(q))));
   const by = { added: (a, b) => b.added - a.added, title: (a, b) => a.sort.localeCompare(b.sort), author: (a, b) => a.authorSort.localeCompare(b.authorSort) || a.sort.localeCompare(b.sort),
@@ -82,72 +77,38 @@ function calibreList() {
   return list.slice().sort(by);
 }
 
-// Covers come from the folder as they scroll into view.
-const cbSeen = "IntersectionObserver" in window ? new IntersectionObserver((xs) => {
-  for (const x of xs) {
-    if (!x.isIntersecting) continue;
-    cbSeen.unobserve(x.target);
-    const b = x.target._book, art = x.target;
-    C.calibre.cover(b).then((url) => {
-      if (!url) return;
-      const img = el("img", { src: url, alt: "" });
-      img.addEventListener("load", () => art.classList.add("has-img"));
-      art.prepend(img);
-    });
-  }
-}, { rootMargin: "400px" }) : null;
-
+const calibreCover = (b) => () => C.calibre.cover(b);
 function calibreBook(b) {
-  const had = calibreHas(b);
-  const art = el("span", { class: "dz-cover", "aria-hidden": "true" }, el("span", { class: "dz-cover-t", dir: "auto" }, b.title));
-  art._book = b;
-  if (b.cover && cbSeen) cbSeen.observe(art);
-  const meta = [b.by, b.series ? b.series + (b.index ? " " + b.index : "") : ""].filter(Boolean).join(" · ");
-  return el("button", { class: "dz-book", type: "button", role: "listitem", "data-key": "cb:" + b.uuid,
-    "aria-label": had ? t("{title}, in your library", { title: b.title }) : b.title, onclick: () => openMenu("calibreBook", b) },
-    el("span", { class: "dz-art" }, art, had ? el("span", { class: "dz-mark on" }, dzIcon("check", 16)) : null),
-    el("span", { class: "dz-bt", dir: "auto" }, b.title),
-    meta ? el("span", { class: "dz-bm", dir: "auto" }, meta) : null);
+  return shelfBook({ key: "cb:" + b.uuid, title: b.title, art: shelfCover(b.title, b.cover && calibreCover(b)), had: calibreHas(b),
+    by: [b.by, b.series ? b.series + (b.index ? " " + b.index : "") : ""].filter(Boolean).join(" · "), onclick: () => openMenu("calibreBook", b) });
 }
 
 function calibreDraw() {
   if (state.place !== "calibre") return;
-  const root = $("calibre");
   const f = C.calibre.folder();
   if (!f || cb.state === "none") {
-    fill(root, el("div", { class: "empty" },
-      el("h2", { class: "empty-title" }, t("Pick your Calibre library")),
-      el("p", { class: "empty-text" }, C.calibre.canPick ? t("The folder with metadata.db in it, synced to this device or on it. Its books stay where they are.")
-        : t("This browser can't open a folder. Use Chrome or Edge, or Waypage on your phone.")),
-      C.calibre.canPick ? el("button", { class: "btn-primary", type: "button", onclick: calibrePick }, t("Pick the folder")) : null));
+    fill($("calibre"), shelfEmpty(t("Pick your Calibre library"), C.calibre.canPick ? t("The folder with metadata.db in it, synced to this device or on it. Its books stay where they are.")
+      : t("This browser can't open a folder. Use Chrome or Edge, or Waypage on your phone."), C.calibre.canPick && t("Pick the folder"), calibrePick));
     return;
   }
   if (cb.state === "ask") {
-    fill(root, el("div", { class: "empty" },
-      el("h2", { class: "empty-title" }, f.name),
-      el("p", { class: "empty-text" }, t("This browser asks before reading the folder again.")),
-      el("button", { class: "btn-primary", type: "button", onclick: async () => { if (await C.calibre.allow()) { cb.state = "ok"; calibreRead(); } } }, t("Open {name}", { name: f.name }))));
+    fill($("calibre"), shelfEmpty(f.name, t("This browser asks before reading the folder again."), t("Open {name}", { name: f.name }),
+      async () => { if (await C.calibre.allow()) { cb.state = "ok"; calibreRead(); } }));
     return;
   }
-  if (!cbHead) cbHead = calibreSearchHead();
   const all = calibreList();
   const tags = [...new Set((cb.books || []).flatMap((b) => b.tags))].sort((a, b) => a.localeCompare(b));
-  const sort = dropdown({ label: t("Sort"), cls: "field-pick dz-pick", value: cb.sort, options: CB_SORTS.map(([v, l]) => ({ value: v, label: l })),
+  const sort = shelfPick({ label: t("Sort"), value: cb.sort, options: CB_SORTS.map(([v, l]) => ({ value: v, label: l })),
     onpick: (v) => { cb.sort = v; store("waypage.calibre.sort", v); cb.shown = 60; calibreDraw(); } });
-  const tag = tags.length ? dropdown({ label: t("Tag"), cls: "field-pick dz-pick", value: cb.tag, options: [{ value: "", label: t("Every tag") }, ...tags.map((x) => ({ value: x, label: x }))],
+  const tag = tags.length ? shelfPick({ label: t("Tag"), value: cb.tag, options: [{ value: "", label: t("Every tag") }, ...tags.map((x) => ({ value: x, label: x }))],
     onpick: (v) => { cb.tag = v; cb.shown = 60; calibreDraw(); } }) : null;
-  const line = cb.busy ? t("Reading {name}…", { name: f.name }) : cb.error;
-  const body = [
-    el("div", { class: "dz-tools" }, sort, tag),
-    all.length ? el("div", { class: "dz-covers dz-grid", role: "list" }, ...all.slice(0, cb.shown).map(calibreBook)) : null,
-    all.length > cb.shown ? el("button", { class: "btn-quiet dz-more", type: "button", onclick: () => { cb.shown += 120; calibreDraw(); } }, t("More books")) : null,
-    line ? el("p", { class: "footnote dz-src" + (cb.error && !cb.busy ? " warn" : "") }, line) : null,
-    cb.books && !all.length ? el("p", { class: "empty-text dz-none" }, t("Nothing here matches that.")) : null,
+  cbShelf.paint(shelfTools(sort, tag),
+    all.length ? shelfGrid(all.slice(0, cb.shown).map(calibreBook)) : null,
+    all.length > cb.shown ? shelfMore(t("More books"), () => { cb.shown += 120; calibreDraw(); }) : null,
+    cbShelf.line(t("Reading {name}…", { name: f.name })),
+    cb.books && !all.length ? shelfNone(t("Nothing here matches that.")) : null,
     cb.books ? el("p", { class: "footnote dz-foot" }, tn(cb.books.length, "1 book in {name}", "{n} books in {name}", { name: f.name }), " ",
-      el("button", { class: "btn-text", type: "button", onclick: () => calibreRead(true) }, t("Read it again"))) : null,
-  ];
-  if (cbHead.parentNode !== root) root.replaceChildren(cbHead, el("div", { class: "dz-body" }));
-  fill(root.querySelector(".dz-body"), ...body.filter(Boolean));
+      el("button", { class: "btn-text", type: "button", onclick: () => calibreRead(true) }, t("Read it again"))) : null);
 }
 
 async function calibreOpen() {
@@ -170,21 +131,13 @@ async function calibrePick() {
 function calibreSheet() {
   const b = state.menu.page;
   const had = calibreHas(b);
-  const art = el("span", { class: "dz-cover dz-sheet-cover", "aria-hidden": "true" }, el("span", { class: "dz-cover-t", dir: "auto" }, b.title));
-  C.calibre.cover(b).then((url) => { if (url) { art.prepend(el("img", { src: url, alt: "" })); art.classList.add("has-img"); } });
   const f = b.formats[0];
   const series = b.series ? (b.index ? t("{series}, book {n}", { series: b.series, n: String(b.index).replace(/\.0+$/, "") }) : b.series) : "";
   const read = el("button", { class: "btn-primary", type: "button", ...(f ? {} : { disabled: "" }), onclick: async () => { await back(); calibreAdd(b, false); } },
     had ? t("Open it") : t("Read it"));
   const copy = had || !f ? null : el("button", { class: "btn-quiet", type: "button", onclick: async () => { await back(); calibreAdd(b, true); } }, t("Copy into your Library"));
-  return el("div", { class: "page-controls dz-story" },
-    el("div", { class: "dz-sheethead" }, art,
-      el("div", { class: "dz-sheet-text" },
-        el("h2", { class: "menu-title dz-sheet-title", dir: "auto" }, b.title),
-        b.by ? el("p", { class: "meta", dir: "auto" }, b.by) : null,
-        series ? el("p", { class: "meta", dir: "auto" }, series) : null,
-        el("p", { class: "meta" }, [b.formats.map((x) => x.format).join(", "), b.tags.slice(0, 4).join(", ")].filter(Boolean).join(" · ")))),
-    b.about ? el("p", { class: "dz-blurb", dir: "auto" }, b.about.slice(0, 600)) : null,
+  return shelfSheet({ art: shelfSheetCover(b.title, calibreCover(b)), title: b.title, lines: [b.by, series], about: b.about,
+    facts: [b.formats.map((x) => x.format).join(", "), b.tags.slice(0, 4).join(", ")].filter(Boolean).join(" · ") },
     read, copy,
     el("p", { class: "footnote" }, !f ? t("This book has no file Waypage opens.") : had ? t("It's in your library already.")
       : t("Read it opens the {format} from your Calibre folder, nothing copied. Copy brings it into your Library, to sync and back up.", { format: f.format })));

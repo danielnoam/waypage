@@ -5,7 +5,7 @@
 //
 // waypage.failedSaves: [{ url, folder, folderAt, folderNo, …what the job
 // was given, error, passing, slow, gone, at, tries, autos, autoAt }]. This
-// device's own, never synced. A save that replaces a clip, or one sync is
+// device's own, never synced nor in the phone's Google backup. A save that replaces a clip, or one sync is
 // bringing in, isn't kept: the clip is still there, and sync asks again.
 const FAILED_KEY = "waypage.failedSaves";
 const FAILED_MAX = 1000;

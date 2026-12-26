@@ -792,16 +792,6 @@
     return cap.convertFileSrc ? cap.convertFileSrc(uri) : uri;
   }
 
-  // A file out of the app (an exported page): written to the cache and
-  // handed to the share sheet. false when the plugins aren't there, so the
-  // caller falls back to a download link.
-  async function saveAndShare(filename, text) {
-    const FS = plugin("Filesystem");
-    if (!FS || !plugin("Share")) return false;
-    const { uri } = await FS.writeFile({ path: filename, data: text, directory: "CACHE", encoding: "utf8" });
-    return shareFile(uri, filename);
-  }
-
   // A file the app wrote (writeCache, or an exported book) saved where the
   // person picks: Android's "save to" screen, iOS's Files. Resolves to
   // whether it was saved; null where there's no such plugin, so the caller
@@ -846,33 +836,13 @@
     return (await FS.writeFile({ path: filename, data: text, directory: "CACHE", encoding: "utf8" })).uri;
   }
 
-  // The share sheet, with a file already on disk or with a link. Putting
-  // the sheet away isn't an error. false where there's no share sheet.
-  async function share(what) {
-    const SH = plugin("Share");
-    try {
-      if (SH) await SH.share(what);
-      else if (navigator.share) await navigator.share({ title: what.title, url: what.url });
-      else return false;
-    } catch (e) {
-      if (!/cancel|abort/i.test(String(e && (e.name + " " + e.message) || e))) throw e;
-    }
-    return true;
-  }
+  // The share sheet (keel's share.js), with a file already on disk, a link
+  // or text. Putting it away isn't an error; false where there is none.
+  const share = window.Keel.share.send;
   const shareFile = (uri, name) => share({ title: name, files: [uri], dialogTitle: t("Save or send {name}", { name }) });
   const shareLink = (title, url) => share({ title, url, dialogTitle: "Share " + title });
   // Plain text to the share sheet (1.9.0), for Report a problem.
-  async function shareText(title, text) {
-    const SH = plugin("Share");
-    try {
-      if (SH) await SH.share({ title, text, dialogTitle: title });
-      else if (navigator.share) await navigator.share({ title, text });
-      else return false;
-    } catch (e) {
-      if (!/cancel|abort/i.test(String(e && (e.name + " " + e.message) || e))) throw e;
-    }
-    return true;
-  }
+  const shareText = (title, text) => share({ title, text, dialogTitle: title });
   // The phone, for a report: its model and system, where the app can tell.
   async function deviceLine() {
     const D = native ? plugin("Device") : null;
@@ -1573,7 +1543,6 @@
     get canRender() { return !!plugin("PageRender"); },
     downloadTo,
     openOutside,
-    saveAndShare,
     saveFile, saveLinked,
     writeCache,
     get canSaveFiles() { return !!plugin("FileSave"); },

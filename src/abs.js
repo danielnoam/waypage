@@ -40,8 +40,8 @@
   const write$ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full: it stays as it was */ } };
 
   const trim = (u) => String(u || "").trim().replace(/\/+$/, "");
-  function host(u) { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return String(u || ""); } }
-  const clean = (s) => ({ id: s.id || "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: String(s.title || "").trim().slice(0, 80) || host(s.url),
+  const host = (u) => C.servers.host(u, true); // home servers differ by port
+  const clean = (s) => ({ id: s.id || C.servers.newId("a"), title: String(s.title || "").trim().slice(0, 80) || host(s.url),
     url: trim(s.url), user: String(s.user || "").trim().slice(0, 200), at: Number(s.at) || Date.now(),
     token: String(s.token || ""), refresh: String(s.refresh || "") });
   // The list itself is src/servers.js's, shared with Catalogs and WebDAV.
@@ -148,7 +148,6 @@
 
   // ---- Books ----
   const text = (v, n) => String(v || "").replace(/\s+/g, " ").trim().slice(0, n);
-  const plain = (html) => text(new DOMParser().parseFromString("<body>" + String(html || ""), "text/html").body.textContent, 1200);
   const names = (list, key) => (Array.isArray(list) ? list.map((x) => (typeof x === "string" ? x : x && x.name)).filter(Boolean) : []);
   // A library item as Waypage shows it, from the full or the minified shape.
   function bookOf(s, li) {
@@ -159,7 +158,7 @@
     return {
       id: String(li.id), lib: String(li.libraryId || ""), server: s.id, title: text(m.title, 300) || "Audiobook", by: text(by, 200),
       narrator: text(m.narratorName || names(m.narrators).join(", "), 200), series: text(series, 200),
-      about: plain(m.description), year: text(m.publishedYear, 8), lang: text(m.language, 20),
+      about: C.servers.plain(m.description).slice(0, 1200), year: text(m.publishedYear, 8), lang: text(m.language, 20),
       dur: Number(media.duration) || 0, tracks: Number(media.numTracks) || (media.tracks ? media.tracks.length : 0) || (media.audioFiles ? media.audioFiles.length : 0),
       chapters: (media.chapters || []).map((c) => ({ t: Number(c.start) || 0, title: text(c.title, 200) })),
       cover: media.coverPath || li.coverPath ? cover(s, li.id, li.updatedAt) : "",

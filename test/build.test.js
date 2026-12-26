@@ -133,7 +133,7 @@ test("versionCode goes up with every version", () => {
 
 test("the manifest gains the updater's permission and the share target, once", () => {
   const xml = '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n' +
-    '    <application android:label="Waypage">\n' +
+    '    <application android:allowBackup="true" android:label="Waypage">\n' +
     '        <activity\n            android:name=".MainActivity"\n            android:launchMode="singleTask"\n            android:exported="true">\n' +
     '            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n            </intent-filter>\n' +
     '        </activity>\n    </application>\n</manifest>\n';
@@ -143,6 +143,12 @@ test("the manifest gains the updater's permission and the share target, once", (
   assert.ok(/android.intent.action.SEND"[\s\S]*android.intent.category.DEFAULT"[\s\S]*android:mimeType="text\/plain"/.test(activity));
   assert.ok(/android.intent.action.VIEW"[\s\S]*android:mimeType="application\/epub\+zip"[\s\S]*android:mimeType="application\/x-cbz"/.test(activity));
   assert.ok(activity.includes('<meta-data android:name="android.app.shortcuts" android:resource="@xml/waypage_shortcuts" />'));
+  // Google's backup takes the library and the settings' copy, and no token:
+  // never the WebView's storage (src/phone-backup.js).
+  const app = /<application\b[^>]*>/.exec(once)[0];
+  assert.deepStrictEqual([app.includes('android:allowBackup="true"'), app.includes('android:fullBackupContent="@xml/keel_backup"'), app.includes('android:dataExtractionRules="@xml/keel_backup_rules"'),
+    app.split("allowBackup").length, app.includes('usesCleartextTraffic="true"')], [true, true, true, 2, true]);
+  assert.deepStrictEqual(require("../tools/app-config.js").config().phoneBackup, ["library.json", "pages", "_covers", "fonts", "anki"]);
   assert.strictEqual(manifest.patch(once), once);
   assert.throws(() => manifest.patch("<manifest><application></application></manifest>"));
 });
@@ -160,8 +166,17 @@ test("the share target plugin is a local Capacitor plugin the app depends on", (
   assert.ok(/takePersistableUriPermission/.test(files));
 });
 
+// A build as it runs: keel's workflow, with Waypage's own steps
+// (keel.config.json) and file name filled in.
+function flow(platform) {
+  const { config } = require(path.join(ROOT, "tools", "app-config.js"));
+  const c = config();
+  return fs.readFileSync(path.join(ROOT, ".github", "workflows", "keel-" + platform + ".yml"), "utf8")
+    .replace(/CMD="\$\(node tools\/app-config\.js steps\.(\w+)\)"\n +eval "\$CMD"/g, (_, k) => c.steps[k] || "true")
+    .replace(/\$APP\b/g, c.file);
+}
 test("android.yml patches the manifest and the updater's plugin is installed", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const yml = flow("android");
   assert.ok(/npx cap add android\s+node tools\/android-manifest\.js/.test(yml));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.ok(pkg.devDependencies["@capawesome-team/capacitor-file-opener"]);
@@ -170,13 +185,14 @@ test("android.yml patches the manifest and the updater's plugin is installed", (
 // A release carries an APK per CPU type beside Waypage.apk, and the
 // updater asks for the phone's own with Waypage.apk as the fallback.
 test("releases carry the per-CPU APKs the updater fetches", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
-  const sign = fs.readFileSync(path.join(ROOT, "tools", "sign-apk.sh"), "utf8");
+  const yml = flow("android");
+  // keel's sign-apk.sh makes them, for the alias the key was made under.
+  const { config } = require(path.join(ROOT, "tools", "app-config.js"));
+  assert.deepStrictEqual([config().file, config().keyAlias, config().perCpuApks], ["Waypage", "carryon", true]);
   const plat = fs.readFileSync(path.join(ROOT, "src", "platform.js"), "utf8");
   const size = require(path.join(ROOT, "tools", "android-size.js"));
   assert.ok(/node tools\/android-size\.js/.test(yml));
-  assert.ok(/gh release create "app-v\$V" Waypage\.apk Waypage-\*\.apk/.test(yml));
-  assert.ok(/--out "Waypage-\$ABI\.apk"|"Waypage-\$ABI\.apk"/.test(sign));
+  assert.ok(/perCpuApks\)" = true \]; then FILES\+=\("Waypage"-\*\.apk\)/.test(yml) && /gh release create "app-v\$V" "\$\{FILES\[@\]\}"/.test(yml));
   assert.ok(/fallback: url/.test(plat) && /D\.abi\(\)/.test(plat));
   const once = size.apply("android {\n}\n");
   assert.strictEqual(size.apply(once), once);
@@ -187,11 +203,11 @@ test("releases carry the per-CPU APKs the updater fetches", () => {
 // checked version before Gradle runs, and the Java mirror of its JNI
 // classes says the same version (the fields must match it).
 test("the Kokoro engine library is pinned, checked and fetched before the build", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const yml = flow("android");
   const sh = fs.readFileSync(path.join(ROOT, "tools", "sherpa-lib.sh"), "utf8");
   const mirror = fs.readFileSync(path.join(ROOT, "native", "share", "android", "src", "main", "java", "com", "k2fsa", "sherpa", "onnx", "OfflineTts.java"), "utf8");
   const kokoro = fs.readFileSync(path.join(ROOT, "native", "share", "android", "src", "main", "java", "io", "github", "danielnoam", "waypage", "share", "Kokoro.java"), "utf8");
-  assert.ok(/bash tools\/sherpa-lib\.sh\s+- run: npx cap sync android/.test(yml));
+  assert.ok(yml.indexOf("bash tools/sherpa-lib.sh") > 0 && yml.indexOf("bash tools/sherpa-lib.sh") < yml.indexOf("npx cap sync android"));
   const v = /^V=(\S+)$/m.exec(sh)[1];
   assert.ok(/^SHA=[0-9a-f]{64}$/m.test(sh));
   assert.ok(/sha256sum -c/.test(sh));
@@ -209,7 +225,7 @@ test("the Kokoro engine library is pinned, checked and fetched before the build"
 // iOS: the same engine as a pinned, checked xcframework fetched before pod
 // install, and the same downloads, each at the same SHA-256 as Android's.
 test("iOS fetches the Kokoro engine pinned and checked, and pins the same downloads as Android", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ios.yml"), "utf8");
+  const yml = flow("ios");
   const sh = fs.readFileSync(path.join(ROOT, "tools", "sherpa-ios.sh"), "utf8");
   const java = fs.readFileSync(path.join(ROOT, "native", "share", "android", "src", "main", "java", "io", "github", "danielnoam", "waypage", "share", "Kokoro.java"), "utf8");
   const swift = fs.readFileSync(path.join(ROOT, "native", "share", "ios", "Sources", "KokoroPlugin", "Kokoro.swift"), "utf8");
@@ -235,9 +251,9 @@ test("iOS transcripts pin the same models as Android", () => {
 });
 
 test("the updater downloads the asset the workflow publishes", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const yml = flow("android");
   const platform = fs.readFileSync(path.join(ROOT, "src", "platform.js"), "utf8");
-  assert.ok(/gh release create "app-v\$V" Waypage\.apk/.test(yml));
+  assert.ok(yml.includes('FILES=("Waypage.apk")') && yml.includes('gh release create "app-v$V" "${FILES[@]}"'));
   // The download itself is keel's update.js (0.15.0), made with Waypage's name.
   assert.ok(platform.includes('window.Keel.update.create({ name: "Waypage"'));
   const vm = require("vm");
@@ -251,17 +267,47 @@ test("the updater downloads the asset the workflow publishes", () => {
 // pre-release, so releases/latest never names it; the iOS workflow adds
 // the IPA to the same one, and the cleanup workflow removes it.
 test("a branch's build is published as a pre-release the updater never sees", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
-  const ios = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ios.yml"), "utf8");
+  const yml = flow("android");
+  const ios = flow("ios");
   const sh = fs.readFileSync(path.join(ROOT, "tools", "test-build.sh"), "utf8");
   const tidy = fs.readFileSync(path.join(ROOT, ".github", "workflows", "test-builds.yml"), "utf8");
-  assert.ok(/branches: \["\*\*"\]/.test(yml) && /branches: \["\*\*"\]/.test(ios));
-  assert.ok(/github\.ref != 'refs\/heads\/main'[\s\S]*test-build\.sh create Waypage\.apk/.test(yml));
-  assert.ok(/github\.ref != 'refs\/heads\/main'[\s\S]*test-build\.sh attach Waypage\.ipa/.test(ios));
+  for (const f of ["android.yml", "ios.yml"]) assert.ok(/branches: \["\*\*"\]/.test(fs.readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8")), f);
+  assert.ok(/github\.ref != 'refs\/heads\/main'[\s\S]*test-build\.sh create "Waypage\.apk"/.test(yml));
+  assert.ok(/github\.ref != 'refs\/heads\/main'[\s\S]*test-build\.sh attach "Waypage\.ipa"/.test(ios));
   assert.ok(sh.includes("--prerelease") && sh.includes('gh pr list --head "$BRANCH" --state open'));
-  assert.ok(/^TAG="test-/m.test(sh) && tidy.includes('"test-$NAME"') && tidy.includes("--cleanup-tag"));
+  assert.ok(/^TAG="test-/m.test(sh) && tidy.includes('TAG="test-$(') && tidy.includes("--cleanup-tag"));
   const keel = fs.readFileSync(path.join(ROOT, "src", "keel", "releases.js"), "utf8");
   assert.ok(keel.includes('/releases?per_page=') && keel.includes('r.prerelease && /^(test|preview)-/.test(r.tag_name)'));
+});
+
+// The APK that ships waits for the tests, isn't cancelled by the next merge,
+// and the release key goes to main and test builds alone.
+test("main's build waits for the tests and is never cancelled, and only main and test builds get the key", () => {
+  const read = (f) => fs.readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8");
+  const yml = read("keel-android.yml");
+  for (const k of ["android", "ios"]) {
+    assert.ok(/group: \w+-\$\{\{ github\.ref == 'refs\/heads\/main' && github\.run_id \|\| github\.ref \}\}/.test(read("keel-" + k + ".yml")), k);
+    // Only a test build starts beside its tests.
+    assert.ok(read("keel-" + k + ".yml").includes("(inputs.test-builds-wait || github.ref == 'refs/heads/main')"), k);
+    assert.ok(read(k + ".yml").includes("uses: ./.github/workflows/keel-" + k + ".yml") && read(k + ".yml").includes("test-builds-wait: false"), k);
+  }
+  assert.ok(read("tests.yml").includes("github.event.pull_request.number || github.run_id"), "android.yml's tests can't be cancelled by the next merge's");
+  const keys = yml.split("\n").filter((l) => l.includes("secrets.ANDROID"));
+  assert.strictEqual(keys.length, 2);
+  for (const l of keys) assert.ok(l.includes("(github.ref == 'refs/heads/main' || needs.gate.outputs.test == 'true') && secrets."), l);
+  // What a branch builds, with Waypage's own labels and title.
+  const { gate, flowsFor } = require(path.join(ROOT, "tools", "test-labels.js"));
+  const on = (platform, how, labels, title = "A title") => { const o = gate(platform, { main: how === "main", byHand: how === "hand", pull: labels && { labels, title } }); return [!!o.build, !!o.test]; };
+  assert.deepStrictEqual(on("android", "main", null), [true, false]);
+  assert.deepStrictEqual(on("android", "push", null), [false, false]);
+  assert.deepStrictEqual(on("android", "push", ["docs"]), [false, false]);
+  assert.deepStrictEqual(on("android", "push", ["docs", "test-android"]), [true, true]);
+  assert.deepStrictEqual(on("android", "push", [], "Needs Manual testing"), [true, true]);
+  assert.deepStrictEqual(on("ios", "push", [], "Needs Manual testing"), [false, false]);
+  assert.deepStrictEqual(on("android", "hand", ["test"]), [true, true]);
+  assert.deepStrictEqual(on("android", "hand", ["test-ios"]), [true, false]);
+  assert.deepStrictEqual(on("android", "hand", null), [true, false]);
+  assert.deepStrictEqual(flowsFor(["test"], ""), ["android.yml", "ios.yml"]);
 });
 
 // After a release (2026-12): Android refuses an APK of a lower version than
@@ -278,9 +324,9 @@ test("a test build takes the latest release's version, and never a lower one", (
   assert.deepStrictEqual(as("2.0.0", "app-v1.79.0"), ["2.0.0", "2.0.0"]);
   for (const bad of ["", "test-x", "app-v1.79", 'app-v1.79.0"; x']) assert.throws(() => as("1.78.1", bad));
   fs.rmSync(dir, { recursive: true });
-  for (const f of ["android.yml", "ios.yml"]) {
-    const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8");
-    assert.ok(/if: github\.ref != 'refs\/heads\/main'\n[\s\S]{0,200}match-release\.js[\s\S]*build-www\.js/.test(yml), f + " matches before it bundles");
+  for (const f of ["android", "ios"]) {
+    const yml = flow(f);
+    assert.ok(/if: github\.ref != 'refs\/heads\/main'\n[\s\S]{0,300}match-release\.js[\s\S]*build-www\.js/.test(yml), f + " matches before it bundles");
   }
 });
 
@@ -312,7 +358,7 @@ test("after a release, every open pull request's APK test build is built again",
   assert.ok(/::warning::.*#1 /.test(bad.out));
   assert.deepStrictEqual(runs(withGh("rebuild-test-builds.js", ["--dry-run"], {}, { pulls, sh })), []);
   assert.strictEqual(withGh("rebuild-test-builds.js", [], {}, { pulls: [pulls[3]], sh }).code, 0);
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "android.yml"), "utf8");
+  const yml = flow("android");
   assert.ok(yml.includes("rebuild: ${{ steps.release.outputs.rebuild }}") && yml.includes("if: needs.apk.outputs.rebuild == 'true'"));
   // Only after a minor or major release, and only one published just now:
   // the step itself, run with the stand-in.
@@ -342,7 +388,7 @@ test("the IPA joins the pre-release of its own version, not the one about to be 
 // The iOS project (1.6.0): what tools/ios-project.js and ios-extensions.rb
 // edit, checked against the template Capacitor writes, and the names the
 // extensions and the App Group go by kept in step across their files.
-const iosProject = require("../tools/ios-project.js");
+const iosProject = { ...require("../tools/ios-project.js"), ...require("../tools/app-build.js") };
 
 test("the AppDelegate registers the feed check at launch, once", () => {
   // Capacitor's own template, as `npx cap add ios` writes it.
@@ -398,7 +444,7 @@ test("the feed check's task id, the App Group and the link schemes agree everywh
   const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
   const feeds = read("native/share/ios/Sources/FeedsPlugin/FeedsPlugin.swift");
   assert.ok(feeds.includes('"io.github.danielnoam.waypage.feeds"'));
-  assert.ok(read("tools/ios-project.js").includes('"io.github.danielnoam.waypage.feeds"'));
+  assert.ok(read("tools/app-build.js").includes('"io.github.danielnoam.waypage.feeds"'));
   const group = "group.io.github.danielnoam.waypage";
   assert.ok(read("native/share/ios/Shared/WaypageShared.swift").includes('"' + group + '"'));
   for (const f of ["App.entitlements", "Widgets/WaypageWidgets.entitlements", "ShareExtension/WaypageShare.entitlements", "Widgets/Info.plist", "ShareExtension/Info.plist"]) {
@@ -409,12 +455,13 @@ test("the feed check's task id, the App Group and the link schemes agree everywh
 });
 
 test("the workflow adds and signs the extensions ios-extensions.rb names", () => {
-  const yml = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ios.yml"), "utf8");
+  const yml = flow("ios");
   const rb = fs.readFileSync(path.join(ROOT, "tools", "ios-extensions.rb"), "utf8");
-  assert.ok(/node tools\/ios-project\.js[\s\S]*ruby tools\/ios-extensions\.rb[\s\S]*npx cap sync ios/.test(yml));
+  assert.ok(/node tools\/ios-project\.js[\s\S]*ruby tools\/ios-extensions\.rb[\s\S]*npx cap sync ios[\s\S]*bash tools\/sign-ipa\.sh Payload\/App\.app/.test(yml));
   for (const name of ["WaypageShareExtension", "WaypageWidgets"]) {
     assert.ok(rb.includes("name: '" + name + "'"), name);
-    assert.ok(yml.includes("Payload/App.app/PlugIns/" + name + ".appex"), name);
+    const ent = require(path.join(ROOT, "tools", "app-config.js")).config().iosEntitlements[name];
+    assert.ok(ent && fs.readFileSync(path.join(ROOT, ent), "utf8").includes("application-groups"), name);
   }
   assert.ok(fs.readFileSync(path.join(ROOT, "native", "share", "WaypageShare.podspec"), "utf8").includes("ios/Shared/**/*.swift"));
 });

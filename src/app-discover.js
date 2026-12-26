@@ -42,6 +42,12 @@ function dzSavedStory(s) {
 let dzHead = null;
 const dzQ = () => (dzHead ? dzHead.querySelector("input").value.trim() : "");
 const dzMatch = (e, q) => !q || [e.name, e.about || "", dzHost(e.url)].some((t) => t.toLowerCase().includes(q.toLowerCase()));
+// The field with its magnifier, the extensions' places' too.
+function dzSearchBox(input) {
+  const box = el("div", { class: "search dz-search", role: "search" }, input);
+  box.insertAdjacentHTML("afterbegin", '<svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>');
+  return box;
+}
 function dzSearchHead() {
   const input = el("input", { type: "search", "aria-label": t("Search Discover"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "search", dir: "auto" });
   input.addEventListener("input", () => { if (!input.value.trim()) dz.found = null; renderDiscover(); });
@@ -57,9 +63,7 @@ function dzSearchHead() {
     e.stopPropagation();
     input.blur();
   });
-  const box = el("div", { class: "search dz-search", role: "search" }, input);
-  box.insertAdjacentHTML("afterbegin", '<svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>');
-  return el("div", { class: "dz-head" }, box, el("div", { class: "chips filters feed-chips", role: "group", "aria-label": t("Show") }));
+  return el("div", { class: "dz-head" }, dzSearchBox(input), el("div", { class: "chips filters feed-chips", role: "group", "aria-label": t("Show") }));
 }
 function openDzSearch() {
   window.scrollTo({ top: 0, behavior: M.reduced() ? "auto" : "smooth" });
@@ -539,16 +543,18 @@ function dzCoverCard(s, cls) {
     s.by ? el("span", { class: "dz-cover-by", dir: "auto" }, s.by) : null);
 }
 
+// A cover's picture over its card, by address (also Audiobookshelf's).
+function dzCoverImg(art, s, lazy) {
+  const img = el("img", { src: s.cover, alt: "", ...(lazy ? { loading: "lazy" } : {}), referrerpolicy: "no-referrer" });
+  img.addEventListener("load", () => art.classList.add("has-img"));
+  img.addEventListener("error", () => dzCoverAgain(img, s));
+  art.prepend(img);
+}
 function dzCovers(items, grid, sites) {
   return el("div", { class: grid ? "dz-covers dz-grid" : "dz-covers", role: "list" }, ...items.map((s) => {
     const saved = dzSavedStory(s);
     const art = dzCoverCard(s);
-    if (s.cover) {
-      const img = el("img", { src: s.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
-      img.addEventListener("load", () => art.classList.add("has-img"));
-      img.addEventListener("error", () => dzCoverAgain(img, s));
-      art.prepend(img);
-    }
+    if (s.cover) dzCoverImg(art, s, true);
     const meta = [sites ? s.site || "Royal Road" : s.book || s.audiobook ? s.by : s.tags[0], s.chapters ? s.chapters + " ch." : ""].filter(Boolean).join(" · ");
     return el("button", { class: "dz-book", type: "button", role: "listitem", "data-key": "rr:" + s.id,
       "aria-label": saved ? t("{title}, in your library", { title: s.title }) : s.title, onclick: () => openMenu("story", s) },
@@ -656,12 +662,7 @@ function storySheet() {
   if (s.audiobook) return dzAudioSheet(s);
   const saved = dzSavedStory(s);
   const cover = dzCoverCard(s, "dz-sheet-cover");
-  if (s.cover) {
-    const img = el("img", { src: s.cover, alt: "", referrerpolicy: "no-referrer" });
-    img.addEventListener("load", () => cover.classList.add("has-img"));
-    img.addEventListener("error", () => dzCoverAgain(img, s));
-    cover.prepend(img);
-  }
+  if (s.cover) dzCoverImg(cover, s);
   const comics = C.discover.sources.some((x) => x.comics && x.label === s.site);
   const facts = [s.chapters ? (comics ? tn(s.chapters, "1 episode", "{n} episodes") : tn(s.chapters, "1 chapter", "{n} chapters")) : "", s.followers ? tn(s.followers, "1 following", "{n} following") : "", s.stat || ""].filter(Boolean).join(" · ");
   const rated = [s.rating ? "★ " + s.rating.toFixed(1) : "", s.tags.join(", ")].filter(Boolean).join(" · ");
