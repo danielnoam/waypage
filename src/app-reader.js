@@ -1104,6 +1104,8 @@ function endLink(p) {
     return nx ? { over: t("Next note"), title: nx.title, go: () => goTo(nx, true) } : null;
   }
   const next = neighbour(p, 1);
+  const miss = next && missingAfter(p);
+  if (miss) return missingLink(p, miss, next);
   if (next) return { over: t("Next in {folder}", { folder: p.folder }), title: next.title, go: () => goTo(next, true) };
   if (!p.next) return null;
   const had = savedAs(p.next);
@@ -1145,6 +1147,9 @@ let heading = "";
 // From a sideways swipe (swiped, the px it was dragged) the page goes on
 // from where the finger left it, sideways in Scroll too.
 async function goTo(p, turn, swiped = null) {
+  // A swipe goes past a missing chapter with no card to say so.
+  const past = swiped != null && state.open && neighbour(state.open, 1) === p ? missingAfter(state.open) : null;
+  if (past) toast(missingLine(past));
   heading = p.id;
   let html;
   // A file read from where it is opens its own file for its pictures and
@@ -1386,6 +1391,7 @@ function glideEnded() {
   paintGlide();
   keepAwake();
   if (!link) return;
+  if (link.missing) { toast(t("{missing}, so scrolling stopped here.", { missing: missingLine(link.missing) })); return; }
   setTimeout(() => { if (state.open === p && !glide.on) { glide.carry = Date.now(); link.go(); } }, 800);
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopGlide(); });
@@ -1616,7 +1622,7 @@ let queued = null, openOnReturn = "";
 async function queueNext() {
   const p = aloudPage();
   let next = p && aloudOn() && load(GO_ON_KEY, false) && !sleepEnd() ? neighbour(p, 1) || (p.next ? savedAs(p.next) : null) : null;
-  if (next && (next.file || next.link || next.preview)) next = null;
+  if (next && (next.file || next.link || next.preview || missingAfter(p))) next = null;
   if (!next) {
     if (queued) { queued = null; speech.queue({ after: "", items: [] }); }
     return;
@@ -2260,8 +2266,8 @@ async function readNext() {
   if (!link) return;
   aloudAuto = true;
   if (state.open === p) { link.go(); return; }
-  let next = neighbour(p, 1) || (p.next ? savedAs(p.next) : null);
-  if (!next && p.next) {
+  let next = link.missing ? await saveMissing(p) : neighbour(p, 1) || (p.next ? savedAs(p.next) : null);
+  if (!next && p.next && !link.missing) {
     if (!navigator.onLine) { aloudAuto = false; toast(t("You're offline. The next page saves when you're back online.")); return; }
     toast(t("Saving the next page…"));
     next = await follow(p, 1, true);
@@ -2534,7 +2540,10 @@ function setAloud(st, index) {
   if (st === "playing") wentOnFrom = "";
   if (ended && st === "ended" && load(GO_ON_KEY, false) && !sleepEnd() && wentOnFrom !== aloud.key) {
     wentOnFrom = aloud.key;
-    setTimeout(() => { if (aloud.state === "ended" && aloud.key === wentOnFrom) readNext(); }, 800);
+    // A missing chapter stops it: the one after would spoil it.
+    const miss = missingAfter(p);
+    if (miss) toast(t("{missing}, so Narrate stopped here.", { missing: missingLine(miss) }));
+    else setTimeout(() => { if (aloud.state === "ended" && aloud.key === wentOnFrom) readNext(); }, 800);
   }
   if (!on && !ended) aloud.key = "";
   for (const n of document.querySelectorAll(".card-narrate")) n.hidden = on && (n.dataset.clip || n.closest(".card").dataset.ids) === aloud.key;

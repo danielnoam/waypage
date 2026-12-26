@@ -55,3 +55,8 @@ stops being true.
   the other, Website sync too: there's nothing to pick. A pager whose
   buttons only a script answers is read in the Android app alone (the
   hidden browser), not guessed at on iOS or the web copy.
+- **A row for a missing chapter inside the chapter list (Omri, Dec 2026).**
+  Left out at first: the collection's "1 chapter didn't save" row and the
+  end of the chapter before it already say so, and a row that isn't a clip
+  complicates sorting, picking and long lists. Comes back if a gap is
+  still missed.

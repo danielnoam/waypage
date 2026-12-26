@@ -810,6 +810,7 @@ function bookHead(list, next, done) {
       narratable(first) ? narrateHalf(first) : null),
     quickStarts(list, done === n ? list[0] : next),
     saveNewButton(list),
+    failedRow(list),
     savedLine(list)];
 }
 // The tags every clip in the collection has, under its name (2026-11);

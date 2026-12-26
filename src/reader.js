@@ -27,7 +27,7 @@
   let picsDir = "ltr", wideMode = "split";
   // The "Next" link this file adds at the end of a page in a folder; only
   // that element (not a look-alike in the page) moves on.
-  let nextLink = null, onNext = null, prevLink = null, onPrev = null, onImage = null, onTap = null, onMark = null, onTwice = null;
+  let nextLink = null, onNext = null, skipLink = null, onSkip = null, prevLink = null, onPrev = null, onImage = null, onTap = null, onMark = null, onTwice = null;
   let onLink = null, onNote = null, onJump = null;
   // The page's h2 and h3 headings, found once it's shown.
   let heads = [];
@@ -329,6 +329,7 @@
     }
     e.preventDefault();
     if (a === nextLink) { onNext(); return; }
+    if (a === skipLink) { onSkip(); return; }
     if (a === prevLink) { onPrev(); return; }
     const href = a.getAttribute("href");
     if (href.startsWith("#")) {
@@ -2095,7 +2096,7 @@
     const key = (u) => u.replace(/#.*$/, "").replace(/\/$/, "");
     if (own) seen.add(key(own));
     for (const a of doc.body.querySelectorAll("a[href]")) {
-      if (a === nextLink || a === prevLink || a.closest(ADDED) || a.getAttribute("href").startsWith("#")) continue;
+      if (a === nextLink || a === skipLink || a === prevLink || a.closest(ADDED) || a.getAttribute("href").startsWith("#")) continue;
       const href = a.href;
       if (!/^https?:/.test(href) || WIKI_META.test(href)) continue;
       const k = key(href);
@@ -3078,6 +3079,8 @@
     doc = null;
     nextLink = null;
     onNext = next ? next.go : null;
+    skipLink = null;
+    onSkip = next && next.skip ? next.skip.go : null;
     prevLink = null;
     onPrev = prev ? prev.go : null;
     placeholders = new WeakMap();
@@ -3102,6 +3105,7 @@
           a.className = "co-next " + cls;
           const over = doc.createElement("span");
           over.className = "co-next-over";
+          over.dir = "auto";
           over.textContent = to.over;
           const title = doc.createElement("span");
           title.className = "co-next-title";
@@ -3111,6 +3115,15 @@
           return a;
         };
         if (next) doc.body.append(nextLink = stepLink(next, "co-after"));
+        // The next chapter isn't here (2026-12): on past it, more quietly.
+        if (onSkip) {
+          skipLink = doc.createElement("a");
+          skipLink.href = "#";
+          skipLink.className = "co-next co-skip";
+          skipLink.dir = "auto";
+          skipLink.textContent = next.skip.title;
+          doc.body.append(skipLink);
+        }
         // Where it was saved from goes with the stats, last of all.
         const foot = doc.querySelector("body > .co-licence");
         if (foot) doc.body.append(foot);
@@ -3329,6 +3342,8 @@
     shares = null;
     nextLink = null;
     onNext = null;
+    skipLink = null;
+    onSkip = null;
     prevLink = null;
     onPrev = null;
     blocks = [];

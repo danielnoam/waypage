@@ -27,7 +27,7 @@ function renderDownloads() {
   const shown = new Set(state.finished.map((e) => e.run).filter(Boolean));
   const lone = state.saving.filter((s) => s.error && (!s.run || (s.run.done && !shown.has(s.run))));
   if (lone.length) keep("h:failed", () => sectionHead(t("Couldn't be saved")));
-  for (const s of lone) keep("f:" + s.key, () => failedCard(s));
+  for (const s of lone) keep("f:" + s.key, () => failedCard(s), failedName(s) + failedWhy(s));
   const done = state.finished.filter((e) => e.run || state.pages.some((p) => p.id === e.page));
   if (done.length) keep("h:done", () => sectionHead(t("Done"), el("button", { class: "btn-text", type: "button", onclick: clearFinished }, t("Clear"))));
   for (const e of done) {

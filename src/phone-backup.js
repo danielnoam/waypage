@@ -28,11 +28,11 @@
     + "abs abs.device abs.gone abs.lib abs.pick abs.sort catalogs catalogs.gone catalogs.pick webdav webdav.gone webdav.pick calibre.sort").split(" ");
   // Sync's account, token and what it last saw; the lock; sign-ins; folders
   // this phone was let into; what's downloaded or cached here; this phone's
-  // own logs. feedsAsked and chaptersAsked stay so a new phone asks to notify.
+  // own logs and what it couldn't save. feedsAsked and chaptersAsked stay so a new phone asks to notify.
   const STAYS = ("sync sync.* syncAbs syncActivity syncAnki syncBase syncCatalogs syncCovers syncFiles syncFilesData syncFilesGet syncOnData syncPictures "
     + "syncProgressFiles syncSent syncStats syncTranscripts syncWaiting syncWebdav lock lockTries signedIn drive driveAsk driveHand driveToken "
     + "calibre storagePlace watch watches library renamed phoneBackup bookMaps dicts extensions filter kokoroIn piperIn "
-    + "discover.first.* discover.list discover.rr discover.wiki feedsAsked chaptersAsked log penLog recordTimings startTimes testTicks update").split(" ");
+    + "discover.first.* discover.list discover.rr discover.wiki feedsAsked chaptersAsked failedSaves log penLog recordTimings startTimes testTicks update").split(" ");
   // The passwords and tokens inside a server's record.
   const SECRETS = { abs: ["token", "refresh"], catalogs: ["pass"], webdav: ["pass"] };
 

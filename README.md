@@ -106,6 +106,7 @@ Each section below shows the computer (left) and the phone (right).
 - Comics and manga as image chapters, read edge to edge; a page that is a column of pictures is spotted as one, and Save as comic (or Save as article) fixes a clip saved the wrong way. Reading one, Auto-scroll takes Narrate's place (Layout's Auto-scroll button switch is on for comics, off for clips, notes and PDFs, and shows or hides the bar button and its tab in Aa), with its own Speed, Go on to the next clip, Hold at the end to go on (scroll past the end and hold) and Keep the screen on. In Pages a comic is one page a screen (two side by side on a wide window), turned like a book; a manga turns right to left, and a two-page spread is read in halves on a phone.
 - Pages built by JavaScript, drawn out of sight first; saving signed in to a site; the Internet Archive's copy when a page is gone.
 - Save linked pages from a clip, and Update from the site keeping highlights and your place.
+- A chapter that doesn't save is tried again, by itself too, and is never lost: its collection, Downloads and the end of the chapter before it say it's missing, with a button to save it.
 - Saves keep going with the app put away, wait for Wi-Fi if you like, and show in Downloads.
 - Before you go offline: saves what's missing, then lists what isn't ready.
 - Send to Waypage: a bookmark that saves the page a computer's browser has open.

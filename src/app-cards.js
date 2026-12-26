@@ -91,6 +91,7 @@ function coverUrl(list) {
 // What a save is doing, with the seconds it has taken once that's long
 // enough to wonder, so a slow site doesn't look stuck.
 function savingStatus(s) {
+  if (s.slowUntil) return t("{site} asked to slow down. Trying again in {s} s", { site: s.site, s: Math.max(1, Math.ceil((s.slowUntil - Date.now()) / 1000)) });
   if (s.waiting) return (s.offline ? t("Saves when you're back online") : s.wifi ? t("Waiting for Wi-Fi") : t("Waiting")) + (s.folder ? " · " + t("into {folder}", { folder: s.folder }) : "");
   const secs = s.started ? Math.floor((Date.now() - s.started) / 1000) : 0;
   const took = secs >= 5 ? " · " + t("{secs} s", { secs }) : "";
@@ -109,8 +110,8 @@ function failedCard(s) {
   return el("div", { class: "card saving failed wide", role: "group", "aria-label": t("Couldn't save {site}", { site: s.site }) },
     el("span", { class: "card-body" },
       el("span", { class: "card-site" }, s.site),
-      el("span", { class: "card-title", dir: "auto" }, s.url),
-      el("span", { class: "card-status" }, el("span", { class: "warn" }, s.error)),
+      el("span", { class: "card-title", dir: "auto" }, failedName(s)),
+      el("span", { class: "card-status" }, el("span", { class: "warn" }, failedWhy(s))),
       el("span", { class: "card-actions" },
         archiveBtn(s),
         s.gone ? null : el("button", { class: "btn-small", type: "button", onclick: () => retryJob(s) }, t("Try again")),
@@ -271,8 +272,10 @@ function updateRunCard(r) {
 }
 
 function dropFailed(s) {
+  if (!s.again) forgetFailed(s.url);
   state.saving = state.saving.filter((x) => x !== s);
   renderLibrary();
+  if (state.folder) renderFolder();
 }
 
 // A run's failed pages sit in its card, in Downloads, each with its own
@@ -286,8 +289,8 @@ function failedList(r) {
       list.length > 1 ? el("button", { class: "btn-text", type: "button", onclick: () => retryAll(list) }, t("Try all again")) : null),
     ...list.map((s) => el("span", { class: "failed-row" },
       el("span", { class: "failed-text" },
-        el("span", { class: "failed-url", dir: "auto" }, s.again ? s.again.title : s.url),
-        el("span", { class: "failed-why" }, s.error)),
+        el("span", { class: "failed-url", dir: "auto" }, failedName(s)),
+        el("span", { class: "failed-why" }, failedWhy(s))),
       archiveBtn(s) || el("button", { class: "btn-small", type: "button", onclick: () => retryJob(s) }, t("Try again")),
       dropBtn(s))));
 }
@@ -592,8 +595,8 @@ const archiveBtn = (s) => (s.gone ? el("button", { class: "btn-small", type: "bu
 
 // Saves a failed page again where it was headed: its collection, its
 // place there, its tags, or the page it was replacing.
-async function retryJob(s) {
-  Object.assign(s, { error: null, contents: null, done: 0, total: null, drawing: false, waiting: false });
+async function retryJob(s, quiet) {
+  cleared(s);
   renderLibrary();
   const meta = await runJob(s);
   // Update from the site: the copy came back held, and is weighed like
@@ -601,20 +604,28 @@ async function retryJob(s) {
   if (meta && s.hold) { await takeUpdate(s.again, meta, false); renderDownloads(); return meta; }
   if (meta) {
     if (s.run) { s.run.saved++; s.run.failed = Math.max(0, s.run.failed - 1); }
-    savedToast(meta);
+    if (!quiet) savedToast(meta);
     renderDownloads();
   } else if (s.contents) contentsFound(s);
   if (state.folder) renderFolder();
   return meta;
 }
 
-async function retryAll(list) {
-  let n = 0;
+// `auto`: by itself (retryFailed), so said once at the end by its caller.
+// A site asking to slow down ends it: the rest would be turned away too.
+// Resolves to how many were saved.
+async function retryAll(list, auto) {
+  let n = 0, saved = 0;
   for (const s of list) {
     if (!s.error || !state.saving.includes(s)) continue;
     if (n++) await new Promise((done) => setTimeout(done, PACE_MS));
-    await retryJob(s);
+    if (!s.error || !state.saving.includes(s)) continue;
+    if (auto) { await wifiGate(null); noteAuto(s.url); }
+    if (await retryJob(s, auto || list.length > 1)) saved++;
+    else if (s.slow) break;
   }
+  if (!auto && list.length > 1 && saved) toast(t("Saved {clips}", { clips: countLine(saved) }) + ".");
+  return saved;
 }
 
 // A clip's minutes at your own pace (1.41.0): saved at the usual 230
