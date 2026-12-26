@@ -14,7 +14,7 @@
 //   bytes(server, url, name)     a file, with the server's login
 //   cover(server, file)          an image beside the book, as something an <img> shows, or ""
 //   kindOf(name)                 the book kind from a file's name, or ""
-//   login(server) / host(url) / home(url) / DavError
+//   login(server) / DavError
 (function () {
   const C = (window.Waypage = window.Waypage || {});
   const KEY = "waypage.webdav";
@@ -24,21 +24,19 @@
     txt: "Text", html: "HTML", htm: "HTML", m4b: "Audiobook", mp3: "Audio" };
   const PICTURE = /\.(jpe?g|png|webp)$/i;
 
-  function host(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return String(u || ""); } }
   // A folder's address always ends in /, as servers answer it.
   const folderUrl = (u) => { try { const x = new URL(String(u || "").trim()); if (!/^https?:$/.test(x.protocol)) return ""; x.hash = ""; if (!x.pathname.endsWith("/")) x.pathname += "/"; return x.href; } catch (e) { return ""; } };
   const lastName = (u) => { try { const p = new URL(u).pathname.replace(/\/+$/, "").split("/").pop(); return decodeURIComponent(p || ""); } catch (e) { return ""; } };
 
+  const { host, newId, basic: login } = C.servers;
   // The list itself is src/servers.js's, shared with Catalogs and Audiobookshelf.
   const clean = (s) => {
     const url = folderUrl(s.url) || String(s.url || "").trim();
-    return { id: s.id || "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: String(s.title || "").trim().slice(0, 80) || lastName(url) || host(url),
+    return { id: s.id || newId("w"), title: String(s.title || "").trim().slice(0, 80) || lastName(url) || host(url),
       url, user: String(s.user || ""), pass: String(s.pass || ""), at: Number(s.at) || Date.now() };
   };
   const S = C.servers({ key: KEY, clean, secrets: ["pass"] });
-  const { add, remove, shared, mergeIn, changed } = S;
-  const list = () => S.all().map((s) => ({ ...s }));
-  const update = (s) => S.change(s.id, (x) => clean({ ...x, ...s, at: Date.now() }));
+  const { list, add, update, remove, shared, mergeIn, changed } = S;
 
   const ext = (name) => ((String(name).match(/\.([a-z0-9]{1,8})$/i) || [])[1] || "").toLowerCase();
   const kindOf = (name) => (KINDS[ext(name)] ? ext(name) : "");
@@ -81,8 +79,6 @@
   // never through the fetch proxy: it carries a login, and the proxy can't
   // reach a server at home anyway. Straight means the server has to allow
   // the web copy (CORS), which few do.
-  const login = (s) => (s && s.user ? "Basic " + btoa(unescape(encodeURIComponent(s.user + ":" + s.pass))) : "");
-  const home = (url) => { try { return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1|[^.]+$|.*\.(local|lan|home|internal)$)/i.test(new URL(url).hostname); } catch (e) { return false; } };
 
   class DavError extends Error {}
   async function read(s, url) {
@@ -138,5 +134,5 @@
     return job;
   }
 
-  C.webdav = { list, add, update, remove, changed, shared, mergeIn, parse, read, bytes, cover, kindOf, login, host, home, folderUrl, DavError, KINDS };
+  C.webdav = { list, add, update, remove, changed, shared, mergeIn, parse, read, bytes, cover, kindOf, login, folderUrl, DavError, KINDS };
 })();

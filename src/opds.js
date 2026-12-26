@@ -26,18 +26,15 @@
   // The files the Library can bring in from a link, best first.
   const KINDS = [["epub", /epub/i], ["cbz", /cbz|comicbook\+zip|x-cbz/i], ["pdf", /pdf/i]];
 
+  const { host, home, plain, newId } = C.servers;
   // The list itself is src/servers.js's, shared with WebDAV and Audiobookshelf.
-  const clean = (c) => ({ id: c.id || "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: String(c.title || "").trim().slice(0, 80) || host(c.url),
+  const clean = (c) => ({ id: c.id || newId("c"), title: String(c.title || "").trim().slice(0, 80) || host(c.url),
     url: String(c.url || "").trim(), user: String(c.user || ""), pass: String(c.pass || ""), at: Number(c.at) || Date.now() });
   const S = C.servers({ key: KEY, clean, secrets: ["pass"] });
-  const { add, remove, shared, mergeIn, changed } = S;
-  const list = () => S.all().map((c) => ({ ...c }));
-  const update = (c) => S.change(c.id, (x) => clean({ ...x, ...c, at: Date.now() }));
+  const { list, add, update, remove, shared, mergeIn, changed } = S;
 
-  function host(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return String(u || ""); } }
   const abs = (href, base) => { try { const u = new URL(href, base); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch (e) { return ""; } };
   const tidy = (s) => String(s || "").replace(/\s+/g, " ").trim();
-  const plain = (html) => tidy(new DOMParser().parseFromString("<body>" + String(html || ""), "text/html").body.textContent);
   const fileKind = (type, href) => { for (const [k, re] of KINDS) if (re.test(type || "") || new RegExp("\\." + k + "(\\?|$)", "i").test(href || "")) return k; return ""; };
   const best = (files) => KINDS.map(([k]) => files.find((f) => f.kind === k)).find(Boolean) || null;
 
@@ -147,8 +144,7 @@
   // folders, books and covers anywhere, and those never get it. The same
   // server moved up to https (a redirect) still does.
   const own = (cat, url) => C.servers.same(cat.url, url);
-  const login = (cat, url) => (cat && cat.user && own(cat, url) ? { Authorization: "Basic " + btoa(unescape(encodeURIComponent(cat.user + ":" + cat.pass))) } : {});
-  const home = (url) => { try { return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1|[^.]+$|.*\.(local|lan|home|internal)$)/i.test(new URL(url).hostname); } catch (e) { return false; } };
+  const login = (cat, url) => (cat && cat.user && own(cat, url) ? { Authorization: C.servers.basic(cat) } : {});
   const straight = (cat, url) => !C.platform.native && (!!(cat && cat.user && own(cat, url)) || home(url));
   async function get(cat, url) {
     const headers = { Accept: ACCEPT, ...login(cat, url) };
@@ -180,5 +176,5 @@
     return C.platform.fetchBytes(url, name, login(cat, url));
   }
 
-  C.opds = { list, add, update, remove, changed, shared, mergeIn, parse, parseSearchDoc, read, searchUrl, bytes, login, host, home, CatalogError };
+  C.opds = { list, add, update, remove, changed, shared, mergeIn, parse, parseSearchDoc, read, searchUrl, bytes, login, CatalogError };
 })();
