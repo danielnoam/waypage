@@ -2,6 +2,7 @@
   "name": "Waypage",
   "keyAlias": "carryon",
   "perCpuApks": true,
+  "phoneBackup": ["library.json", "pages", "_covers", "fonts", "anki"],
   "test": ["android", "ios"],
   "testTitle": "manual testing",
   "testNote": "In the app, Settings › About › Test builds installs it over the Waypage you have and keeps your library, and Back to the release there puts the released version back."

@@ -46,6 +46,7 @@ server.js           zero-dependency static server for local work (start.cmd on W
 sw.js               offline cache for the web copy; its ASSETS list is also what goes into the apps
 manifest.json       the web copy as an installable app
 privacy.html, terms.html   the pages Google's OAuth branding links to
+src/phone-backup.js runs in <head>: what the phone's Google backup gets of the settings (never the sync token), and puts it back on a new phone
 src/boot.js         runs in <head>: puts the saved theme on <html> before the first frame
 src/language.js     runs in <head>: picks English or Hebrew, sets lang and dir on <html>, loads the Hebrew words; gives every script t() and tn()
 src/lang/he.js      the Hebrew for every English word the app shows, keyed by the English
@@ -149,6 +150,7 @@ tools/sherpa-lib.sh   fetches sherpa-onnx's arm64 library (Kokoro voices) into t
 tools/sherpa-ios.sh   fetches sherpa-onnx's and onnxruntime's iOS xcframeworks (Kokoro and Piper voices) into the iOS build, pinned and checked, with the module map Swift needs
 tools/match-release.js     gives a test build the latest release's version, on the runner only, so it installs over it
 tools/rebuild-test-builds.js  builds the open pull requests' test builds again after a minor or major release
+tools/test-labels.js       which test builds a pull request's labels ask for (tools/test-build.sh)
 tools/test-build.sh        puts a labelled pull request's build on its test-<branch> pre-release
 tools/packs/build-lang.js  builds Anki's language packs (a StarDict .tar.gz) from Wiktextract data; not shipped, and prints the SHA-256 the catalogue pins
 tools/shots.js      retakes the README's screenshots (tools/shots/demo is the demo library); its helpers serve preview.js
@@ -1050,7 +1052,7 @@ refreshes the web copy. CONTRIBUTING.md has the steps.
 
 The files listed in `keel.lock.json` (`server.js`, `src/keel/qr.js`,
 `src/keel/github.js`, `src/keel/place.js`, `src/keel/syncguard.js`, `src/keel/drive.js`, `src/keel/errlog.js`, `src/keel/platform.js`, `src/keel/releases.js`, `src/keel/update.js`, `src/keel/sw-preview.js`, `src/keel/i18n.js`,
-`tools/release.js`, the build tools (`tools/app-config.js`, `build-www.js`, `android-manifest.js`, `android-version.js`, `ios-project.js`, `sign-apk.sh`, `test-build.sh`, and `tools/desktop-files.js`, unused here), `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
+`tools/release.js`, the build tools (`tools/app-config.js`, `build-www.js`, `android-manifest.js`, `android-version.js`, `ios-project.js`, `sign-apk.sh`, `test-build.sh`, `test-labels.js`, and `tools/desktop-files.js`, unused here), `tools/keel-sync.js`, `tools/keel-checks.js`, `tools/unreleased.js`,
 `test/keel.test.js`, the github-pages skill) come from keel
 (danielnoam/keel), shared with LifeLog. Don't edit them here:
 `keel.test.js` fails. Change them in keel, tag a release there, then run
@@ -1164,7 +1166,7 @@ bundle, the three version places and CHANGELOG.md; `contrast.test.js`
 checks every theme for WCAG AA; `csp.test.js` checks the page's Content-Security-Policy through keel's check (ui.test.js fails on anything it blocks); `unused.test.js` fails on a function, top-level name or CSS class in src/ that nothing uses (a class built from pieces is listed in its `BUILT`); `docs.test.js` checks this file names
 every source file, that the app uses only DESIGN.md's moves and that every looping animation has a reduced-motion answer (and `build.test.js` that no two shell files share
 a top-level name); `save.test.js`, `files.test.js`, `imports.test.js`,
-`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `testnotes.test.js` (what to test, read from a pull request's description) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
+`sync.test.js`, `syncbatch.test.js`, `syncdelete.test.js`, `syncrace.test.js`, `syncdata.test.js`, `syncprogress.test.js`, `syncformat.test.js`, `syncfilter.test.js` (word filters through updates, old releases and backups), `syncmissing.test.js`, `synchistory.test.js`, `syncanki.test.js`, `synccatalogs.test.js`, `syncwebdav.test.js`, `activity.test.js`, `pptx.test.js`, `ink.test.js`, `recover.test.js`, `listen.test.js`, `narrate.test.js` (Narrate's Mark: Sentence: sentences, the pace learned, made-up voices read through), `anki.test.js` (the scheduler and the decks' engine), `ankiimport.test.js` (reading an Anki deck and writing Anki's text file, against `test/fixtures/anki/collection.anki2`, which `make-collection.py` builds) and `packs.test.js` (the language-pack builder) and `extensions.test.js` (turning extensions on, and downloaded packs) and `filter.test.js` (the word filter: whole words, Hebrew, cuts, the global and per-clip lists) and `testnotes.test.js` (what to test, read from a pull request's description) and `phonebackup.test.js` (what Google's backup gets of the settings, and a new phone getting them back) and `zim.test.js` (Kiwix packs, old and new layout, xz and Zstandard, against `test/fixtures/zim/`, which `make.py` builds) test their areas in Node; `worker.test.js` runs the fetch proxy against a faked web. The Tests workflow runs them all on every PR and on `main`, spread
 over four machines: `TEST_SHARD=2/4 node test/run-all.js` runs one
 slice. `ui.test.js` is most of the time, so it is split too
 (`UI_SHARD`): the tests on its first page `p` build on each other and
@@ -1399,11 +1401,19 @@ adds a line here.
 - The web copy shares `danielnoam.github.io`'s storage with every other
   Pages site on that account, so its sync token is as safe as the least
   safe of them.
-- Android's cloud backup is off (2026-12-26, as in LifeLog and Tripboard;
-  it was on from 1.29.1): it would put the sync token in the phone's
-  Google backup. The cost: a new phone gets the library from GitHub sync
-  or a Drive backup, not from Google's restore, and someone with neither
-  starts empty.
+- Android's Google backup is on, without the sync token (2026-12-26; from
+  1.29.1 it took everything, token included). It gets the library's files,
+  Anki cards, added fonts and a copy of the settings from `src/phone-backup.js`, never
+  the WebView's storage: not the token, server passwords, App lock or
+  site sign-ins. So a new phone starts with the library and no lock, and
+  sync and servers are signed in to again. The library itself, feeds and
+  newsletter addresses included, does go to Google, encrypted with the
+  phone's screen lock when it has one. Android's phone-to-phone move carries
+  the same and no more.
+- Google keeps 25 MB per app. A library over that isn't backed up at all,
+  and Android doesn't say so: GitHub sync or a Drive backup is the one to
+  count on. A library kept in Documents or a picked folder isn't in it
+  either.
 - App lock is a gate, not encryption: it keeps out someone holding the
   unlocked phone, not someone with the files or developer tools.
 - Newsletters go through Kill the Newsletter, which receives and can read

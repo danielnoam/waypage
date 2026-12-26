@@ -208,6 +208,8 @@ async function eraseAll() {
     for (const f of await C.store.listFonts().catch(() => [])) await C.store.removeFont(f).catch(() => {});
     await C.store.writeIndex([]).catch(() => {});
   } catch (e) { /* what's left is cleared with the storage below */ }
+  // Or the next start would take it for a new phone and bring settings back.
+  await C.phoneBackup.forget().catch(() => {});
   state.pages = [];
   feeds = [];
   try { C.platform.feedChecks.watch([], false, { style: "off", quiet: [] }, []); } catch (e) { /* no feeds */ }

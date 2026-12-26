@@ -322,6 +322,7 @@ function openStuck(e) {
       el("button", { class: "btn-quiet", type: "button", onclick: () => openSettings(false, "report") }, t("Report a problem")))].filter(Boolean));
 }
 setTimeout(() => { if (!loaded) openStuck(null); }, 15000);
+C.phoneBackup.look();
 const firstIndex = C.store.ready.then(() => Promise.all([C.store.readIndex(), loadThumbs()])).then((got) => { startAt.library = performance.now(); return got; });
 Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
   // Google's sign-in window, back at this address only to hand over.
@@ -380,7 +381,7 @@ Promise.all([C.platform.ready, firstIndex]).then(([, [pages]]) => {
       const writes = [flushIndex()];
       if (positionTimer) writes.push(savePositions());
       updateWidgets(true);
-      Promise.all(writes).then(() => { if (unsynced || syncTimer) syncNow(); driveHandOver(); });
+      Promise.all(writes).then(() => { C.phoneBackup.save(); if (unsynced || syncTimer) syncNow(); driveHandOver(); });
       return;
     }
     driveTakeBackground();
