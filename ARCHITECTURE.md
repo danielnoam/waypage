@@ -1079,6 +1079,10 @@ address (keel README, "Moving an app").
   Every signed build of `main` is also the unreleased channel's: the
   artifact `unreleased-android`, which `pages.yml` serves from the site's
   `unreleased/` for About → Unreleased builds (2026-11-18).
+  `main`'s APK waits for the tests, and a later merge never cancels a
+  build of `main`, which may be a release. The release key signs `main`
+  and test builds only: a run by hand on another branch gets a throwaway
+  key and publishes nothing.
   Without the secrets it builds a test APK and publishes nothing.
 - **Test builds (1.48.0 as previews, by label since 1.49.1, renamed 1.50.0):** on any other branch whose
   open pull request has a test label, `tools/test-build.sh` remakes the pre-release `test-<branch>`

@@ -14,40 +14,56 @@ permissions:
   contents: write
   pull-requests: read
 
+# Branches: a newer push cancels the older build. Main: every merge builds
+# on its own and is never cancelled, or a merge soon after a release kills
+# the release's build before it attaches its files (as LifeLog lost two).
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # A branch push builds the app only when its open pull request has a test
   # label (test, test-android) or "manual testing" in its title. main and a
-  # run by hand always build.
+  # run by hand always build. `test` says it's a test build, which gets the
+  # release key; a run by hand on any other branch gets a throwaway one.
   gate:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.g.outputs.build }}
+      test: ${{ steps.g.outputs.test }}
     steps:
       - id: g
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
         run: |
-          if [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo build=true >> "$GITHUB_OUTPUT"; exit 0
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            printf 'build=true\ntest=false\n' >> "$GITHUB_OUTPUT"; exit 0
           fi
           # The labels, a tab, then the title: a title that says the change
           # needs manual testing builds the APK too (read as text, never run).
           INFO="$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json labels,title --jq '.[:1][] | ((.labels | map(.name) | join(",")) + "\t" + .title)' || true)"
           LABELS="${INFO%%$'\t'*}"
           TITLE="${INFO#*$'\t'}"
-          case ",$LABELS," in
-            *,test,*|*,test-android,*) echo build=true ;;
-            *) case "${TITLE,,}" in *"manual testing"*) echo build=true ;; *) echo build=false ;; esac ;;
-          esac >> "$GITHUB_OUTPUT"
+          TEST=false
+          case ",$LABELS," in *,test,*|*,test-android,*) TEST=true ;; esac
+          case "${TITLE,,}" in *"manual testing"*) TEST=true ;; esac
+          BUILD=$TEST
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then BUILD=true; fi
+          printf 'build=%s\ntest=%s\n' "$BUILD" "$TEST" >> "$GITHUB_OUTPUT"
+
+  # main's build is what a release and the unreleased channel ship, so it
+  # waits for the tests. A test build doesn't: it's often unfinished work,
+  # and its pull request shows the same tests.
+  test:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/test.yml
 
   apk:
-    needs: gate
-    if: needs.gate.outputs.build == 'true'
+    needs: [gate, test]
+    if: >-
+      !cancelled() && needs.gate.outputs.build == 'true' &&
+      (needs.test.result == 'success' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     outputs:
       rebuild: ${{ steps.release.outputs.rebuild }}
@@ -123,9 +139,12 @@ jobs:
 
       - name: Sign
         id: sign
+        # The release key signs main and a test build, which has to install
+        # over the released app. Nothing else gets it: an APK signed with it
+        # installs over everyone's Waypage.
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ (github.ref == 'refs/heads/main' || needs.gate.outputs.test == 'true') && secrets.ANDROID_KEYSTORE_B64 || '' }}
+          KEYSTORE_PASSWORD: ${{ (github.ref == 'refs/heads/main' || needs.gate.outputs.test == 'true') && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: bash tools/sign-apk.sh
 
       - uses: actions/upload-artifact@v4
@@ -174,7 +193,7 @@ jobs:
           } >> notes.md
           # Waypage.apk for every phone, and the smaller one per CPU type
           # that the updater fetches (tools/sign-apk.sh).
-          gh release create "app-v$V" Waypage.apk Waypage-*.apk --title "Waypage $V" --notes-file notes.md
+          gh release create "app-v$V" Waypage.apk Waypage-*.apk --target "$GITHUB_SHA" --title "Waypage $V" --notes-file notes.md
           # A minor or major release (x.y.0) has the test builds built again.
           case "$V" in *.0) echo rebuild=true >> "$GITHUB_OUTPUT" ;; esac
 
@@ -182,7 +201,7 @@ jobs:
       # pre-release test-<branch>, remade on every push, which Settings
       # › About › Test builds lists. Never "latest", so never an update.
       - name: Publish the test build
-        if: github.ref != 'refs/heads/main' && steps.sign.outputs.signed == 'true'
+        if: github.ref != 'refs/heads/main' && needs.gate.outputs.test == 'true' && steps.sign.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.v.outputs.version }}

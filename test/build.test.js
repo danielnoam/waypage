@@ -264,6 +264,37 @@ test("a branch's build is published as a pre-release the updater never sees", ()
   assert.ok(keel.includes('/releases?per_page=') && keel.includes('r.prerelease && /^(test|preview)-/.test(r.tag_name)'));
 });
 
+// The APK that ships waits for the tests, isn't cancelled by the next merge,
+// and the release key goes to main and test builds alone.
+test("main's build waits for the tests and is never cancelled, and only main and test builds get the key", () => {
+  const read = (f) => fs.readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8");
+  const yml = read("android.yml");
+  for (const f of ["android.yml", "ios.yml"]) assert.ok(/group: \w+-\$\{\{ github\.ref == 'refs\/heads\/main' && github\.run_id \|\| github\.ref \}\}/.test(read(f)), f);
+  assert.ok(read("test.yml").includes("github.event.pull_request.number || github.run_id"), "android.yml's tests can't be cancelled by the next merge's");
+  assert.ok(/needs: \[gate, test\]/.test(yml) && yml.includes("needs.test.result == 'success' || github.ref != 'refs/heads/main'"));
+  const keys = yml.split("\n").filter((l) => l.includes("secrets."));
+  assert.strictEqual(keys.length, 2);
+  for (const l of keys) assert.ok(l.includes("(github.ref == 'refs/heads/main' || needs.gate.outputs.test == 'true') && secrets."), l);
+  // The gate itself, with a stand-in for gh that answers with the pull request.
+  const step = /id: g\n[\s\S]*?run: \|\n([\s\S]*?)\n\n/.exec(yml)[1].replace(/^ {10}/gm, "");
+  const gate = (GITHUB_REF, GITHUB_EVENT_NAME, pr) => {
+    const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "waypage-gate-"));
+    fs.writeFileSync(path.join(dir, "gh"), '#!/bin/bash\nprintf %s "$PR"\n', { mode: 0o755 });
+    const r = require("child_process").spawnSync("bash", ["-e", "-c", step], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: dir + ":" + process.env.PATH, GITHUB_REF, GITHUB_EVENT_NAME, PR: pr, BRANCH: "b", GITHUB_REPOSITORY: "o/r", GITHUB_OUTPUT: path.join(dir, "out") } });
+    const got = r.status === 0 ? fs.readFileSync(path.join(dir, "out"), "utf8").trim().split("\n").join(" ") : r.stderr;
+    fs.rmSync(dir, { recursive: true });
+    return got;
+  };
+  assert.strictEqual(gate("refs/heads/main", "push", ""), "build=true test=false");
+  assert.strictEqual(gate("refs/heads/b", "push", ""), "build=false test=false");
+  assert.strictEqual(gate("refs/heads/b", "push", "docs\tA title"), "build=false test=false");
+  assert.strictEqual(gate("refs/heads/b", "push", "docs,test-android\tA title"), "build=true test=true");
+  assert.strictEqual(gate("refs/heads/b", "push", "\tNeeds Manual testing"), "build=true test=true");
+  assert.strictEqual(gate("refs/heads/b", "workflow_dispatch", "test\tA title"), "build=true test=true");
+  assert.strictEqual(gate("refs/heads/b", "workflow_dispatch", "test-ios\tA title"), "build=true test=false");
+  assert.strictEqual(gate("refs/heads/b", "workflow_dispatch", ""), "build=true test=false");
+});
+
 // After a release (2026-12): Android refuses an APK of a lower version than
 // the app's, so test builds take the release's and are built again.
 test("a test build takes the latest release's version, and never a lower one", () => {
