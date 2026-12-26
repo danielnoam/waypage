@@ -1,6 +1,7 @@
 // App lock (1.38.0): a passcode to open Waypage, with fingerprint or face
 // on top of it on Android. Per device: the lock and its passcode never
-// sync. The passcode is kept only as a PBKDF2 hash with its own salt; a
+// sync. The passcode is kept only as a PBKDF2 hash with its own salt, made
+// and checked by keel's lock.js, which also counts the wrong tries; a
 // forgotten one can't be recovered, only erased with everything else on
 // this device, and sync or a Drive backup brings the clips back.
 //
@@ -11,10 +12,7 @@
 
 const LOCK_KEY = "waypage.lock";
 const LOCK_TRIES_KEY = "waypage.lockTries";
-const LOCK_ITER = 210000;
 const LOCK_MIN = 4, LOCK_MAX = 12;
-// Wrong five times: a wait, twice as long each time after.
-const LOCK_FREE_TRIES = 5, LOCK_WAIT_MS = 30000, LOCK_WAIT_MAX = 15 * 60000;
 const LOCK_AFTERS = [
   { value: 0, label: t("Right away"), note: t("Every time you leave the app") },
   { value: 60000, label: t("After 1 minute"), note: t("Time to pick a file or sign in") },
@@ -23,40 +21,30 @@ const LOCK_AFTERS = [
 ];
 
 const lockCfg = () => { const c = load(LOCK_KEY, null); return c && c.hash && c.salt ? c : null; };
-const hexOf = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const bytesOfHex = (hex) => new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)));
-async function lockHash(code, saltHex, iter) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"]);
-  return hexOf(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: bytesOfHex(saltHex), iterations: iter }, key, 256));
-}
-async function lockCheck(code) {
-  const c = lockCfg();
-  if (!c) return true;
-  const h = await lockHash(code, c.salt, c.iter || LOCK_ITER);
-  let diff = h.length ^ c.hash.length;
-  for (let i = 0; i < h.length && i < c.hash.length; i++) diff |= h.charCodeAt(i) ^ c.hash.charCodeAt(i);
-  return diff === 0;
-}
-async function lockSet(code) {
-  const salt = hexOf(crypto.getRandomValues(new Uint8Array(16)));
-  const was = lockCfg();
-  store(LOCK_KEY, { v: 1, salt, iter: LOCK_ITER, hash: await lockHash(code, salt, LOCK_ITER), len: code.length,
-    bio: !!(was && was.bio), after: was ? was.after : 60000 });
-  store(LOCK_TRIES_KEY, null);
-  C.platform.lock.hideRecents(true);
-}
+const lockTries = () => load(LOCK_TRIES_KEY, null) || { n: 0, until: 0 };
+const passcode = window.Keel.lock.create({
+  read() {
+    const c = lockCfg(), tries = lockTries();
+    return c && { hash: c.hash, salt: c.salt, how: "pbkdf2", iter: c.iter || 210000, len: c.len, fails: tries.n, until: tries.until };
+  },
+  write(change) {
+    const was = lockCfg();
+    if (change.hash) store(LOCK_KEY, { v: 1, salt: change.salt, iter: change.iter, hash: change.hash, len: change.len,
+      bio: !!(was && was.bio), after: was ? was.after : 60000 });
+    store(LOCK_TRIES_KEY, change.fails ? { n: change.fails, until: change.until } : null);
+  },
+});
 function lockChange(change) {
   const c = lockCfg();
   if (c) store(LOCK_KEY, { ...c, ...change });
 }
-const lockCan = () => !!(window.crypto && crypto.subtle);
+const lockCan = () => passcode.can;
 
 // ---- The keypad ----
 // One screen over everything, in three uses: unlocking, setting a new
 // passcode (twice), and checking the passcode before it's changed or
 // turned off, which can be cancelled.
-const lock = { up: false, mode: "", code: "", first: "", done: null, busy: false, erase: false };
-const lockTries = () => load(LOCK_TRIES_KEY, null) || { n: 0, until: 0 };
+const lock = { up: false, mode: "", code: "", first: "", done: null, busy: false, erase: false, after: [] };
 let lockWaitTimer = null;
 
 function lockKeys() {
@@ -69,8 +57,8 @@ function lockKeys() {
 }
 
 function lockPaint(note, warn) {
-  const t = lockTries();
-  const waiting = lock.mode !== "set" && t.until > Date.now();
+  const left = passcode.waitLeft();
+  const waiting = lock.mode !== "set" && left > 0;
   const titles = {
     unlock: i18n.t("Enter your passcode"),
     check: i18n.t("Enter your passcode"),
@@ -81,7 +69,7 @@ function lockPaint(note, warn) {
   const n = lock.mode === "set" ? Math.max(LOCK_MIN, lock.code.length) : (lockCfg() || {}).len || Math.max(LOCK_MIN, lock.code.length);
   fill($("lockDots"), ...Array.from({ length: Math.min(LOCK_MAX, n) }, (_, i) => el("span", { class: "lock-dot" + (i < lock.code.length ? " on" : "") })));
   $("lockDots").setAttribute("aria-label", i18n.tn(lock.code.length, "1 number entered", "{n} numbers entered"));
-  const text = waiting ? i18n.t("Too many wrong tries. Try again in {wait}.", { wait: lockWaitText(t.until - Date.now()) })
+  const text = waiting ? i18n.t("Too many wrong tries. Try again in {wait}.", { wait: lockWaitText(left) })
     : note || (lock.mode === "set" && !lock.first ? (C.platform.native ? i18n.t("{min} to {max} numbers. Fingerprint or face can be added after.", { min: LOCK_MIN, max: LOCK_MAX }) : i18n.t("{min} to {max} numbers.", { min: LOCK_MIN, max: LOCK_MAX })) : "");
   $("lockNote").textContent = text;
   $("lockNote").classList.toggle("warn", !!warn || waiting);
@@ -92,7 +80,7 @@ function lockPaint(note, warn) {
   $("lockForgot").hidden = lock.mode === "set";
   for (const b of $("lockKeys").querySelectorAll("button")) b.disabled = lock.busy || waiting;
   clearTimeout(lockWaitTimer);
-  if (waiting) lockWaitTimer = setTimeout(() => lockPaint(), Math.min(1000, t.until - Date.now()));
+  if (waiting) lockWaitTimer = setTimeout(() => lockPaint(), Math.min(1000, left));
 }
 function lockWaitText(ms) {
   const s = Math.ceil(ms / 1000);
@@ -132,6 +120,7 @@ function lockHide(result) {
   const r = lock.done;
   lock.done = null;
   if (r) r(result);
+  for (const go of lock.after.splice(0)) go();
   if (state.open) C.stats.opened(state.open.id, true);
 }
 
@@ -154,22 +143,19 @@ async function lockEnter() {
     if (code !== lock.first) { lock.first = ""; lock.code = ""; lockPaint(i18n.t("Those didn't match. Choose a passcode again."), true); return; }
     lock.busy = true;
     lockPaint();
-    await lockSet(code);
+    await passcode.set(code);
+    C.platform.lock.hideRecents(true);
     lock.busy = false;
     lockHide(true);
     return;
   }
-  const t = lockTries();
-  if (t.until > Date.now()) return;
+  if (passcode.waitLeft()) return;
   lock.busy = true;
   lockPaint();
-  const ok = await lockCheck(code);
+  const ok = await passcode.check(code) === "ok";
   lock.busy = false;
   lock.code = "";
-  if (ok) { store(LOCK_TRIES_KEY, null); lockHide(true); return; }
-  const n = t.n + 1;
-  const wait = n < LOCK_FREE_TRIES ? 0 : Math.min(LOCK_WAIT_MAX, LOCK_WAIT_MS * 2 ** (n - LOCK_FREE_TRIES));
-  store(LOCK_TRIES_KEY, { n, until: wait ? Date.now() + wait : 0 });
+  if (ok) { lockHide(true); return; }
   $("lockDots").classList.remove("shake");
   void $("lockDots").offsetWidth;
   if (!M.reduced()) $("lockDots").classList.add("shake");
@@ -182,12 +168,11 @@ function lockPress(k) {
   if (k === "del") { lock.code = lock.code.slice(0, -1); lockPaint(); return; }
   if (k === "enter") { lockEnter(); return; }
   if (!/^\d$/.test(k) || lock.code.length >= LOCK_MAX) return;
-  if (lock.mode !== "set" && lockTries().until > Date.now()) return;
+  if (lock.mode !== "set" && passcode.waitLeft()) return;
   lock.code += k;
   lockPaint();
   // A passcode that's being checked goes as soon as it's long enough.
-  const len = (lockCfg() || {}).len;
-  if (lock.mode !== "set" && len && lock.code.length === len) setTimeout(lockEnter, 80);
+  if (lock.mode !== "set" && passcode.complete(lock.code)) setTimeout(lockEnter, 80);
 }
 
 // ---- Forgot the passcode ----
@@ -272,6 +257,8 @@ async function eraseAll() {
   } else document.documentElement.classList.remove("locked");
 })();
 const lockUp = () => lock.up;
+// Resolves once no keypad is up: at once when there's none.
+const lockOpened = () => (lock.up ? new Promise((r) => { lock.after.push(r); }) : Promise.resolve());
 // Android's Back on the keypad: cancels a change, or puts the app away.
 function lockBack() {
   if (lock.erase) { $("lockEraseNo").click(); return; }
