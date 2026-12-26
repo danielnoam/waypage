@@ -2,6 +2,16 @@
 
 All notable changes to Carry-on. Newest first.
 
+## [1.80.0] - 2026-12-26
+
+### Changed
+- A sync setup link asks before it connects this device, and only once the app lock is open. A link someone else sent you could have put your library in their GitHub account.
+- Android: the phone's Google backup keeps your library and settings but no longer your sync token, server passwords or App lock. On a new phone your clips are there, and you connect sync and your servers again. Google keeps 25 MB per app, so a bigger library still needs GitHub sync or a Google Drive backup. Android only.
+
+### Fixed
+- Hebrew: the rows in sync's history start at the right, like the rest of the screen.
+- Reader settings: when the tab icons don't fit (a small phone, bigger text or display size), the row scrolls sideways instead of running past its box, and the open tab is scrolled into view.
+
 ## [1.79.0] - 2026-12-25
 
 ### Added
